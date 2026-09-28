@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, clearTokens, setTokens } from "@/lib/api";
 
 export type User = { user_id: string; email: string; name: string; role: string; picture: string };
 
@@ -26,8 +26,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    // Returning from Google OAuth: AuthCallback exchanges session_id first
-    if (window.location.hash?.includes("session_id=")) return;
     checkAuth();
   }, [checkAuth]);
 
@@ -38,11 +36,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const login = async (email: string, password: string) => {
-    const { data } = await api.post<User>("/auth/login", { email, password });
+    const { data } = await api.post<User & { access_token: string; refresh_token: string }>("/auth/login", { email, password });
+    setTokens(data.access_token, data.refresh_token);
     setUser(data);
   };
   const logout = async () => {
     await api.post("/auth/logout").catch(() => {});
+    clearTokens();
     setUser(false);
   };
 

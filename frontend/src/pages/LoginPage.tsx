@@ -4,12 +4,6 @@ import { Loader2, LockKeyhole } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { errMsg } from "@/lib/api";
 
-const googleLogin = () => {
-  // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-  const redirectUrl = window.location.origin + "/";
-  window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-};
-
 export default function LoginPage() {
   const { user, login } = useAuth();
   const [email, setEmail] = useState("");
@@ -60,11 +54,6 @@ export default function LoginPage() {
           {error && <div className="text-xs text-rose-300" data-testid="login-error">{error}</div>}
           <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Entrar
-          </button>
-          <div className="flex items-center gap-3 text-[11px] text-slate-600"><div className="flex-1 h-px bg-slate-800" /> ou <div className="flex-1 h-px bg-slate-800" /></div>
-          <button type="button" data-testid="login-google-btn" onClick={googleLogin} className="w-full inline-flex justify-center items-center gap-2 border border-slate-700 hover:border-slate-500 hover:bg-slate-900 rounded-md py-2.5 text-sm transition-colors">
-            <svg viewBox="0 0 24 24" className="w-4 h-4"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3 14.7 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.7H12z" /></svg>
-            Entrar com Google
           </button>
         </form>
       </div>

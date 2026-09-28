@@ -3,9 +3,31 @@ import axios from "axios";
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 export const api = axios.create({ baseURL: API, withCredentials: true });
 
+const ACCESS_KEY = "harness_access";
+const REFRESH_KEY = "harness_refresh";
+export const getAccessToken = () => localStorage.getItem(ACCESS_KEY);
+export const setTokens = (access: string, refresh?: string) => {
+  localStorage.setItem(ACCESS_KEY, access);
+  if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+};
+export const clearTokens = () => { localStorage.removeItem(ACCESS_KEY); localStorage.removeItem(REFRESH_KEY); };
+export const authHeader = (): Record<string, string> => {
+  const t = getAccessToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+};
+
+api.interceptors.request.use((cfg) => {
+  const t = getAccessToken();
+  if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  return cfg;
+});
+
 let refreshing: Promise<boolean> | null = null;
 export const tryRefresh = () => {
-  refreshing ??= axios.post(`${API}/auth/refresh`, {}, { withCredentials: true }).then(() => true, () => false).finally(() => { setTimeout(() => (refreshing = null), 0); });
+  refreshing ??= axios
+    .post(`${API}/auth/refresh`, { refresh_token: localStorage.getItem(REFRESH_KEY) }, { withCredentials: true })
+    .then((r) => { setTokens(r.data.access_token); return true; }, () => false)
+    .finally(() => { setTimeout(() => (refreshing = null), 0); });
   return refreshing;
 };
 
@@ -32,7 +54,7 @@ export async function streamChat(sid: string, body: object, onEvent: (ev: Stream
   const send = () => fetch(`${API}/sessions/${sid}/chat`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeader() },
     body: JSON.stringify(body),
   });
   let res = await send();
