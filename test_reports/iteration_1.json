@@ -1,0 +1,35 @@
+{
+  "summary": "First-run comprehensive testing of AI Harness. Backend: 29/29 pytest cases passing (projects seed, providers CRUD+capability report+masked keys, settings routing + sandbox rejection, sessions CRUD + SSE streaming for chat/plan/rag modes, build-mode action creation with approve/reject/409 double-approve, terminal safe profile allow/deny for 5 dangerous cmds, path traversal 403, preview serves html, memory CRUD + extract, skills 6 builtin + CRUD, rag search + NOTES.md suspicious flag). Frontend: cockpit + config pages render, all key data-testid present, mode-switcher works, free chat locks build/workspace, selecting Demo Landing unlocks them, chat streaming works (message rendered), sidebar/RAG panel/bottom tabs functional, /config page shows all 5 tabs (providers/routing/embeddings/persona/sandbox) with masked key.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WorkspaceView", "issue": "mode-empty-state-workspace testid not rendered when a project is selected (workspace immediately shows file tree). Not necessarily a bug — verify design intent; other modes still show their empty-states.", "selector": "[data-testid=\"mode-empty-state-workspace\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Confirm whether mode-empty-state-workspace should render alongside the file tree; if yes, add it to WorkspaceView. Currently only Chat/Plan/Build empty states render.",
+    "Consider surfacing terminal command output/denied reason more visibly (small polish; API returns reason correctly)."
+  ],
+  "critical_code_review_comments": [
+    "core.py exposes provider.api_key only via Provider.public() -> good; Provider.to_mongo() / model preserves key. Ensure no direct .out() leak (spot-check passed).",
+    "routes_chat._create_actions strips project.folder prefix then re-reads; safe_path is invoked via read_file. Path traversal to /etc/passwd correctly returns 403 at file endpoint.",
+    "SSE stream sets no-cache + X-Accel-Buffering: no; good. Consider ping/heartbeat for long-running models to keep proxies happy (Ollama Cloud replies ~1-5s, no issue observed).",
+    "settings sandbox_profile rejects build/full since PROFILES[profile]['enabled'] is False (V1 constraint). Consistent with spec."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "~95%"},
+  "test_credentials": "No auth. Ollama Cloud API key is seeded in backend/.env and DB provider record; masked in API responses.",
+  "seed_data_creation": "Tests may leave a couple of CHANGELOG_TEST_<hex>.md / REJECT_TEST_<hex>.md files in /app/workspace_root/demo-landing (from build-mode approve/reject flow). Demo Landing core files (index.html, style.css, README.md, NOTES.md) untouched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression suite at /app/backend/tests/backend_test.py (pytest). Run: pytest /app/backend/tests/backend_test.py -v --junitxml=/app/test_reports/pytest/pytest_results.xml. LLM (Ollama gemma4:31b-cloud) is non-deterministic — build/action tests already retry once and skip gracefully if HARNESS:EDIT block is not emitted. For frontend: use REACT_APP_BACKEND_URL for navigation; core testids: mode-switcher-<mode>, project-item-free-chat, project-item-demo-landing, chat-input, chat-send-btn, bottom-tab-{terminal,approvals,logs}, settings-tab-{providers,routing,embeddings,persona,sandbox}, file-tree-file-<name>, add-memory-btn (requires selecting a project first), new-skill-btn.",
+  "rca of the issue": "N/A — no blocking issues discovered."
+}

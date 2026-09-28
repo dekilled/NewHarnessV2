@@ -1,0 +1,35 @@
+# AI Harness — PRD
+
+## Original problem statement
+Web app pessoal com chat livre + Workspace controlado para planejar, gerar e iterar apps, histórias e projetos usando RAG, memória por projeto, skills e sandbox com editor, terminal e preview. Modos Chat/Plan/Build/Workspace; providers compatíveis OpenAI com presets e roteamento por tarefa (chat/planner/rag/coder); aprovação humana para editar/deletar/executar; perfis de sandbox safe/build/full; auditoria. Stack: React + TypeScript, FastAPI, MongoDB.
+
+## User choices
+- LLM: Ollama Cloud (OpenAI-compatible, https://ollama.com/v1), model gemma4:31b-cloud
+- Auth: not needed for now
+- Embeddings: Google Gemini free (gemini-embedding-001 via OpenAI-compatible endpoint) — key pending; BM25 fallback
+- First delivery focus: chat, skills, work-type differentiation (modes)
+- Terminal: start with safe profile
+
+## Architecture
+- Agent Runtime (routes_chat.py, prompts.py, llm.py): decides/proposes; actions parsed from `<<<HARNESS:EDIT|DELETE|COMMAND>>>` text blocks (no tool-calling dependency)
+- Workspace Runtime (workspace_runtime.py): root-confined file ops, policy-checked command exec (allowlist/denylist, no shell metachars, rlimits, timeout)
+- RAG (rag.py): chunking, binary/large-file skip, suspicious-content (prompt injection) flag, embeddings optional else BM25; URL ingestion
+- Mongo collections: providers, settings, projects, sessions, messages, memories, skills, actions, rag_chunks, audit_logs
+- Frontend: TS IDE shell — TopBar+ModeSwitcher, LeftSidebar (projects/sessions/memory/skills), center Chat or Workspace (file tree + Monaco + preview + compact chat), RightPanel (RAG context/citations/sources), BottomPanel (terminal/approvals/audit), /config page
+
+## Implemented (2026-06)
+- Providers CRUD + presets (Ollama, OpenAI, Gemini, Claude, custom), capability test (chat/streaming/JSON), /models fetch, masked keys
+- Task routing chat/planner/rag/coder; global personality + system prompt; per-project and per-session prompts
+- SSE streaming chat with non-stream fallback; 4 modes with distinct prompts, colors, capabilities, suggestions
+- Sessions per project/free chat; project memory (pref/decision/fact), "Registrar decisão" from Plan, LLM memory extraction with approval
+- Skills with {{variables}}, mode binding, 6 builtins, run dialog, composer quick picker
+- Approval queue with diff viewer, approve/reject, conflict detection by hash, optional "registrar na memória"
+- Workspace: file tree, Monaco editor, diff-before-save, static preview iframe (sandboxed)
+- Safe terminal; build/full profiles shown as "em breve"
+- Audit logs for chat, commands, actions, files, config
+
+## Backlog
+- P0: Gemini embedding key configuration (user to paste in /config > Embeddings) and reindex
+- P1: build/full sandbox profiles in isolated containers with network policy; process/port management + dev-server preview
+- P1: Git-native commits per approved change + rollback
+- P2: log/memory retention policy, multi-root workspaces, advanced agent observability
