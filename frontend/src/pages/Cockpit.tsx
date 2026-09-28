@@ -1,4 +1,5 @@
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { MODES } from "@/lib/modes";
@@ -16,6 +17,11 @@ import { MobileShell } from "@/components/mobile/MobileShell";
 const DesktopShell = () => {
   const { panels, mode } = useApp();
   const m = MODES[mode];
+  // Workspace no desktop: sem imagem de fundo (background sólido do tema, superfícies opacas).
+  useEffect(() => {
+    document.body.classList.toggle("harness-solid", mode === "workspace");
+    return () => document.body.classList.remove("harness-solid");
+  }, [mode]);
   return (
     <div className="grain relative h-screen flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="cockpit-root">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-72 z-0 transition-[background] duration-700" style={{ background: `radial-gradient(50% 100% at 35% 0%, ${m.hex}14, transparent)` }} data-testid="mode-tint" />

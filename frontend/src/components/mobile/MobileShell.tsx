@@ -31,6 +31,12 @@ export const MobileShell = () => {
   const first = useRef(true);
   const m = MODES[mode];
 
+  // Só a aba Workspace (editor/preview/file tree) fica sem imagem de fundo; o chat mantém.
+  useEffect(() => {
+    document.body.classList.toggle("harness-solid", tab === "workspace");
+    return () => document.body.classList.remove("harness-solid");
+  }, [tab]);
+
   useEffect(() => {
     if (first.current) {
       first.current = false;

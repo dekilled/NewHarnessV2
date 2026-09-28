@@ -199,12 +199,18 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 #harness-bg{background-image:${desktop ? `url("${desktop}")` : "none"};}
 @media(max-width:767px){#harness-bg{background-image:${mobile ? `url("${mobile}")` : "none"};}}
 #harness-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,${t.bg.overlay / 100});}
-[data-testid="cockpit-root"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
-[data-testid="cockpit-root"]{zoom:${t.font.scale};}
+[data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
+[data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};}
 ${surfaceCss('[data-testid="top-bar"]', BASE.header, t.surfaces.header, true)}
 ${surfaceCss('[data-testid="project-sidebar"]', BASE.left, t.surfaces.left)}
 ${surfaceCss('[data-testid="rag-context-panel"]', BASE.right, t.surfaces.right)}
 ${surfaceCss('[data-testid="bottom-panel"]', BASE.bottom, t.surfaces.bottom)}
+body.harness-solid #harness-bg{opacity:0!important;}
+body.harness-solid [data-testid="cockpit-root"],body.harness-solid [data-testid="mobile-shell"]{background:rgb(${BASE.app})!important;}
+body.harness-solid [data-testid="top-bar"]{background-color:rgb(${BASE.header})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
+body.harness-solid [data-testid="project-sidebar"]{background-color:rgb(${BASE.left})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
+body.harness-solid [data-testid="rag-context-panel"]{background-color:rgb(${BASE.right})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
+body.harness-solid [data-testid="bottom-panel"]{background-color:rgb(${BASE.bottom})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 body{font-family:${bodyFF}!important;}
 .font-display{font-family:${displayFF}!important;color:var(--hns-title)!important;}
 .text-indigo-400,.text-indigo-300,.text-indigo-200{color:var(--hns-primary)!important;}
