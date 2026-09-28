@@ -88,3 +88,10 @@
 .caret::after { content: "▍"; animation: caret 1s steps(1) infinite; color: #818cf8; margin-left: 2px; }
 
 [data-debug-wrapper="true"] { display: contents !important; }
+
+@media (hover: none) {
+  .group-hover\:opacity-100 { opacity: 1 !important; }
+}
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+.glass { background: rgba(15, 21, 36, 0.72); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.mobile-touch section button { min-height: 40px; }

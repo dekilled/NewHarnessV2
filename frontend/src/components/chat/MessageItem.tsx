@@ -5,6 +5,7 @@ import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
+import { CitationSheet } from "./CitationSheet";
 import type { Action, Message } from "@/lib/types";
 
 const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
@@ -35,6 +36,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
 }) => {
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
+  const [cite, setCite] = useState<number | null>(null);
 
   if (msg.role === "user") {
     return (
@@ -89,13 +91,14 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
       {!!msg.citations?.length && !msg.streaming && (
         <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`message-citations-${msg.id}`}>
           {msg.citations.map((c, i) => (
-            <span key={i} title={c.snippet} className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded border ${c.suspicious ? "border-rose-500/40 text-rose-300" : "border-slate-800 text-slate-500"}`}>
+            <button key={i} data-testid={`citation-chip-${msg.id}-${i}`} onClick={() => setCite(i)} className={`text-[11px] font-mono px-2 py-1 rounded-full border transition-colors hover:bg-slate-800 ${c.suspicious ? "border-rose-500/40 text-rose-300" : "border-slate-700 text-slate-400"}`}>
               [{i + 1}] {c.source}#{c.idx}
-            </span>
+            </button>
           ))}
         </div>
       )}
       {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
+      {cite !== null && msg.citations?.[cite] && <CitationSheet c={msg.citations[cite]} index={cite} onClose={() => setCite(null)} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}
     </div>
   );

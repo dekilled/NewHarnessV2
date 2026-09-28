@@ -1,19 +1,27 @@
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useApp } from "@/context/AppContext";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { MODES } from "@/lib/modes";
 import { TopBar } from "@/components/shell/TopBar";
 import { LeftSidebar } from "@/components/shell/LeftSidebar";
+import { IconRail } from "@/components/shell/IconRail";
 import { RightPanel } from "@/components/shell/RightPanel";
 import { BottomPanel } from "@/components/shell/BottomPanel";
+import { StatusBar } from "@/components/shell/StatusBar";
+import { CommandPalette } from "@/components/shell/CommandPalette";
 import { ChatView } from "@/components/chat/ChatView";
 import { WorkspaceView } from "@/components/workspace/WorkspaceView";
+import { MobileShell } from "@/components/mobile/MobileShell";
 
-export default function Cockpit() {
+const DesktopShell = () => {
   const { panels, mode } = useApp();
+  const m = MODES[mode];
   return (
-    <div className="grain h-screen flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="cockpit-root">
+    <div className="grain relative h-screen flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="cockpit-root">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 z-0 transition-[background] duration-700" style={{ background: `radial-gradient(50% 100% at 35% 0%, ${m.hex}14, transparent)` }} data-testid="mode-tint" />
       <TopBar />
       <div className="relative z-10 flex flex-1 min-h-0">
-        {panels.left && <LeftSidebar />}
+        {panels.left ? <LeftSidebar /> : <IconRail />}
         <ResizablePanelGroup direction="vertical" className="flex-1 min-w-0">
           <ResizablePanel id="main" order={1} defaultSize={72} minSize={30}>
             <div className="flex h-full min-h-0">
@@ -33,6 +41,17 @@ export default function Cockpit() {
           )}
         </ResizablePanelGroup>
       </div>
+      <StatusBar />
     </div>
+  );
+};
+
+export default function Cockpit() {
+  const isMobile = useIsMobile();
+  return (
+    <>
+      {isMobile ? <MobileShell /> : <DesktopShell />}
+      <CommandPalette />
+    </>
   );
 }

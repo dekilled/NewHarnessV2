@@ -107,7 +107,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const m = MODES[mode];
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
-      <div className="h-10 shrink-0 flex items-center gap-3 px-5 border-b border-slate-800/80">
+      <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-slate-800/80">
         <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
         <span className="text-[13px] text-slate-300 truncate" data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
         {activeProject && activeSessionId && messages.length > 1 && (
@@ -116,7 +116,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           </button>
         )}
       </div>
-      <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-8 lg:px-14"} py-8`} data-testid="chat-messages">
+      <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-4 md:px-8 lg:px-14"} py-6 md:py-8`} data-testid="chat-messages">
         {messages.length === 0 ? (
           compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
@@ -128,7 +128,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           </div>
         )}
       </div>
-      <div className={compact ? "" : "px-5 lg:px-11"}>
+      <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl">
           <Composer onSend={(t) => send(t)} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>

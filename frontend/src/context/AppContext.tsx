@@ -40,6 +40,9 @@ interface Ctx {
   processes: AppProcess[];
   refreshProcesses: () => Promise<void>;
   liveProcess: AppProcess | null;
+  pendingCount: number;
+  paletteOpen: boolean;
+  setPaletteOpen: (v: boolean) => void;
 }
 
 const AppCtx = createContext<Ctx>(null as any);
@@ -62,6 +65,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [queuedPrompt, setQueuedPrompt] = useState<QueuedPrompt | null>(null);
   const [processes, setProcesses] = useState<AppProcess[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
@@ -128,6 +133,14 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return () => clearInterval(t);
   }, [liveProcess, refreshProcesses]);
 
+  useEffect(() => {
+    if (!activeProjectId) return setPendingCount(0);
+    const load = () => api.get(`/projects/${activeProjectId}/actions`, { params: { status: "pending" } }).then(({ data }) => setPendingCount(data.length)).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [activeProjectId, actionsVersion]);
+
   const setActiveProjectId = useCallback((id: string | null) => {
     if (id) localStorage.setItem("harness.project", id);
     else localStorage.removeItem("harness.project");
@@ -168,10 +181,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       memoryVersion, bumpMemory: () => setMV((v) => v + 1),
       panels, togglePanel: (k) => setPanels((p) => ({ ...p, [k]: !p[k] })),
       bottomTab, setBottomTab, activeFile, setActiveFile, queuedPrompt, setQueuedPrompt, routeFor,
-      processes, refreshProcesses, liveProcess,
+      processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, setPaletteOpen,
     }),
     [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, skills,
-      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, bottomTab, activeFile, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess],
+      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, bottomTab, activeFile, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

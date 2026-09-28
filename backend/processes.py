@@ -21,8 +21,9 @@ ERROR_RE = re.compile(r"(error|exception|traceback|failed|EADDRINUSE|cannot find
 
 
 class AppProcess:
-    def __init__(self, project_id: str, folder: str, command: str, port: int, profile: str):
+    def __init__(self, project_id: str, folder: str, command: str, port: int, profile: str, kind: str = "app"):
         self.id = uuid.uuid4().hex[:12]
+        self.kind = kind
         self.project_id, self.folder, self.command, self.port, self.profile = project_id, folder, command, port, profile
         self.status = "starting"
         self.exit_code: Optional[int] = None
@@ -41,7 +42,7 @@ class AppProcess:
 
     def public(self) -> dict:
         return {"id": self.id, "project_id": self.project_id, "command": self.command, "port": self.port, "status": self.status,
-                "exit_code": self.exit_code, "started_at": self.started_at, "errors": self.errors, "profile": self.profile,
+                "exit_code": self.exit_code, "started_at": self.started_at, "errors": self.errors, "profile": self.profile, "kind": self.kind,
                 "uptime_s": int(time.monotonic() - self.started_mono) if self.status == "running" else None}
 
 
@@ -63,7 +64,7 @@ def _alloc_port() -> Optional[int]:
 
 
 def running_for(project_id: str) -> Optional[AppProcess]:
-    procs = [p for p in REGISTRY.values() if p.project_id == project_id and p.status in ("starting", "running")]
+    procs = [p for p in REGISTRY.values() if p.project_id == project_id and p.kind == "app" and p.status in ("starting", "running")]
     return procs[-1] if procs else None
 
 
@@ -89,12 +90,12 @@ async def _watchdog(ap: AppProcess):
         await stop(ap.id)
 
 
-async def start(project_id: str, folder: str, command: str, profile: str) -> tuple[Optional[AppProcess], str]:
+async def start(project_id: str, folder: str, command: str, profile: str, kind: str = "app") -> tuple[Optional[AppProcess], str]:
     if profile == "safe":
         return None, "Rodar apps exige o perfil Build (o perfil Safe é somente leitura)"
     if sum(p.status in ("starting", "running") for p in REGISTRY.values()) >= MAX_RUNNING:
         return None, f"Limite de {MAX_RUNNING} apps simultâneos atingido. Pare um processo antes."
-    current = running_for(project_id)
+    current = running_for(project_id) if kind == "app" else None
     if current:
         await stop(current.id)
     port = _alloc_port()
@@ -104,7 +105,7 @@ async def start(project_id: str, folder: str, command: str, profile: str) -> tup
     argv, reason = check_command(folder, cmd, profile)
     if reason:
         return None, reason
-    ap = AppProcess(project_id, folder, cmd, port, profile)
+    ap = AppProcess(project_id, folder, cmd, port, profile, kind)
     env = {**sandbox_env(folder, profile), "PORT": str(port), "HOST": "127.0.0.1"}
     try:
         ap.proc = await asyncio.create_subprocess_exec(

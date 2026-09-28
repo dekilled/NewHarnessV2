@@ -1,6 +1,8 @@
 import { KeyboardEvent, useState } from "react";
 import { ArrowUp, Database, Loader2, Sparkles } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { SkillIcon } from "@/components/skills/SkillIcon";
@@ -11,6 +13,8 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   const { mode, activeProject, skills, routeFor, activeFile } = useApp();
   const [text, setText] = useState("");
   const [skill, setSkill] = useState<Skill | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const isMobile = useIsMobile();
   const m = MODES[mode];
   const r = routeFor(mode, useRag);
 
@@ -36,7 +40,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           onKeyDown={onKey}
           rows={2}
           placeholder={mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
-          className="w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+          className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
         <div className="flex items-center gap-2 px-2.5 pb-2">
           <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
@@ -45,6 +49,11 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
               <Database className="w-3 h-3" /> RAG {useRag ? "on" : "off"}
             </button>
           )}
+          {isMobile ? (
+            <button data-testid="composer-skills-btn" onClick={() => setSheet(true)} className="inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded border border-slate-700 text-slate-400">
+              <Sparkles className="w-3.5 h-3.5" /> Skills
+            </button>
+          ) : (
           <Popover>
             <PopoverTrigger asChild>
               <button data-testid="composer-skills-btn" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
@@ -61,6 +70,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
               ))}
             </PopoverContent>
           </Popover>
+          )}
           {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
           <span className="flex-1" />
           {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
@@ -70,6 +80,20 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
         </div>
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
+      <Sheet open={sheet} onOpenChange={setSheet}>
+        <SheetContent side="bottom" className="bg-[#0f1524] border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+          <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
+          <div className="mt-2">
+            {skills.map((s) => (
+              <button key={s.id} data-testid={`composer-skill-sheet-${s.id}`} onClick={() => { setSheet(false); setSkill(s); }} className="w-full flex items-center gap-3 px-2 min-h-[48px] rounded-lg text-left text-sm text-slate-200 active:bg-slate-800">
+                <SkillIcon name={s.icon} className={`w-4 h-4 ${MODES[s.mode]?.text}`} />
+                <span className="truncate">{s.name}</span>
+                <span className={`ml-auto text-[10px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
+              </button>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 };

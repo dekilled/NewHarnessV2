@@ -134,6 +134,7 @@ class Project(BaseDocument):
     indexed_at: Optional[str] = None
     chunk_count: int = 0
     embedded: bool = False
+    git_repo: str = ""
     created_at: str = Field(default_factory=now_iso)
 
 

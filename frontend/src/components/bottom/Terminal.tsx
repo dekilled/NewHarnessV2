@@ -5,7 +5,9 @@ import { api, errMsg } from "@/lib/api";
 
 type Entry = { command: string; ok: boolean; denied: boolean; reason: string; stdout: string; stderr: string; exit_code: number | null; duration_ms: number };
 
-export const Terminal = () => {
+const QUICK = ["ls -la", "git status", "cat README.md", "npm install", "git log --oneline"];
+
+export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
   const { activeProject, settings } = useApp();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cmd, setCmd] = useState("");
@@ -71,7 +73,14 @@ export const Terminal = () => {
         ))}
         <div ref={endRef} />
       </div>
-      <div className="flex items-center gap-2 border-t border-slate-800 px-3 py-1.5">
+      {mobile && (
+        <div className="flex gap-1.5 overflow-x-auto px-2 py-1.5 border-t border-slate-800 shrink-0" data-testid="terminal-shortcut-bar">
+          <button data-testid="terminal-shortcut-history" onClick={() => hist.length && (setHi(Math.min(hi + 1, hist.length - 1)), setCmd(hist[Math.min(hi + 1, hist.length - 1)]))} className="shrink-0 h-9 px-3 rounded-lg bg-slate-800 text-slate-200">↑</button>
+          <button data-testid="terminal-shortcut-clear" onClick={() => { setEntries([]); setCmd(""); }} className="shrink-0 h-9 px-3 rounded-lg bg-slate-800 text-slate-200">limpar</button>
+          {QUICK.map((q) => <button key={q} onClick={() => setCmd(q)} className="shrink-0 h-9 px-3 rounded-lg border border-slate-700 text-slate-300">{q}</button>)}
+        </div>
+      )}
+      <div className={`flex items-center gap-2 border-t border-slate-800 px-3 ${mobile ? "py-2.5" : "py-1.5"}`}>
         <span className="text-emerald-400">❯</span>
         <input
           data-testid="terminal-input"
@@ -80,7 +89,10 @@ export const Terminal = () => {
           onChange={(e) => setCmd(e.target.value)}
           onKeyDown={onKey}
           placeholder={settings?.sandbox_profile === "build" ? "npm install · python3 -m venv .venv · .venv/bin/pip install flask" : "ls -la · cat README.md · grep -rn TODO . · git status"}
-          className="flex-1 bg-transparent text-slate-100 placeholder:text-slate-600 focus:outline-none"
+          autoCapitalize="off"
+          autoCorrect="off"
+          enterKeyHint="send"
+          className={`flex-1 bg-transparent text-slate-100 placeholder:text-slate-600 focus:outline-none ${mobile ? "text-base" : ""}`}
         />
       </div>
     </div>

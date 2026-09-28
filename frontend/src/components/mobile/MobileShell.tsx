@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from "react";
+import { Code2, FolderGit2, LogOut, MessageSquare, Search, Settings2, ShieldCheck, TerminalSquare } from "lucide-react";
+import { Link } from "react-router-dom";
+import { useApp } from "@/context/AppContext";
+import { useAuth } from "@/context/AuthContext";
+import { MODES } from "@/lib/modes";
+import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
+import { ChatView } from "@/components/chat/ChatView";
+import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
+import { ProjectsSection } from "@/components/sidebar/ProjectsSection";
+import { SessionsSection } from "@/components/sidebar/SessionsSection";
+import { MemorySection } from "@/components/sidebar/MemorySection";
+import { SkillsSection } from "@/components/sidebar/SkillsSection";
+import { MobileWorkspace } from "./MobileWorkspace";
+import { MobileTerminal } from "./MobileTerminal";
+
+const TABS = [
+  { k: "chat", label: "Chat", icon: MessageSquare },
+  { k: "projects", label: "Projetos", icon: FolderGit2 },
+  { k: "workspace", label: "Workspace", icon: Code2 },
+  { k: "terminal", label: "Terminal", icon: TerminalSquare },
+  { k: "approvals", label: "Aprovações", icon: ShieldCheck },
+];
+
+const NeedProject = () => <div className="p-6 text-sm text-slate-500">Selecione um projeto na aba Projetos.</div>;
+
+export const MobileShell = () => {
+  const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen } = useApp();
+  const { logout } = useAuth();
+  const [tab, setTab] = useState("chat");
+  const first = useRef(true);
+  const m = MODES[mode];
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setTab("chat");
+  }, [activeSessionId, queuedPrompt]);
+
+  return (
+    <div className="h-[100dvh] flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="mobile-shell">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
+      <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-slate-800/80 glass">
+        <div className="flex items-center gap-2 h-10">
+          <div className="w-2.5 h-2.5 rotate-45 shrink-0" style={{ background: m.hex }} />
+          <button onClick={() => setTab("projects")} className="min-w-0 text-left" data-testid="mobile-project-name">
+            <div className="font-display font-bold text-sm leading-tight">harness</div>
+            <div className="text-[11px] text-slate-500 truncate">{activeProject ? activeProject.name : "chat livre"}</div>
+          </button>
+          <div className="ml-auto flex items-center">
+            <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-slate-400"><Search className="w-4 h-4" /></button>
+            <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
+            <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>
+          </div>
+        </div>
+        {tab === "chat" && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher /></div>}
+      </header>
+      <main className="relative z-10 flex-1 min-h-0 overflow-hidden" data-testid={`mobile-tab-content-${tab}`}>
+        {tab === "chat" && <ChatView />}
+        {tab === "projects" && (
+          <div className="h-full overflow-y-auto mobile-touch pb-4">
+            <ProjectsSection />
+            <SessionsSection />
+            <MemorySection />
+            <SkillsSection />
+          </div>
+        )}
+        {tab === "workspace" && (activeProject ? <MobileWorkspace /> : <NeedProject />)}
+        {tab === "terminal" && <MobileTerminal />}
+        {tab === "approvals" && (activeProject ? <ApprovalQueue /> : <NeedProject />)}
+      </main>
+      <nav className="relative z-10 shrink-0 grid grid-cols-5 border-t border-slate-800 glass safe-bottom" data-testid="mobile-tab-bar">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.k;
+          return (
+            <button key={t.k} data-testid={`mobile-tab-${t.k}`} onClick={() => setTab(t.k)} className={`relative flex flex-col items-center justify-center gap-0.5 h-16 text-[10.5px] transition-colors ${active ? m.text : "text-slate-500"}`}>
+              <Icon className="w-5 h-5" />
+              {t.label}
+              {t.k === "approvals" && pendingCount > 0 && (
+                <span className="absolute top-2 right-[22%] min-w-[18px] h-[18px] px-1 rounded-full bg-yellow-400 text-slate-900 text-[10px] font-bold grid place-items-center" data-testid="mobile-approvals-badge">{pendingCount}</span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};

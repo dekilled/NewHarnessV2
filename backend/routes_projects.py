@@ -298,6 +298,10 @@ async def approve(aid: str, body: ApproveIn):
             res = await wr.run_command(p.folder, a.command, s.sandbox_profile)
             out = res["reason"] or (res["stdout"] + ("\n" + res["stderr"] if res["stderr"] else ""))
             await _finish(a, "executed" if res["ok"] else "failed", out[:20000])
+        elif a.type == "git_push":
+            from github import execute_push
+            ok, out = await execute_push(p, a.old_content or "update")
+            await _finish(a, "executed" if ok else "failed", out[-6000:])
         elif a.type == "run":
             s = await get_settings()
             ap, reason = await pm.start(p.id, p.folder, a.command, s.sandbox_profile)
@@ -350,6 +354,32 @@ async def run_suggestions(pid: str):
     if (base / "index.html").is_file():
         out.append("python3 -m http.server {PORT} --bind 127.0.0.1")
     return out
+
+
+@router.get("/projects/{pid}/deps-suggestions")
+async def deps_suggestions(pid: str):
+    p = await get_project(pid)
+    base = wr.project_root(p.folder)
+    out = []
+    if (base / "package.json").is_file():
+        out.append({"label": "yarn install" if (base / "yarn.lock").exists() else "npm install", "command": "yarn install" if (base / "yarn.lock").exists() else "npm install"})
+    if (base / "requirements.txt").is_file() or (base / "pyproject.toml").is_file():
+        if not (base / ".venv").exists():
+            out.append({"label": "Criar .venv", "command": "python3 -m venv .venv"})
+        if (base / "requirements.txt").is_file():
+            out.append({"label": "pip install -r requirements.txt", "command": ".venv/bin/pip install -r requirements.txt"})
+    return out
+
+
+@router.post("/projects/{pid}/tasks")
+async def start_task(pid: str, body: RunIn):
+    p = await get_project(pid)
+    s = await get_settings()
+    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile, kind="task")
+    await audit("process", f"Tarefa: {body.command}", pid, profile=s.sandbox_profile, denied=bool(reason), reason=reason)
+    if reason:
+        raise HTTPException(400, reason)
+    return ap.public()
 
 
 @router.post("/projects/{pid}/processes")

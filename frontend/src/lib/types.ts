@@ -54,7 +54,7 @@ export interface Message {
 export interface Action {
   id: string;
   project_id: string;
-  type: "edit" | "delete" | "command" | "run";
+  type: "edit" | "delete" | "command" | "run" | "git_push";
   path: string;
   command: string;
   old_content?: string | null;

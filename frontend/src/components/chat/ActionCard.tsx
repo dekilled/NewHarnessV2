@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Eye, FilePen, Loader2, Play, TerminalSquare, Trash2, X } from "lucide-react";
+import { Check, Eye, FilePen, GitBranch, Loader2, Play, TerminalSquare, Trash2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -7,8 +7,8 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { DiffDialog } from "@/components/common/DiffDialog";
 import type { Action } from "@/lib/types";
 
-const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare, run: Play };
-const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando", run: "Iniciar app (preview)" };
+const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare, run: Play, git_push: GitBranch };
+const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando", run: "Iniciar app (preview)", git_push: "Commit & push (GitHub)" };
 
 export const ActionCard = ({ action, onChange, compact = false }: { action: Action; onChange: (a: Action) => void; compact?: boolean }) => {
   const { bumpActions, bumpMemory } = useApp();
@@ -52,19 +52,22 @@ export const ActionCard = ({ action, onChange, compact = false }: { action: Acti
             </button>
           </>
         )}
+        {action.type === "git_push" && action.status === "pending" && (
+          <pre className="w-full font-mono text-[11px] text-slate-400 bg-slate-900 rounded p-2 max-h-32 overflow-y-auto" data-testid={`action-git-files-${action.id}`}>{action.new_content}</pre>
+        )}
         {(action.type === "command" || action.type === "run") && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
         {action.status === "pending" && (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
             {!compact && (
               <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
                 <input type="checkbox" data-testid={`action-remember-${action.id}`} checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-emerald-500" />
                 registrar na memória
               </label>
             )}
-            <button data-testid={`approval-queue-reject-btn-${action.id}`} disabled={busy} onClick={() => resolve("reject")} className="inline-flex items-center gap-1 bg-rose-900/40 hover:bg-rose-800/60 text-rose-200 border border-rose-700/50 px-2.5 py-1 rounded-md transition-colors active:scale-95">
+            <button data-testid={`approval-queue-reject-btn-${action.id}`} disabled={busy} onClick={() => resolve("reject")} className="inline-flex items-center gap-1 bg-rose-900/40 hover:bg-rose-800/60 text-rose-200 border border-rose-700/50 px-3 py-2 md:px-2.5 md:py-1 rounded-md transition-colors active:scale-95">
               <X className="w-3.5 h-3.5" /> Rejeitar
             </button>
-            <button data-testid={`approval-queue-approve-btn-${action.id}`} disabled={busy} onClick={() => resolve("approve")} className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-2.5 py-1 rounded-md transition-colors active:scale-95">
+            <button data-testid={`approval-queue-approve-btn-${action.id}`} disabled={busy} onClick={() => resolve("approve")} className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-2 md:px-2.5 md:py-1 rounded-md transition-colors active:scale-95">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprovar
             </button>
           </div>
