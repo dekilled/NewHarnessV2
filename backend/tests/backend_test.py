@@ -18,6 +18,21 @@ def api():
     return s
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _force_safe_profile(api):
+    """Ensure the regression suite runs against 'safe' sandbox profile."""
+    try:
+        cur = api.get(f"{API}/settings", timeout=10).json()
+        prev = cur.get("sandbox_profile", "safe")
+        if prev != "safe":
+            api.put(f"{API}/settings", json={"sandbox_profile": "safe"}, timeout=10)
+        yield
+        # Restore whatever was there before
+        api.put(f"{API}/settings", json={"sandbox_profile": prev}, timeout=10)
+    except Exception:
+        yield
+
+
 @pytest.fixture(scope="session")
 def demo_project(api):
     r = api.get(f"{API}/projects", timeout=30)
@@ -99,9 +114,14 @@ class TestSettings:
         r = api.put(f"{API}/settings", json={"routing": cur["routing"]}, timeout=15)
         assert r.status_code == 200
 
-    def test_sandbox_build_rejected(self, api):
+    def test_sandbox_build_now_allowed_full_rejected(self, api):
+        # Iteration 2: build is enabled, full still rejected
         r = api.put(f"{API}/settings", json={"sandbox_profile": "build"}, timeout=15)
+        assert r.status_code == 200
+        r = api.put(f"{API}/settings", json={"sandbox_profile": "full"}, timeout=15)
         assert r.status_code == 400
+        # revert to safe for the rest of regression
+        api.put(f"{API}/settings", json={"sandbox_profile": "safe"}, timeout=15)
 
 
 # ---------------- sessions & chat ----------------

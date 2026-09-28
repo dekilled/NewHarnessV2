@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 2 comprehensive test: Gemini embeddings + reindex, sandbox 'build' profile, live app processes/proxy/logs/health, skill chaining (Plan → Build), build-mode RUN action. Backend: 20/20 new tests + 29/29 regression = 49/49 passing. Frontend: end-to-end run-bar/process/skill-chaining flows verified on Demo Landing.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/iteration2_test.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter2_results.xml",
+    "/app/test_reports/pytest/regression_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "processes.py: MAX_LIFETIME=3600 and MAX_RUNNING=3 enforced correctly; port pool 4100-4199. Watchdog kills after 1h — good.",
+    "workspace_runtime.check_command: build profile subtracts RUNTIMES ({python,python3,node}) from DENYLIST, so 'node -e 1' etc. are allowed; META regex still catches shell operators; '/usr/bin/env' correctly denied (absolute path, not local-bin).",
+    "routes_projects.approve: on RUN action, uses pm.start() and stores port in result — good. Proxy strips X-Frame-Options / CSP and rewrites root-absolute src/href — matches spec.",
+    "sandbox_env(build) sets PIP_ONLY_BINARY=:all: and PIP_REQUIRE_VIRTUALENV=true, npm_config_ignore_scripts=true — install scripts effectively disabled as documented.",
+    "SandboxSection frontend uses onClick on the whole card; active state properly shown. Good UX with `clique para ativar` micro-hint.",
+    "PreviewPane.RunBar: when settings.sandbox_profile != 'build' shows run-bar-safe-note; conditional render is correct; iframe src flips to /proxy/ when live.",
+    "SkillRunDialog.chained-note only shows when prefill has keys — Plan → Build chain injects `saida_anterior` prefill so 'foco' remains the only editable var (verified: chained dialog had 1 input).",
+    "Chain button label properly reads 'Encadear → Implementar spec (Construir)'."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/iteration2_test.py"
+  ],
+  "success_rate": {"backend": "100% (49/49)", "frontend": "100% of tested flows"},
+  "test_credentials": "No auth. Ollama Cloud & Gemini API keys already seeded in backend/.env and DB; masked in API responses.",
+  "seed_data_creation": "None. Cleaned up CHANGELOG_TEST_* leftover file from previous iteration. Demo Landing (index.html/style.css/README.md/NOTES.md) and calculadora subfolder preserved. História RPG untouched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Two backend test files now: (1) /app/backend/tests/backend_test.py – 29 regression tests, now sets sandbox_profile='safe' via session-autouse fixture and updated the previous build-rejected test to expect 200 for build/400 for full. (2) /app/backend/tests/iteration2_test.py – 20 tests for embeddings, build profile terminal, processes/proxy/logs/health, run-suggestions, skill chaining, build-mode RUN action; sets sandbox_profile='build' and restores build at end. pytest.ini forces -n 2 --dist loadscope, which caused a race across classes toggling sandbox_profile; iteration2 file was validated with `-o addopts=''` (serial). Sandbox profile left at 'build' as requested; all running processes stopped.",
+  "rca of the issue": "N/A — no defects found."
+}

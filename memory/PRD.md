@@ -28,8 +28,16 @@ Web app pessoal com chat livre + Workspace controlado para planejar, gerar e ite
 - Safe terminal; build/full profiles shown as "em breve"
 - Audit logs for chat, commands, actions, files, config
 
+## Iteration 2 (2026-06)
+- Gemini embeddings (gemini-embedding-001, 3072d) configured; vector RAG active, BM25 fallback
+- Sandbox Build profile enabled: node/npm/yarn/pnpm/python/pip (.venv only), install scripts off, pip wheels only, isolated HOME, 500MB file limit
+- Process manager (processes.py): ports 4100-4199, max 3 apps, 1h lifetime, logs ring buffer with error detection, health check, stop/restart; `{PORT}` placeholder
+- Live preview via backend proxy /api/projects/{pid}/proxy/ (HTML absolute URL rewriting); Preview "Estático | App ao vivo"; bottom "Processos" tab
+- New action type RUN (AI proposes app start → approval starts process)
+- Skill chaining: next_skill_id + `{{saida_anterior}}`; "Encadear →" button after skill output; builtins "Implementar spec", "Rodar app no preview"
+
 ## Backlog
-- P0: Gemini embedding key configuration (user to paste in /config > Embeddings) and reindex
-- P1: build/full sandbox profiles in isolated containers with network policy; process/port management + dev-server preview
+- P1: Full profile in real isolated containers with network policy (namespace isolation unavailable on this host)
+- P1: HMR/websocket proxying for dev servers (Vite/Next) 
 - P1: Git-native commits per approved change + rollback
 - P2: log/memory retention policy, multi-root workspaces, advanced agent observability
