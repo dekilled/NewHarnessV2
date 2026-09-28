@@ -14,7 +14,12 @@ API = f"{BASE_URL}/api"
 @pytest.fixture(scope="session")
 def api():
     s = requests.Session()
-    s.headers.update({"Content-Type": "application/json"})
+    s.headers.update({"Content-Type": "application/json",
+                      "Origin": BASE_URL})
+    email = os.environ.get("ADMIN_EMAIL", "admin@harness.app")
+    pw = os.environ.get("ADMIN_PASSWORD", "Hx-o-O3dDciJlI0Xzea")
+    r = s.post(f"{API}/auth/login", json={"email": email, "password": pw}, timeout=15)
+    assert r.status_code == 200, r.text
     return s
 
 

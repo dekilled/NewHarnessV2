@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 3 (Security Audit fixes): tested auth gating on /api/*, JWT login (httpOnly cookies + Bearer), refresh/logout, brute-force lockout, DB-injected Google session, CSRF/Origin enforcement, SSRF guard (ingest-url + provider base_url + embedding base_url), sandbox hardening (uid nobody, inline eval denial, .env 0600), tokenized preview /api/pv/ + live proxy /api/px/ with sandbox CSP, and encryption of provider/embedding API keys at rest. Backend: 43/43 new iteration3 tests + 49/49 updated regression tests = 92/92 passing. Frontend: /login redirect for unauth /, wrong-password error, cookie-based login lands on cockpit, Workspace > Preview shows demo landing (bege bg, bordered box, yellow button) via tokenized /api/pv/<token>/index.html iframe URL, terminal accepts 'ls', logout returns to /login. Cleanup: login_attempts cleared, injected test sessions deleted, sandbox_profile restored to 'build'.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/iteration3_auth_test.py",
+    "/app/backend/tests/conftest.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/iteration2_test.py",
+    "/app/test_reports/pytest/iter3_results.xml",
+    "/app/test_reports/pytest/all_iter3_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "auth.py: bcrypt hash format $2b$ verified; JWT HS256 with JWT_SECRET from env; access 60min / refresh 7d; cookies set httponly+secure+samesite=none, matching cross-site XHR from preview origin. Good.",
+    "auth.py current_user() correctly falls back from access_token cookie -> Bearer header -> session_token cookie/Bearer for Google session. Session TTL enforced against expires_at (both str and datetime handled).",
+    "auth.py origin_ok(): accepts either explicit CORS_ORIGINS entry OR Origin whose netloc equals Host/X-Forwarded-Host — matches ingress rewrite behavior noted by main agent. Rejects 'null' explicitly. Correct.",
+    "server.py auth_gate middleware: correctly bypasses TOKEN_PATHS ('/api/pv/','/api/px/') for tokenized preview/proxy which are protected by JWT preview_token instead. OPTIONS bypassed for CORS preflight. PUBLIC_PATHS list matches spec.",
+    "netguard.assert_public_url resolves DNS and rejects any non-global/multicast address — blocks 169.254.169.254, localhost, 127.0.0.1, 10.0.0.1, and localhost:11434 as expected. Applied on ingest-url (each redirect step), provider base_url (create+patch), and settings embedding base_url.",
+    "core.py Fernet-based enc/dec with 'enc:' prefix on providers.api_key and settings.embedding.api_key; both verified in Mongo. server.startup() re-encrypts existing docs (idempotent because enc() returns early if already 'enc:').",
+    "workspace_runtime: check_command denies inline eval flags (-c, -e, --eval, --eval=…) even for RUNTIMES in build profile — verified for python3 -c, node -e, node --eval=, python3 -c \"print(1)\", plus npx/npm exec/yarn dlx. _drop_privileges() sets uid/gid to 65534 (nobody) via preexec_fn; ls -la output shows 'nobody' owner in the sandbox — confirmed.",
+    "server.startup os.chmod(.env, 0o600) verified (stat 0o600). .env unreachable from sandbox both by policy (arg outside workspace root) and by unix perms (uid nobody can't read root:root 600).",
+    "routes_projects.preview_token issues 12h JWT scoped to project_id; /api/pv/{token} and /api/px/{token} verified 401 on bogus tokens, 200 with 'Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups' on valid tokens; ABS_URL rewriter in proxy uses the token prefix so relative asset URLs stay tokenized.",
+    "Residual risk correctly disclosed by main agent: no per-process network namespace, so build-profile children can still reach localhost mongo — mitigated by encryption at rest + auth gate. Not flagged as a regression."
+  ],
+  "updated_files": [
+    "/app/backend/tests/conftest.py (new — logs in for pre-existing suites)",
+    "/app/backend/tests/iteration3_auth_test.py (new — 43 tests)",
+    "/app/backend/tests/backend_test.py (api fixture now logs in)",
+    "/app/backend/tests/iteration2_test.py (api fixture logs in; updated obsolete inline-eval expectation to match SEC-001 hardening; used authenticated session in teardown)"
+  ],
+  "success_rate": {"backend": "100% (92/92)", "frontend": "100% of tested flows"},
+  "test_credentials": "admin@harness.app / Hx-o-O3dDciJlI0Xzea (from /app/memory/test_credentials.md).",
+  "seed_data_creation": "Injected transient db.user_sessions doc for Google session test — deleted after test. login_attempts cleared before and after brute-force test. sandbox_profile restored to 'build'. All running processes stopped.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Auth is now mandatory on all /api routes except /api/, /api/auth/login|refresh|logout|google/session and the two token-based routes /api/pv/{token}/… and /api/px/{token}/…. Tests must (a) log in via POST /api/auth/login and reuse cookies (see conftest.py + iteration3_auth_test.py) or send Authorization: Bearer <access_token>, and (b) include header Origin: <REACT_APP_BACKEND_URL> on non-GET requests (evil/null Origin -> 403). SEC-001: inline-eval flags (-c/-e/--eval/--eval=/-p) on runtimes are DENIED in build too — do not rely on 'node -e 1' anymore. Preview iframe URL in the frontend now is /api/pv/<jwt>/index.html?v=... (12h TTL). Sandbox left on 'build' profile as requested; residual localhost-mongo reachability from sandbox is documented, not a regression.",
+  "rca of the issue": "N/A — no defects found; audit findings SEC-001..004 are all mitigated and covered by tests."
+}

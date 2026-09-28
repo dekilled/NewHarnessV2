@@ -23,7 +23,7 @@ from workspace_runtime import ROOT, own_tree  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
-app = FastAPI(title="AI Harness")
+app = FastAPI(title="AI Harness", docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.get("/api/")

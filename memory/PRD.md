@@ -36,7 +36,15 @@ Web app pessoal com chat livre + Workspace controlado para planejar, gerar e ite
 - New action type RUN (AI proposes app start → approval starts process)
 - Skill chaining: next_skill_id + `{{saida_anterior}}`; "Encadear →" button after skill output; builtins "Implementar spec", "Rodar app no preview"
 
+## Iteration 3 — Security hardening (2026-06)
+- Security audit FAIL → fixed: auth gate on all /api (JWT email/password admin from .env + Emergent Google login allowlisted), brute-force lockout, Origin/CSRF check, explicit CORS
+- SSRF guard (netguard.py) on URL ingest (manual redirect checks), provider/embedding base_url
+- Sandbox drops to uid nobody, inline eval flags & npx/npm exec denied, .env 0600
+- API keys Fernet-encrypted at rest; tokenized preview/proxy URLs (/api/pv, /api/px) with CSP sandbox
+- Re-audit: CONDITIONAL PASS (remaining: DNS-rebinding TOCTOU in SSRF guard [authenticated only], refresh-token revocation, secrets in .env)
+
 ## Backlog
+- P2: Pin resolved IP in SSRF guard (DNS rebinding); server-side refresh-token revocation
 - P1: Full profile in real isolated containers with network policy (namespace isolation unavailable on this host)
 - P1: HMR/websocket proxying for dev servers (Vite/Next) 
 - P1: Git-native commits per approved change + rollback
