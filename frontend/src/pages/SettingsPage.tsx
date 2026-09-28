@@ -7,8 +7,10 @@ import { EmbeddingSection } from "@/components/settings/EmbeddingSection";
 import { PersonaSection } from "@/components/settings/PersonaSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
+import { AppearanceSection } from "@/components/settings/AppearanceSection";
 
 const TABS = [
+  { key: "appearance", label: "Aparência", el: <AppearanceSection /> },
   { key: "providers", label: "Providers", el: <ProvidersSection /> },
   { key: "routing", label: "Roteamento", el: <RoutingSection /> },
   { key: "embeddings", label: "Embeddings", el: <EmbeddingSection /> },

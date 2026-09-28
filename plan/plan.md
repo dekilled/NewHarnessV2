@@ -1,79 +1,81 @@
-# AI Harness: reformulação da UI (visual moderno + uso no celular)
+# Personalização Visual do AI Harness
 
-O cockpit de AI ganha um visual mais moderno e um layout que se adapta de verdade a telas pequenas.
-No celular, o terminal deixa de ser um console livre e vira um painel para duas tarefas: conectar ao GitHub e instalar dependências.
+Um editor de aparência dentro do Harness que deixa você trocar background, cores, fontes e a transparência/blur das áreas da interface.
+Tudo aplicado ao vivo, salvo no próprio navegador (funciona offline) e organizado em temas nomeados que você pode alternar.
 
 ## Para quem é
-- O usuário único do Harness, que usa o computador para o trabalho pesado e o celular para acompanhar, conversar com a AI, aprovar ações, sincronizar com o GitHub e instalar dependências.
+Para você, dono do Harness, que usa a ferramenta como cockpit pessoal e quer adaptar o visual ao seu gosto e ao ambiente (mais escuro, mais translúcido, com uma imagem de fundo, fontes maiores etc.), sem depender de internet nem de conta na nuvem.
 
-## Funcionalidades e experiência
+## Funcionalidades principais e experiência
+Uma nova seção **Aparência** dentro da tela de Configurações, com **pré-visualização ao vivo** (as mudanças aparecem na hora) e os seguintes controles:
 
-### No computador (visual novo)
-- Mesmo formato de IDE, mais limpo. A barra lateral pode encolher para uma coluna só de ícones. Os painéis têm cantos e espaçamentos mais generosos, as transições são suaves e há uma barra de status embaixo (projeto, perfil do sandbox, modelo, app rodando, aprovações pendentes).
-- Paleta de comandos (Ctrl/Cmd+K) para trocar de projeto, modo, sessão ou skill e rodar ações rápidas.
-- Os modos Chat, Plan, Build e Workspace mantêm cada um sua cor e ficam mais distintos. O modo ativo tinge levemente a interface.
-- As mensagens do chat ficam mais legíveis: blocos de código com botão de copiar, fontes citadas como "chips" clicáveis e cartões de ação mais claros (proposto → aguardando aprovação → executado).
+- **Imagem de background**
+  - Enviar suas próprias imagens (uma para **desktop** e outra para **mobile**).
+  - Se a imagem de mobile não for enviada, a de desktop é usada nos dois.
+  - **Overlay escuro** por cima da imagem com **opacidade configurável** (deslizador de 0–100%), para garantir legibilidade.
+  - **Prévia lado a lado** de como o fundo fica em desktop e em mobile.
 
-### No celular (layout adaptado)
-- **Barra de abas embaixo** com cinco destinos: Chat, Projetos, Workspace, Terminal e Aprovações. A aba Aprovações mostra um contador de pendências.
-- **Chat em tela cheia**, com o seletor de modo no topo, um campo de mensagem que não fica escondido atrás do teclado e as skills num painel que sobe de baixo.
-- **Projetos:** lista de projetos e, dentro de cada um, sessões, memória e skills em seções empilhadas.
-- **Workspace:** árvore de arquivos → visualização do arquivo → pequenas edições em editor simplificado. O diff aparece empilhado (antes/depois), não lado a lado. O preview ocupa a tela inteira.
-- **Contexto RAG** (fontes citadas) abre como um painel de baixo ao tocar numa citação, em vez de ocupar uma coluna.
-- **Aprovações:** cartões grandes com botões Aprovar e Rejeitar fáceis de tocar e acesso ao diff.
-- **Terminal móvel "Git & Dependências":**
-  - **GitHub:** conectar a conta com um token, listar repositórios, clonar um repositório como novo projeto, fazer pull e fazer commit + push com mensagem. Todo push passa pela aprovação.
-  - **Dependências:** botões gerados a partir do projeto (npm/yarn install, criar `.venv`, pip install -r requirements.txt), com o log ao vivo.
-  - **Linha de comando opcional**, com barra de atalhos acima do teclado (↑ histórico, Tab, limpar, comandos frequentes) e as mesmas regras de segurança do computador.
+- **Superfícies translúcidas** (header, sidebars e terminal)
+  - **Opacidade** e **blur (desfoque)** ajustáveis para: header, barra lateral esquerda, painel direito e painel inferior (terminal/aprovações).
+  - **Opção extra no header**: transparência **sem** blur (deixar o header translúcido, mas com o desfoque desligado).
 
-### Conexão com o GitHub (nova capacidade)
-- Tela em Config para salvar um token de acesso do GitHub (fine-grained). O token fica guardado criptografado no servidor e nunca aparece na tela, nos logs nem na configuração do repositório clonado.
-- Operações: listar repositórios, clonar para a pasta raiz, pull, commit + push.
-- Clonar e fazer pull rodam direto. Commit + push viram ações na fila de aprovação, mostrando os arquivos alterados. Scripts e hooks do repositório clonado não são executados.
+- **Cores** (6 papéis)
+  - Primária, Secundária, Terciária, Highlight (destaque), cor de Título e cor de Subtítulo — cada uma com seletor de cor.
 
-## Fluxo do usuário
-1. Faz login no celular ou no computador.
-2. No celular, cai direto no Chat. Pela barra de baixo, alterna entre Projetos, Workspace, Terminal e Aprovações.
-3. Em Config → GitHub, cola o token uma vez.
-4. No Terminal móvel, escolhe "Clonar repositório". O repositório vira um projeto novo e é indexado.
-5. Toca em "Instalar dependências" e acompanha o log.
-6. Conversa com a AI no modo Build. As propostas aparecem na aba Aprovações, onde aprova ou rejeita.
-7. Abre o Preview em tela cheia para conferir o app.
-8. No Terminal móvel, faz "Commit & push". A ação vai para a fila, é aprovada e enviada ao GitHub.
+- **Fontes**
+  - Estilo/família da fonte, escolhido de uma **lista curada** (mantém o funcionamento offline).
+  - Tamanho da fonte (escala do texto da interface).
 
-## Visual e sensação
-- Mantém a identidade escura de ferramenta técnica, mais refinada: superfícies com leve profundidade e translucidez, cantos mais arredondados, tipografia com hierarquia mais clara e micro-animações discretas.
-- No celular, tudo tem área de toque confortável (mínimo ~44px), com painéis que sobem de baixo e gestos simples (arrastar para fechar).
-- Os estados de segurança continuam explícitos e bem visíveis nas duas versões.
+- **Temas nomeados**
+  - Salvar as configurações atuais como um tema com nome (ex.: "Escuro Roxo", "Foco Claro").
+  - **Alternar** entre temas salvos com um clique; o tema escolhido vira o ativo.
+  - Editar, renomear e excluir temas.
+  - **Presets prontos** (alguns temas de fábrica) para começar rápido, que podem ser aplicados como estão ou usados como ponto de partida.
+  - **Restaurar padrão** (volta ao visual original do Harness).
+
+- **Escopo e armazenamento**
+  - **Global** por enquanto: o tema ativo vale para a ferramenta inteira.
+  - Salvo **apenas neste navegador** — nada vai para servidor, 100% offline.
+
+## Fluxo de uso
+1. Abrir Configurações → aba **Aparência**.
+2. Escolher um preset ou começar do tema padrão.
+3. Ajustar background (upload desktop/mobile + opacidade do overlay), opacidade/blur das superfícies, cores e fontes — vendo a prévia mudar ao vivo.
+4. Salvar como um tema nomeado.
+5. Depois, alternar entre temas salvos quando quiser; o Harness abre sempre com o último tema ativo.
+
+## Sensação de UI/UX
+Painel de edição organizado por grupos (Background, Superfícies, Cores, Fontes, Temas), com deslizadores, seletores de cor e miniaturas de prévia. A prévia ao vivo é o centro da experiência: cada ajuste reflete imediatamente na interface real ao redor, sem precisar salvar para ver o efeito. Presets aparecem como cartões clicáveis. Tom coerente com o visual atual do Harness (escuro, translúcido, tipografia display).
 
 ## Fases de implementação
 
-### Fase 1 (MVP, construída agora): UI responsiva + visual novo + Git & Dependências
-- Visual moderno no computador: barra lateral que encolhe para ícones, barra de status, paleta de comandos e refinamento de chat, cartões e painéis.
-- Layout de celular completo, com barra de abas, chat em tela cheia, projetos, Workspace simplificado (árvore, visualização, edição leve, diff empilhado, preview em tela cheia), contexto em painel de baixo e aprovações em cartões.
-- Terminal móvel "Git & Dependências", com ações guiadas e linha de comando opcional com barra de atalhos.
-- Conexão com o GitHub por token: listar, clonar como projeto, pull e commit + push com aprovação.
-- App "instalável" na tela inicial do celular (ícone e tela cheia, sem funcionar offline).
+### Fase 1 — MVP (construída agora)
+- Aba **Aparência** em Configurações com prévia ao vivo.
+- Background: upload desktop + mobile, overlay escuro com opacidade configurável, prévia desktop/mobile.
+- Opacidade + blur para header, sidebar esquerda, painel direito e terminal; toggle de transparência sem blur no header.
+- 6 papéis de cor (primária, secundária, terciária, highlight, título, subtítulo).
+- Fonte: família (lista curada) + tamanho.
+- Temas nomeados: salvar, alternar, editar, excluir; alguns presets de fábrica; restaurar padrão.
+- Tudo salvo localmente no navegador (offline), escopo global.
 
-### Fase 2: PWA completo + notificações
-- Notificações push quando houver ação aguardando aprovação, build/app com erro ou resposta longa da AI concluída.
-- Carregamento mais rápido e tela básica mesmo com conexão instável.
-- Tema claro opcional, com alternância.
+### Fase 2 — Futuro
+- **Temas por projeto** (cada projeto pode sobrescrever o tema global).
+- **Exportar/importar** um tema como arquivo, para levar entre navegadores/máquinas.
+- Mais presets e controles mais granulares (ex.: separar sidebar esquerda do painel direito, ajustar bordas e sombras).
 
-### Fase 3: caminhos para app nativo (opcional, conforme necessidade)
-- **Opção A: casca nativa (Capacitor)** do mesmo app web, para publicar na App Store e Play Store, com notificações nativas e login biométrico. Reaproveita quase todo o código.
-- **Opção B: app nativo dedicado (React Native/Expo)** focado em "controle remoto": chat, aprovações, Git e logs. É outro código e mais caro, e só vale se a experiência web não for suficiente.
-- O terminal completo continua sendo do computador. No celular, ele segue orientado a tarefas.
+### Fase 3 — Futuro
+- Sincronização opcional dos temas no servidor entre dispositivos.
+- Variantes de base clara (light mode) além do escuro.
+- Troca automática de tema (ex.: por horário) e links de tema compartilháveis.
 
-## Premissas
-- A reformulação vale para a mesma aplicação web (um código só). Nada de app nativo na Fase 1.
-- Direção visual: manter o tema escuro atual, mais refinado. O tema claro fica para a Fase 2. (Pergunta não respondida.)
-- Notificações ficam para a Fase 2. (Pergunta não respondida.)
-- O papel do terminal no celular é GitHub + dependências. A linha de comando livre existe como opção, mas não é o foco.
-- A conexão com o GitHub usa um token fine-grained criado pelo usuário no GitHub, com permissão de **Contents: leitura e escrita** e **Metadata: leitura**, limitado aos repositórios desejados. Login com o GitHub (OAuth) não entra agora.
-- Clonar e fazer pull não pedem aprovação. Commit + push sempre pedem.
-- Repositórios clonados entram como projetos novos na pasta raiz única e são indexados automaticamente.
-- Instalar dependências exige o perfil Build, que já está ativo. As regras de segurança atuais continuam valendo, inclusive a proibição de executar scripts de instalação.
-- Editar código no celular fica em "edição leve". O editor completo com diff lado a lado continua sendo do computador.
-- Os 4 próximos passos anteriores (Google com seu email, troca de senha, fechar a auditoria, reload do preview) estão guardados e não entram nesta reformulação.
-- Todas as funcionalidades existentes continuam iguais. A mudança é de interface, mais a nova conexão com o GitHub.
+## Suposições (decisões tomadas sem perguntar)
+- A personalização fica em uma nova aba **Aparência** na tela de Configurações existente.
+- **Tema padrão = aparência atual** do Harness, então nada quebra: quem não personalizar continua vendo o visual de hoje.
+- **Superfícies cobertas**: header, sidebar esquerda, painel direito e painel inferior (terminal/aprovações). "Sidebars" inclui esquerda e painel direito.
+- O **overlay** do background é escuro (preto) com opacidade ajustável; opacidade e blur das superfícies são deslizadores com faixas pré-definidas.
+- **Mapa de cores**: primária = ação/acento principal (botões, foco); secundária e terciária = acentos de apoio; highlight = realce/seleção; título e subtítulo = cores de texto de cabeçalhos.
+- **Fontes** vêm de uma **lista curada** embutida (para não depender de internet); o tamanho é uma escala aplicada ao texto da interface.
+- Imagens de background são guardadas **no próprio navegador**; imagens muito grandes podem ser reduzidas automaticamente para caber no armazenamento local.
+- Serão incluídos **cerca de 4–6 presets** de fábrica.
+- A prévia é **ao vivo na própria ferramenta** (aplica imediatamente); "Restaurar padrão" reverte tudo.
+- Como o armazenamento é só neste navegador, limpar os dados do navegador apaga os temas (exportar/importar chega na Fase 2).
