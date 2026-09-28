@@ -1,0 +1,209 @@
+"""Workspace Runtime: executes file ops and commands inside the sandboxed root. Never decides."""
+import asyncio
+import hashlib
+import os
+import re
+import resource
+import shlex
+import time
+from pathlib import Path
+
+from fastapi import HTTPException
+
+ROOT = Path(os.environ["WORKSPACE_ROOT"]).resolve()
+ROOT.mkdir(parents=True, exist_ok=True)
+
+IGNORED_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".cache"}
+MAX_READ = 1_000_000
+MAX_OUTPUT = 64_000
+FOLDER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+
+PROFILES = {
+    "safe": {
+        "enabled": True,
+        "label": "Safe",
+        "description": "Somente leitura. Sem rede, sem escrita, sem instalação.",
+        "network": False,
+        "timeout": 15,
+        "commands": ["ls", "cat", "head", "tail", "grep", "find", "wc", "pwd", "echo", "tree", "du", "file", "stat", "git", "diff", "sort", "uniq"],
+    },
+    "build": {
+        "enabled": False,
+        "label": "Build",
+        "description": "Leitura + build (node, yarn, npm, python, pip). Rede apenas para registries. Em breve.",
+        "network": True,
+        "timeout": 300,
+        "commands": [],
+    },
+    "full": {
+        "enabled": False,
+        "label": "Full",
+        "description": "Execução ampla com internet. Requer container isolado. Em breve.",
+        "network": True,
+        "timeout": 600,
+        "commands": [],
+    },
+}
+
+DENYLIST = {"rm", "sudo", "su", "curl", "wget", "chmod", "chown", "mv", "dd", "ssh", "scp", "nc", "ncat", "bash", "sh", "zsh", "python", "python3", "node", "kill", "pkill", "mkfs", "mount", "eval", "exec"}
+GIT_READONLY = {"status", "log", "diff", "show", "branch", "ls-files", "blame"}
+FIND_FORBIDDEN = {"-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"}
+META = re.compile(r"[;&|<>`$\\\n]")
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def project_root(folder: str) -> Path:
+    if not FOLDER_RE.match(folder or ""):
+        raise HTTPException(400, "Nome de pasta inválido")
+    p = (ROOT / folder).resolve()
+    if p.parent != ROOT:
+        raise HTTPException(403, "Fora da pasta raiz")
+    return p
+
+
+def safe_path(folder: str, rel: str) -> Path:
+    base = project_root(folder)
+    rel = (rel or "").strip().lstrip("/")
+    target = (base / rel).resolve()
+    if target != base and base not in target.parents:
+        raise HTTPException(403, "Acesso negado: caminho fora da pasta do projeto")
+    return target
+
+
+def is_binary(data: bytes) -> bool:
+    return b"\x00" in data[:8192]
+
+
+def tree(folder: str, max_entries: int = 3000) -> list[dict]:
+    base = project_root(folder)
+    count = 0
+
+    def walk(d: Path, depth: int) -> list[dict]:
+        nonlocal count
+        items = []
+        try:
+            entries = sorted(d.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
+        except OSError:
+            return items
+        for e in entries:
+            if count >= max_entries or e.is_symlink():
+                continue
+            count += 1
+            rel = str(e.relative_to(base))
+            if e.is_dir():
+                node = {"name": e.name, "path": rel, "type": "dir", "ignored": e.name in IGNORED_DIRS}
+                node["children"] = [] if (e.name in IGNORED_DIRS or depth > 8) else walk(e, depth + 1)
+                items.append(node)
+            else:
+                items.append({"name": e.name, "path": rel, "type": "file", "size": e.stat().st_size})
+        return items
+
+    return walk(base, 0)
+
+
+def read_file(folder: str, rel: str) -> dict:
+    p = safe_path(folder, rel)
+    if not p.is_file():
+        raise HTTPException(404, "Arquivo não encontrado")
+    size = p.stat().st_size
+    if size > MAX_READ:
+        return {"path": rel, "binary": False, "too_large": True, "size": size, "content": "", "hash": ""}
+    data = p.read_bytes()
+    if is_binary(data):
+        return {"path": rel, "binary": True, "too_large": False, "size": size, "content": "", "hash": ""}
+    text = data.decode("utf-8", "replace")
+    return {"path": rel, "binary": False, "too_large": False, "size": size, "content": text, "hash": sha(text)}
+
+
+def current_hash(folder: str, rel: str) -> str:
+    p = safe_path(folder, rel)
+    if not p.is_file():
+        return ""
+    return sha(p.read_bytes().decode("utf-8", "replace"))
+
+
+def write_file(folder: str, rel: str, content: str):
+    p = safe_path(folder, rel)
+    if p == project_root(folder):
+        raise HTTPException(400, "Caminho inválido")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8")
+
+
+def delete_file(folder: str, rel: str):
+    p = safe_path(folder, rel)
+    if not p.is_file():
+        raise HTTPException(404, "Arquivo não encontrado")
+    p.unlink()
+
+
+def check_command(folder: str, command: str, profile: str) -> tuple[list[str], str]:
+    prof = PROFILES.get(profile)
+    if not prof or not prof["enabled"]:
+        return [], f"Perfil '{profile}' indisponível no V1"
+    if not command.strip():
+        return [], "Comando vazio"
+    if META.search(command):
+        return [], "Operadores de shell (; | & > < $ `) não são permitidos no perfil safe"
+    try:
+        argv = shlex.split(command)
+    except ValueError as e:
+        return [], f"Comando inválido: {e}"
+    prog = argv[0]
+    if "/" in prog or prog in DENYLIST:
+        return [], f"'{prog}' está na denylist"
+    if prog not in prof["commands"]:
+        return [], f"'{prog}' não está na allowlist do perfil {prof['label']}"
+    if prog == "git" and (len(argv) < 2 or argv[1] not in GIT_READONLY):
+        return [], "Apenas subcomandos git de leitura: " + ", ".join(sorted(GIT_READONLY))
+    if prog == "find" and FIND_FORBIDDEN.intersection(argv):
+        return [], "find com ações de execução/escrita não é permitido"
+    base = project_root(folder)
+    for a in argv[1:]:
+        if a.startswith("-"):
+            continue
+        if a.startswith("/") or ".." in a or a.startswith("~"):
+            t = (base / a.lstrip("/")).resolve() if not a.startswith("/") else Path(a).resolve()
+            if t != base and base not in t.parents:
+                return [], f"Argumento fora da pasta do projeto: {a}"
+    return argv, ""
+
+
+def _limits():
+    resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
+    resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    os.setsid()
+
+
+async def run_command(folder: str, command: str, profile: str) -> dict:
+    argv, reason = check_command(folder, command, profile)
+    if reason:
+        return {"ok": False, "denied": True, "reason": reason, "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}
+    cwd = project_root(folder)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(cwd), "LANG": "C.UTF-8", "GIT_PAGER": "cat", "PAGER": "cat"}
+    start = time.monotonic()
+    proc = await asyncio.create_subprocess_exec(
+        *argv, cwd=str(cwd), env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.DEVNULL, preexec_fn=_limits,
+    )
+    timed_out = False
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=PROFILES[profile]["timeout"])
+    except asyncio.TimeoutError:
+        timed_out = True
+        proc.kill()
+        out, err = await proc.communicate()
+    dur = int((time.monotonic() - start) * 1000)
+    return {
+        "ok": proc.returncode == 0 and not timed_out,
+        "denied": False,
+        "reason": "Timeout: processo encerrado" if timed_out else "",
+        "exit_code": proc.returncode,
+        "stdout": out.decode("utf-8", "replace")[:MAX_OUTPUT],
+        "stderr": err.decode("utf-8", "replace")[:MAX_OUTPUT],
+        "duration_ms": dur,
+    }

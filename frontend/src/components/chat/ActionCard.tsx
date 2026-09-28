@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { Check, Eye, FilePen, Loader2, TerminalSquare, Trash2, X } from "lucide-react";
+import { toast } from "@/components/ui/sonner";
+import { useApp } from "@/context/AppContext";
+import { api, errMsg } from "@/lib/api";
+import { StatusBadge } from "@/components/common/StatusBadge";
+import { DiffDialog } from "@/components/common/DiffDialog";
+import type { Action } from "@/lib/types";
+
+const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare };
+const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando" };
+
+export const ActionCard = ({ action, onChange, compact = false }: { action: Action; onChange: (a: Action) => void; compact?: boolean }) => {
+  const { bumpActions, bumpMemory } = useApp();
+  const [diff, setDiff] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const Icon = ICON[action.type] || FilePen;
+  const oldLines = (action.old_content || "").split("\n").length;
+  const newLines = (action.new_content || "").split("\n").length;
+
+  const resolve = async (kind: "approve" | "reject") => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/actions/${action.id}/${kind}`, kind === "approve" ? { remember } : {});
+      onChange(data);
+      bumpActions();
+      if (remember) bumpMemory();
+      if (data.status === "conflict") toast.warning("Conflito: o arquivo mudou desde a proposta.");
+      else toast.success(kind === "approve" ? `Ação ${data.status === "executed" ? "executada" : data.status}` : "Ação rejeitada");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="my-2 rounded-md border border-slate-800 bg-slate-950/70 overflow-hidden rise" data-testid={`action-card-${action.id}`}>
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800/80 bg-slate-900/60">
+        <Icon className="w-3.5 h-3.5 text-amber-300" />
+        <span className="text-xs text-slate-300">{LABEL[action.type]}</span>
+        <code className="text-xs font-mono text-slate-100 truncate">{action.path || action.command}</code>
+        <span className="ml-auto"><StatusBadge status={action.status} testId={`action-status-${action.id}`} /></span>
+      </div>
+      <div className="px-3 py-2 flex flex-wrap items-center gap-3 text-xs">
+        {action.type === "edit" && (
+          <>
+            <span className="font-mono text-slate-400">{action.old_content ? `${oldLines} → ${newLines} linhas` : `novo arquivo · ${newLines} linhas`}</span>
+            <button data-testid={`action-view-diff-${action.id}`} onClick={() => setDiff(true)} className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200">
+              <Eye className="w-3.5 h-3.5" /> Ver diff
+            </button>
+          </>
+        )}
+        {action.type === "command" && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
+        {action.status === "pending" && (
+          <div className="ml-auto flex items-center gap-2">
+            {!compact && (
+              <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">
+                <input type="checkbox" data-testid={`action-remember-${action.id}`} checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-emerald-500" />
+                registrar na memória
+              </label>
+            )}
+            <button data-testid={`approval-queue-reject-btn-${action.id}`} disabled={busy} onClick={() => resolve("reject")} className="inline-flex items-center gap-1 bg-rose-900/40 hover:bg-rose-800/60 text-rose-200 border border-rose-700/50 px-2.5 py-1 rounded-md transition-colors active:scale-95">
+              <X className="w-3.5 h-3.5" /> Rejeitar
+            </button>
+            <button data-testid={`approval-queue-approve-btn-${action.id}`} disabled={busy} onClick={() => resolve("approve")} className="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-2.5 py-1 rounded-md transition-colors active:scale-95">
+              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprovar
+            </button>
+          </div>
+        )}
+      </div>
+      {action.result && action.status !== "pending" && (
+        <pre className="px-3 pb-2 text-[11px] font-mono text-slate-400 whitespace-pre-wrap max-h-40 overflow-y-auto thin-scroll" data-testid={`action-result-${action.id}`}>{action.result}</pre>
+      )}
+      {action.type === "edit" && (
+        <DiffDialog open={diff} onOpenChange={setDiff} path={action.path} original={action.old_content || ""} modified={action.new_content || ""} />
+      )}
+    </div>
+  );
+};

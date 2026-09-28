@@ -1,0 +1,4 @@
+body { font-family: Georgia, serif; background: #f4efe6; color: #1c1917; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+main { max-width: 520px; padding: 2rem; border: 1px solid #1c1917; }
+button { padding: .6rem 1rem; border: 1px solid #1c1917; background: #fde68a; cursor: pointer; }
+body.alt { background: #1c1917; color: #f4efe6; }

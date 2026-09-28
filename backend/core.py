@@ -1,0 +1,184 @@
+import os
+from datetime import datetime, timezone
+from typing import Annotated, Any, Optional
+
+from bson import ObjectId
+from fastapi import HTTPException
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+db = client[os.environ["DB_NAME"]]
+
+PyObjectId = Annotated[str, BeforeValidator(lambda v: str(v) if isinstance(v, ObjectId) else v)]
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def oid(value: str) -> ObjectId:
+    if not value or not ObjectId.is_valid(value):
+        raise HTTPException(404, "ID inválido")
+    return ObjectId(value)
+
+
+class BaseDocument(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+    id: Optional[PyObjectId] = Field(default=None, alias="_id")
+
+    @classmethod
+    def from_mongo(cls, doc: Optional[dict]):
+        return cls.model_validate(doc) if doc else None
+
+    def to_mongo(self) -> dict:
+        data = self.model_dump(exclude={"id"})
+        if self.id:
+            data["_id"] = ObjectId(self.id)
+        return data
+
+    def out(self) -> dict:
+        return self.model_dump()
+
+
+class Provider(BaseDocument):
+    name: str
+    preset: str = "custom"
+    base_url: str
+    api_key: str = ""
+    models: list[str] = []
+    created_at: str = Field(default_factory=now_iso)
+
+    def public(self) -> dict:
+        d = self.out()
+        k = d.pop("api_key")
+        d["api_key_masked"] = f"••••{k[-4:]}" if k else ""
+        d["has_key"] = bool(k)
+        return d
+
+
+class RouteTarget(BaseModel):
+    provider_id: str = ""
+    model: str = ""
+
+
+class EmbeddingConfig(BaseModel):
+    enabled: bool = False
+    base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    api_key: str = ""
+    model: str = "gemini-embedding-001"
+
+
+class Settings(BaseDocument):
+    key: str = "global"
+    routing: dict[str, RouteTarget] = {}
+    embedding: EmbeddingConfig = EmbeddingConfig()
+    personality: str = ""
+    system_prompt: str = ""
+    sandbox_profile: str = "safe"
+
+
+class Project(BaseDocument):
+    name: str
+    folder: str
+    description: str = ""
+    system_prompt: str = ""
+    personality: str = ""
+    index_status: str = "idle"
+    index_error: str = ""
+    indexed_at: Optional[str] = None
+    chunk_count: int = 0
+    embedded: bool = False
+    created_at: str = Field(default_factory=now_iso)
+
+
+class Session(BaseDocument):
+    project_id: Optional[str] = None
+    title: str = "Nova sessão"
+    mode: str = "chat"
+    system_prompt: str = ""
+    created_at: str = Field(default_factory=now_iso)
+    updated_at: str = Field(default_factory=now_iso)
+
+
+class Message(BaseDocument):
+    session_id: str
+    role: str
+    content: str
+    mode: str = "chat"
+    model: str = ""
+    provider: str = ""
+    task: str = ""
+    citations: list[dict] = []
+    action_ids: list[str] = []
+    skill_id: Optional[str] = None
+    created_at: str = Field(default_factory=now_iso)
+
+
+class Memory(BaseDocument):
+    project_id: str
+    kind: str = "fact"
+    content: str
+    source: str = "manual"
+    created_at: str = Field(default_factory=now_iso)
+
+
+class Skill(BaseDocument):
+    name: str
+    description: str = ""
+    mode: str = "chat"
+    template: str
+    icon: str = "Sparkles"
+    tags: list[str] = []
+    builtin: bool = False
+    created_at: str = Field(default_factory=now_iso)
+
+
+class Action(BaseDocument):
+    project_id: str
+    session_id: Optional[str] = None
+    message_id: Optional[str] = None
+    type: str
+    path: str = ""
+    command: str = ""
+    old_content: Optional[str] = None
+    new_content: Optional[str] = None
+    base_hash: str = ""
+    status: str = "pending"
+    result: str = ""
+    origin: str = "ai"
+    created_at: str = Field(default_factory=now_iso)
+    resolved_at: Optional[str] = None
+
+
+class Chunk(BaseDocument):
+    project_id: str
+    source: str
+    source_type: str = "file"
+    idx: int = 0
+    text: str
+    embedding: Optional[list[float]] = None
+    suspicious: bool = False
+
+
+class AuditLog(BaseDocument):
+    project_id: Optional[str] = None
+    kind: str
+    summary: str
+    detail: dict[str, Any] = {}
+    created_at: str = Field(default_factory=now_iso)
+
+
+async def audit(kind: str, summary: str, project_id: Optional[str] = None, **detail):
+    await db.audit_logs.insert_one(AuditLog(project_id=project_id, kind=kind, summary=summary, detail=detail).to_mongo())
+
+
+async def get_settings() -> Settings:
+    return Settings.from_mongo(await db.settings.find_one({"key": "global"})) or Settings()
+
+
+async def get_project(pid: str) -> Project:
+    p = Project.from_mongo(await db.projects.find_one({"_id": oid(pid)}))
+    if not p:
+        raise HTTPException(404, "Projeto não encontrado")
+    return p

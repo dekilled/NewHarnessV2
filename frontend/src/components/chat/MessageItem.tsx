@@ -1,0 +1,100 @@
+import { useState } from "react";
+import { AlertTriangle, BookmarkPlus, Loader2 } from "lucide-react";
+import { MODES } from "@/lib/modes";
+import { Markdown } from "./Markdown";
+import { ActionCard } from "./ActionCard";
+import { SaveDecisionDialog } from "./SaveDecisionDialog";
+import type { Action, Message } from "@/lib/types";
+
+const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
+const OPEN = /<<<HARNESS:(EDIT|DELETE|COMMAND)(?:\s+path="([^"]*)")?>>>[\s\S]*$/;
+
+type Part = { kind: "text"; text: string } | { kind: "block"; index: number; type: string; path: string } | { kind: "partial"; type: string; path: string };
+
+function split(content: string): Part[] {
+  const parts: Part[] = [];
+  let last = 0;
+  let i = 0;
+  for (const m of Array.from(content.matchAll(BLOCK))) {
+    if (m.index! > last) parts.push({ kind: "text", text: content.slice(last, m.index) });
+    parts.push({ kind: "block", index: i++, type: m[1], path: m[2] || "" });
+    last = m.index! + m[0].length;
+  }
+  const rest = content.slice(last);
+  const open = rest.match(OPEN);
+  if (open) {
+    if (open.index! > 0) parts.push({ kind: "text", text: rest.slice(0, open.index) });
+    parts.push({ kind: "partial", type: open[1], path: open[2] || "" });
+  } else if (rest) parts.push({ kind: "text", text: rest });
+  return parts;
+}
+
+export const MessageItem = ({ msg, actions, onAction, projectId }: {
+  msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string;
+}) => {
+  const m = MODES[msg.mode] || MODES.chat;
+  const [saving, setSaving] = useState(false);
+
+  if (msg.role === "user") {
+    return (
+      <div className="rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
+        <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
+          <span>Você</span>
+          <span className={`${m.text} opacity-80`}>· {m.name}</span>
+          {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
+        </div>
+        <div className="text-[13.5px] text-slate-100 whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+      </div>
+    );
+  }
+
+  const parts = split(msg.content);
+  return (
+    <div className="rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+      <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
+        <span className={m.text}>Harness</span>
+        {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
+        {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
+        {!msg.streaming && msg.mode === "plan" && projectId && (
+          <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:text-emerald-200">
+            <BookmarkPlus className="w-3.5 h-3.5" /> Registrar decisão
+          </button>
+        )}
+      </div>
+      <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
+        {parts.map((p, i) => {
+          if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
+          if (p.kind === "partial")
+            return (
+              <div key={i} className="my-2 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> PROPOSTO · gerando {p.type.toLowerCase()} {p.path}
+              </div>
+            );
+          const id = msg.action_ids?.[p.index];
+          const a = id ? actions[id] : undefined;
+          return a ? <ActionCard key={i} action={a} onChange={onAction} /> : (
+            <div key={i} className="my-2 rounded-md border border-slate-800 px-3 py-2 text-xs text-slate-400 font-mono">
+              {msg.streaming ? "PROPOSTO" : "proposta"} · {p.type.toLowerCase()} {p.path}
+            </div>
+          );
+        })}
+        {msg.streaming && msg.content && <span className="caret" />}
+      </div>
+      {msg.error && (
+        <div className="mt-2 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/60 rounded px-3 py-2" data-testid="chat-error">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {msg.error}
+        </div>
+      )}
+      {!!msg.citations?.length && !msg.streaming && (
+        <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`message-citations-${msg.id}`}>
+          {msg.citations.map((c, i) => (
+            <span key={i} title={c.snippet} className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded border ${c.suspicious ? "border-rose-500/40 text-rose-300" : "border-slate-800 text-slate-500"}`}>
+              [{i + 1}] {c.source}#{c.idx}
+            </span>
+          ))}
+        </div>
+      )}
+      {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}
+    </div>
+  );
+};

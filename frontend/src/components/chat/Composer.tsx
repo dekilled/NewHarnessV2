@@ -1,0 +1,75 @@
+import { KeyboardEvent, useState } from "react";
+import { ArrowUp, Database, Loader2, Sparkles } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useApp } from "@/context/AppContext";
+import { MODES } from "@/lib/modes";
+import { SkillIcon } from "@/components/skills/SkillIcon";
+import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
+import type { Skill } from "@/lib/types";
+
+export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
+  const { mode, activeProject, skills, routeFor, activeFile } = useApp();
+  const [text, setText] = useState("");
+  const [skill, setSkill] = useState<Skill | null>(null);
+  const m = MODES[mode];
+  const r = routeFor(mode, useRag);
+
+  const submit = () => {
+    if (!text.trim() || busy) return;
+    onSend(text.trim());
+    setText("");
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  return (
+    <div className="p-3 pt-2">
+      <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+        <textarea
+          data-testid="chat-input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          rows={2}
+          placeholder={mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
+          className="w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+        />
+        <div className="flex items-center gap-2 px-2.5 pb-2">
+          <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
+          {activeProject && (
+            <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
+              <Database className="w-3 h-3" /> RAG {useRag ? "on" : "off"}
+            </button>
+          )}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button data-testid="composer-skills-btn" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
+                <Sparkles className="w-3 h-3" /> Skills
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 p-1 bg-[#0f1524] border-slate-800" data-testid="composer-skills-popover">
+              {skills.map((s) => (
+                <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
+                  <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
+                  <span className="truncate">{s.name}</span>
+                  <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
+                </button>
+              ))}
+            </PopoverContent>
+          </Popover>
+          {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
+          <span className="flex-1" />
+          {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
+          <button data-testid="chat-send-btn" onClick={submit} disabled={busy || !text.trim()} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900" /> : <ArrowUp className="w-4 h-4 text-slate-900" />}
+          </button>
+        </div>
+      </div>
+      {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
+    </div>
+  );
+};

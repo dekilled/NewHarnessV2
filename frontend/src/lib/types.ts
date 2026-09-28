@@ -1,0 +1,124 @@
+export type Mode = "chat" | "plan" | "build" | "workspace";
+export type MemoryKind = "preference" | "decision" | "fact";
+
+export interface Project {
+  id: string;
+  name: string;
+  folder: string;
+  description: string;
+  system_prompt: string;
+  personality: string;
+  index_status: string;
+  index_error: string;
+  indexed_at: string | null;
+  chunk_count: number;
+  embedded: boolean;
+}
+
+export interface Session {
+  id: string;
+  project_id: string | null;
+  title: string;
+  mode: Mode;
+  system_prompt: string;
+  updated_at: string;
+}
+
+export interface Citation {
+  source: string;
+  source_type: string;
+  idx: number;
+  score: number;
+  suspicious: boolean;
+  method: string;
+  snippet?: string;
+  text?: string;
+}
+
+export interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  mode: Mode;
+  model?: string;
+  provider?: string;
+  task?: string;
+  citations?: Citation[];
+  action_ids?: string[];
+  skill_id?: string | null;
+  created_at?: string;
+  streaming?: boolean;
+  error?: string;
+}
+
+export interface Action {
+  id: string;
+  project_id: string;
+  type: "edit" | "delete" | "command";
+  path: string;
+  command: string;
+  old_content?: string | null;
+  new_content?: string | null;
+  status: string;
+  result: string;
+  origin: string;
+  created_at: string;
+}
+
+export interface Memory {
+  id: string;
+  project_id: string;
+  kind: MemoryKind;
+  content: string;
+  source: string;
+  created_at: string;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  mode: Mode;
+  template: string;
+  icon: string;
+  tags: string[];
+  builtin: boolean;
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  preset: string;
+  base_url: string;
+  models: string[];
+  has_key: boolean;
+  api_key_masked: string;
+}
+
+export interface RouteTarget {
+  provider_id: string;
+  model: string;
+}
+
+export interface Settings {
+  routing: Record<string, RouteTarget>;
+  embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
+  personality: string;
+  system_prompt: string;
+  sandbox_profile: string;
+}
+
+export interface LastRun {
+  citations: Citation[];
+  model: string;
+  provider: string;
+  task: string;
+  mode: Mode;
+  memories_used: number;
+}
+
+export interface QueuedPrompt {
+  content: string;
+  mode: Mode;
+  skill_id?: string;
+}

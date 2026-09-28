@@ -1,0 +1,176 @@
+{
+  "project_name": "AI Harness Cockpit",
+  "language": "pt-BR",
+  "app_type": "IDE-like SaaS App / AI Cockpit Dashboard",
+  "theme_strategy": {
+    "default_mode": "dark",
+    "background": "#0b0f19",
+    "panel_background": "#111827",
+    "panel_border": "#1f2937",
+    "surface_hover": "#1f293d",
+    "accent_primary": "#6366f1",
+    "accent_success": "#10b981",
+    "accent_warning": "#f59e0b",
+    "accent_cyan": "#06b6d4"
+  },
+  "typography": {
+    "font_family_main": "Inter, system-ui, -apple-system, sans-serif",
+    "font_family_code": "Fira Code, Source Code Pro, JetBrains Mono, monospace",
+    "font_family_heading": "Plus Jakarta Sans, Inter, sans-serif",
+    "scale": {
+      "h1": "text-2xl font-bold tracking-tight text-slate-100",
+      "h2": "text-lg font-semibold text-slate-200",
+      "h3": "text-base font-medium text-slate-300",
+      "body": "text-sm text-slate-300 leading-relaxed",
+      "mono": "font-mono text-xs text-slate-300 leading-normal",
+      "label": "text-xs font-semibold uppercase tracking-wider text-slate-400"
+    }
+  },
+  "mode_branding": {
+    "chat": {
+      "name_pt": "Chat Livre",
+      "badge": "Conversa & Lógica",
+      "color_border": "border-indigo-500/50",
+      "color_bg": "bg-indigo-500/10",
+      "color_text": "text-indigo-400",
+      "icon": "MessageSquare"
+    },
+    "plan": {
+      "name_pt": "Planejar",
+      "badge": "Arquitetura & Specs",
+      "color_border": "border-emerald-500/50",
+      "color_bg": "bg-emerald-500/10",
+      "color_text": "text-emerald-400",
+      "icon": "Compass"
+    },
+    "build": {
+      "name_pt": "Construir",
+      "badge": "Geração & Diffs",
+      "color_border": "border-amber-500/50",
+      "color_bg": "bg-amber-500/10",
+      "color_text": "text-amber-400",
+      "icon": "Cpu"
+    },
+    "workspace": {
+      "name_pt": "Workspace",
+      "badge": "Editor & Sandbox",
+      "color_border": "border-cyan-500/50",
+      "color_bg": "bg-cyan-500/10",
+      "color_text": "text-cyan-400",
+      "icon": "Terminal"
+    }
+  },
+  "layout_architecture": {
+    "header": {
+      "height": "h-14",
+      "components": [
+        "Brand Logo (AI Harness Cockpit)",
+        "Active Project Selector Dropdown",
+        "Mode Switcher (Chat | Plan | Build | Workspace)",
+        "Global Status & Token Counter",
+        "Provider Quick Select (Ollama, OpenAI, Gemini, Claude)",
+        "Settings Modal Launcher"
+      ]
+    },
+    "sidebar_left": {
+      "width": "w-64",
+      "collapsible": true,
+      "sections": [
+        "Projetos Ativos (Com filtro & criação rápida)",
+        "Sessões de Chat por Projeto",
+        "Memória do Projeto (Fatos, Decisões, Preferências)",
+        "Biblioteca de Skills (Prompts com Variáveis)",
+        "Configurações de Provedores AI"
+      ]
+    },
+    "center_stage": {
+      "modes_switchable": true,
+      "views": [
+        "Chat View: Streaming markdown responses, code execution snippets, inline prompts",
+        "Plan View: Visual step-by-step roadmap, auto-generated tasks, spec editor",
+        "Build View: Approval Queue list, proposed code diffs, auto-fix buttons",
+        "Workspace View: File tree explorer, multi-tab code editor, live app preview iframe"
+      ]
+    },
+    "sidebar_right": {
+      "width": "w-80",
+      "optional_toggle": true,
+      "sections": [
+        "Contexto RAG & Documentos Relevantes",
+        "Citações e Trechos Vetoriais",
+        "Ações e Mutações de Arquivo Propostas",
+        "Fatos da Memória Aplicados"
+      ]
+    },
+    "panel_bottom": {
+      "height": "h-52",
+      "collapsible": true,
+      "tabs": [
+        "Terminal Sandbox (Interativo com logs de comando)",
+        "Fila de Aprovações Pendentes (Executar com 1-clique)",
+        "Logs do Sistema & RAG Telemetry"
+      ]
+    }
+  },
+  "safety_ux_states": {
+    "proposto": {
+      "badge": "PROPOSTO",
+      "classes": "bg-amber-500/10 text-amber-400 border border-amber-500/30",
+      "description_pt": "Alteração planejada pela IA, aguardando análise"
+    },
+    "aguardando_aprovacao": {
+      "badge": "AGUARDANDO APROVAÇÃO",
+      "classes": "bg-yellow-500/20 text-yellow-300 border border-yellow-400/50 animate-pulse",
+      "description_pt": "Requer confirmação explícita do usuário antes da execução no sandbox"
+    },
+    "executado": {
+      "badge": "EXECUTADO",
+      "classes": "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30",
+      "description_pt": "Comando ou modificação concluída com sucesso no workspace"
+    },
+    "rejeitado": {
+      "badge": "REJEITADO",
+      "classes": "bg-rose-500/10 text-rose-400 border border-rose-500/30",
+      "description_pt": "Ação descartada pelo usuário"
+    }
+  },
+  "component_styling_rules": {
+    "cards": "bg-slate-900/80 border border-slate-800/80 rounded-lg p-4 backdrop-blur-md shadow-md",
+    "buttons_primary": "bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-md transition-all duration-150 shadow-sm shadow-indigo-900/40 active:scale-95",
+    "buttons_secondary": "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium px-3 py-1.5 rounded-md transition-all active:scale-95",
+    "buttons_approve": "bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-1.5 rounded-md shadow-sm transition-all active:scale-95",
+    "buttons_reject": "bg-rose-900/50 hover:bg-rose-800 text-rose-200 border border-rose-700/50 px-3 py-1.5 rounded-md transition-all active:scale-95",
+    "inputs": "bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500",
+    "tabs": "flex space-x-1 border-b border-slate-800 px-2 bg-slate-950/50",
+    "tab_item": "px-3 py-2 text-xs font-medium border-b-2 transition-colors cursor-pointer",
+    "tab_item_active": "border-indigo-500 text-indigo-400 bg-slate-900/50",
+    "tab_item_inactive": "border-transparent text-slate-400 hover:text-slate-200"
+  },
+  "testing_attributes": {
+    "mandatory": true,
+    "pattern": "data-testid='<component_role>-<descriptor>'",
+    "examples": [
+      "data-testid='mode-switcher-chat'",
+      "data-testid='mode-switcher-plan'",
+      "data-testid='mode-switcher-build'",
+      "data-testid='mode-switcher-workspace'",
+      "data-testid='project-sidebar'",
+      "data-testid='skill-runner-btn'",
+      "data-testid='approval-queue-approve-btn'",
+      "data-testid='terminal-input'",
+      "data-testid='provider-config-save'"
+    ]
+  },
+  "media_assets": {
+    "workspace_hero_bg": "https://images.unsplash.com/photo-1668713239048-0746aac1fec1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHw0fHxkZXZlbG9wZXIlMjBjb2RpbmclMjBsYXB0b3AlMjBkYXJrJTIwYmFja2dyb3VuZCUyMHRlY2glMjB3b3Jrc3BhY2V8ZW58MHx8fHwxNzkwNTU3Nzc4fDA&ixlib=rb-4.1.0&q=85",
+    "code_preview_screen": "https://images.unsplash.com/photo-1759661881353-5b9cc55e1cf4?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHxfHxkZXZlbG9wZXIlMjBjb2RpbmclMjBsYXB0b3AlMjBkYXJrJTIwYmFja2dyb3VuZCUyMHRlY2glMjB3b3Jrc3BhY2V8ZW58MHx8fHwxNzkwNTU3Nzc4fDA&ixlib=rb-4.1.0&q=85"
+  },
+  "instructions_to_main_agent": [
+    "Ensure all copy and UI terms are presented in idiomatic Portuguese (BR).",
+    "Maintain high visual density fitting an IDE cockpit with clear borders, distinct panel headers, and subtle dark shadows.",
+    "Render four core distinct mode views: Chat, Plan, Build, Workspace with distinct accent color signatures.",
+    "Implement an explicit approval safety workflow with status tags: PROPOSTO, AGUARDANDO APROVAÇÃO, EXECUTADO, and REJEITADO.",
+    "Include project memory management (preferências, decisões, fatos), reusable skill templates with variable expansion, RAG context drawer, provider config page (Ollama Cloud, OpenAI, Gemini, Claude, Custom), and interactive terminal sandbox.",
+    "Add test identifiers (data-testid) to all interactive controls and status badges."
+  ]
+}

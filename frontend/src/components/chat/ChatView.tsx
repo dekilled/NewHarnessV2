@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Brain } from "lucide-react";
+import { toast } from "@/components/ui/sonner";
+import { useApp } from "@/context/AppContext";
+import { api, errMsg, streamChat } from "@/lib/api";
+import { MODES } from "@/lib/modes";
+import { MessageItem } from "./MessageItem";
+import { Composer } from "./Composer";
+import { ModeBanner } from "./ModeBanner";
+import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
+import type { Action, Message, Mode } from "@/lib/types";
+
+export const ChatView = ({ compact = false }: { compact?: boolean }) => {
+  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion } = useApp();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [actions, setActions] = useState<Record<string, Action>>({});
+  const [busy, setBusy] = useState(false);
+  const [useRag, setUseRag] = useState(true);
+  const [extracting, setExtracting] = useState(false);
+  const skipLoad = useRef(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const session = sessions.find((s) => s.id === activeSessionId);
+
+  const loadActions = useCallback(async (msgs: Message[]) => {
+    const ids = msgs.flatMap((m) => m.action_ids || []);
+    if (!ids.length) return;
+    const { data } = await api.get<Action[]>("/actions", { params: { ids: ids.join(",") } });
+    setActions((prev) => ({ ...prev, ...Object.fromEntries(data.map((a) => [a.id, a])) }));
+  }, []);
+
+  useEffect(() => {
+    if (skipLoad.current) {
+      skipLoad.current = false;
+      return;
+    }
+    if (!activeSessionId) {
+      setMessages([]);
+      return;
+    }
+    api.get<Message[]>(`/sessions/${activeSessionId}/messages`).then(({ data }) => {
+      setMessages(data);
+      loadActions(data);
+    });
+  }, [activeSessionId, loadActions]);
+
+  useEffect(() => {
+    if (messages.length) loadActions(messages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionsVersion]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  const patchTmp = (fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === "tmp-a" ? fn(m) : m)));
+
+  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string } = {}) => {
+    const m = opts.mode || mode;
+    let sid = activeSessionId;
+    try {
+      if (!sid) {
+        const { data } = await api.post("/sessions", { project_id: activeProject?.id ?? null, mode: m });
+        sid = data.id;
+        skipLoad.current = true;
+        setActiveSessionId(sid);
+      }
+    } catch (e) {
+      return toast.error(errMsg(e));
+    }
+    setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
+    setBusy(true);
+    try {
+      await streamChat(sid!, { content, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
+        if (ev.type === "meta") {
+          setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used });
+          setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? ev.user_message : x.id === "tmp-a" ? { ...x, model: ev.model, task: ev.task } : x)));
+        } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
+        else if (ev.type === "error") {
+          patchTmp((x) => ({ ...x, error: ev.error }));
+          toast.error("Falha no provider — veja detalhes na mensagem");
+        } else if (ev.type === "done") {
+          setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
+          setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? ev.message : x)));
+          if (ev.actions.length) {
+            bumpActions();
+            toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
+          }
+        }
+      });
+    } catch (e) {
+      patchTmp((x) => ({ ...x, error: errMsg(e) }));
+    } finally {
+      setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? { ...x, streaming: false } : x)));
+      setBusy(false);
+      refreshSessions();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, activeSessionId, activeProject, useRag, activeFile]);
+
+  useEffect(() => {
+    if (!queuedPrompt || busy) return;
+    const q = queuedPrompt;
+    setQueuedPrompt(null);
+    send(q.content, { mode: q.mode, skill_id: q.skill_id });
+  }, [queuedPrompt, busy, send, setQueuedPrompt]);
+
+  const m = MODES[mode];
+  return (
+    <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
+      <div className="h-10 shrink-0 flex items-center gap-3 px-5 border-b border-slate-800/80">
+        <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
+        <span className="text-[13px] text-slate-300 truncate" data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
+        {activeProject && activeSessionId && messages.length > 1 && (
+          <button data-testid="extract-memory-btn" onClick={() => setExtracting(true)} className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-emerald-300 transition-colors">
+            <Brain className="w-3.5 h-3.5" /> Extrair memórias
+          </button>
+        )}
+      </div>
+      <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-8 lg:px-14"} py-8`} data-testid="chat-messages">
+        {messages.length === 0 ? (
+          compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
+        ) : (
+          <div className="max-w-3xl space-y-7">
+            {messages.map((msg) => (
+              <MessageItem key={msg.id} msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))} />
+            ))}
+            <div ref={endRef} />
+          </div>
+        )}
+      </div>
+      <div className={compact ? "" : "px-5 lg:px-11"}>
+        <div className="max-w-3xl">
+          <Composer onSend={(t) => send(t)} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+        </div>
+      </div>
+      {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}
+    </div>
+  );
+};
