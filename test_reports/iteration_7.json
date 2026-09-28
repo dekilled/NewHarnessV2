@@ -1,0 +1,26 @@
+{
+  "summary": "Full frontend E2E of the new 'Aparência' Visual Customization feature in /config. Login OK, appearance tab is first and renders section+preview, all 6 preset cards present, live preview reactive (CSS var --hns-primary updates on hex change, body font updates on family change), all surface sliders / noblur toggle / bg controls / font-scale exist and are interactive, save-as-new creates a persistable theme (harness_themes/harness_active_theme localStorage keys set), switching + delete + reset (returns to 'default') work, and the active theme persists across hard reload (meia-noite still active after F5). Cockpit / route still loads with no horizontal overflow at 1920px after theme changes.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SettingsPage (/config)", "issues": ["Default tab on first load is 'providers' even though 'appearance' is listed first in TABS. Not a bug per spec (spec only says appearance must be the first tab in the nav, which it is), but consider defaulting the initial active tab to 'appearance' for consistency, or read tab from location.search only."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "AppearanceSection is ~260 lines and includes many sub-components inline; consider splitting PreviewMock/BgUpload/SurfaceRow into their own files if it grows further (currently OK).",
+    "theme.ts applyTheme relies on !important overrides of tailwind indigo/cyan/fuchsia utility classes; any future refactor that renames these classes will silently break color role coverage — worth documenting in a comment.",
+    "saveThemes catch-fallback strips desktop bg via slice(0,0) rather than setting to null; harmless but reads odd; recommend explicit null.",
+    "ThemeProvider preview() reference changes on every active change causing AppearanceSection's preview effect to re-run — currently benign but could churn if applyTheme becomes expensive."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a", "frontend": "100%"},
+  "test_credentials": "admin@harness.app / Hx-o-O3dDciJlI0Xzea",
+  "seed_data_creation": "None. Only a transient 'TEST_MyTheme' theme was created and deleted in the flow.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 12 acceptance items from the review request pass. Verified localStorage keys harness_themes and harness_active_theme, live preview via --hns-primary CSS var and body font-family, save/switch/delete/reset flow, persistence across reload, and no cockpit regression at 1920x1080."
+}

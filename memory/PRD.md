@@ -52,6 +52,17 @@ Web app pessoal com chat livre + Workspace controlado para planejar, gerar e ite
 - Acesso restrito só ao admin do .env (sem cadastro, sem allowlist de emails)
 - Testado (iteration_5): backend 9/9, frontend 8/8 incl. persistência em 4 reloads
 
+## Iteration 7 — Personalização Visual / Aparência (2026-06)
+- Nova aba "Aparência" em /config (primeira aba, aberta por padrão) com PRÉVIA AO VIVO
+- Background: upload desktop + mobile (comprimidos via canvas p/ caber no localStorage), overlay escuro com opacidade ajustável, camada #harness-bg fixa
+- Superfícies translúcidas: opacidade + blur para header, sidebar esquerda, painel direito e painel inferior; toggle "transparência sem blur" no header. Aplicado via <style id=harness-theme> sobre os data-testids das superfícies
+- 6 papéis de cor (primária, secundária, terciária, highlight, título, subtítulo) via CSS vars + override curado de utilitárias indigo/cyan/fuchsia/slate
+- Fontes: família (lista curada offline) + escala da interface (zoom no cockpit-root)
+- Temas nomeados: salvar/alternar/editar/excluir + 6 presets de fábrica (Padrão, Escuro Roxo, Meia-noite, Vidro, Âmbar Terminal, Neon) + restaurar padrão
+- Armazenamento 100% local (localStorage: harness_themes, harness_active_theme), escopo global, offline. Fases 2/3 (temas por projeto, export/import, sync servidor, light mode) ficam para depois
+- Arquivos: lib/theme.ts, context/ThemeContext.tsx, components/settings/AppearanceSection.tsx; App.tsx (ThemeProvider), SettingsPage.tsx (aba)
+- Testado (iteration_7): 12/12 itens de aceitação, 100% frontend, persistência em reload OK, sem regressão no cockpit
+
 ## Backlog
 - P2: Pin resolved IP in SSRF guard (DNS rebinding); server-side refresh-token revocation
 - P1: Full profile in real isolated containers with network policy (namespace isolation unavailable on this host)

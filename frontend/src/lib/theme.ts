@@ -133,7 +133,7 @@ export function saveThemes(themes: Theme[]) {
   } catch {
     // Provável estouro de cota (imagens grandes). Tenta salvar sem imagens.
     try {
-      const light = themes.map((t) => ({ ...t, bg: { ...t.bg, desktop: t.bg.desktop ? t.bg.desktop.slice(0, 0) : null, mobile: null } }));
+      const light = themes.map((t) => ({ ...t, bg: { ...t.bg, desktop: null, mobile: null } }));
       localStorage.setItem(THEMES_KEY, JSON.stringify(light));
     } catch {}
   }
