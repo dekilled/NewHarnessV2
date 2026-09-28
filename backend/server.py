@@ -6,14 +6,20 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from core import client  # noqa: E402
+from auth import PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
+
+TOKEN_PATHS = ("/api/pv/", "/api/px/")
+from auth import router as auth_router  # noqa: E402
+from core import Provider, Settings, client, db  # noqa: E402
 from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
 from routes_projects import router as projects_router  # noqa: E402
 from seed import seed  # noqa: E402
+from workspace_runtime import ROOT, own_tree  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -25,22 +31,50 @@ async def root():
     return {"message": "AI Harness online"}
 
 
+app.include_router(auth_router)
 app.include_router(config_router)
 app.include_router(projects_router)
 app.include_router(chat_router)
 
+
+@app.middleware("http")
+async def auth_gate(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api") and request.method != "OPTIONS" and not path.startswith(TOKEN_PATHS):
+        if request.method not in ("GET", "HEAD") and not origin_ok(request):
+            return JSONResponse({"detail": "Origem não permitida"}, status_code=403)
+        if path not in PUBLIC_PATHS:
+            user = await current_user(request)
+            if not user:
+                return JSONResponse({"detail": "Não autenticado"}, status_code=401)
+            request.state.user = user
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_origins=[o.strip() for o in os.environ["CORS_ORIGINS"].split(",") if o.strip()],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+async def encrypt_secrets_at_rest():
+    for doc in await db.providers.find().to_list(200):
+        await db.providers.replace_one({"_id": doc["_id"]}, Provider.from_mongo(doc).to_mongo())
+    doc = await db.settings.find_one({"key": "global"})
+    if doc:
+        await db.settings.replace_one({"_id": doc["_id"]}, Settings.from_mongo(doc).to_mongo())
+
+
 @app.on_event("startup")
 async def startup():
+    os.chmod(Path(__file__).parent / ".env", 0o600)
+    await seed_admin()
     await seed()
+    await encrypt_secrets_at_rest()
+    own_tree(ROOT)
 
 
 @app.on_event("shutdown")

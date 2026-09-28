@@ -18,6 +18,27 @@ MAX_READ = 1_000_000
 MAX_OUTPUT = 64_000
 FOLDER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
+SANDBOX_UID = 65534
+INLINE_EVAL = {"-c", "-e", "--eval", "-p", "--print", "-i", "--interactive"}
+
+
+def own(path: Path):
+    try:
+        os.chown(path, SANDBOX_UID, SANDBOX_UID)
+    except OSError:
+        pass
+
+
+def own_tree(base: Path):
+    own(base)
+    for dirpath, dirnames, filenames in os.walk(base):
+        for n in dirnames + filenames:
+            try:
+                os.lchown(os.path.join(dirpath, n), SANDBOX_UID, SANDBOX_UID)
+            except OSError:
+                pass
+
+
 SAFE_COMMANDS = ["ls", "cat", "head", "tail", "grep", "find", "wc", "pwd", "echo", "tree", "du", "file", "stat", "git", "diff", "sort", "uniq"]
 HOME_DIR = ROOT / ".harness" / "home"
 HOME_DIR.mkdir(parents=True, exist_ok=True)
@@ -38,7 +59,7 @@ PROFILES = {
         "description": "Leitura + build/run (node, npm, yarn, python, pip em .venv). Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
         "network": True,
         "timeout": 300,
-        "commands": SAFE_COMMANDS + ["node", "npm", "npx", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
+        "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
     },
     "full": {
         "enabled": False,
@@ -135,8 +156,13 @@ def write_file(folder: str, rel: str, content: str):
     p = safe_path(folder, rel)
     if p == project_root(folder):
         raise HTTPException(400, "Caminho inválido")
+    base = project_root(folder)
+    missing = [d for d in [p.parent, *p.parent.parents] if base in d.parents and not d.exists()]
     p.parent.mkdir(parents=True, exist_ok=True)
+    for d in missing:
+        own(d)
     p.write_text(content, encoding="utf-8")
+    own(p)
 
 
 def delete_file(folder: str, rel: str):
@@ -165,6 +191,10 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
         return [], f"'{prog}' está na denylist"
     if not local and prog not in prof["commands"]:
         return [], f"'{prog}' não está na allowlist do perfil {prof['label']}"
+    if (prog in RUNTIMES or local) and any(a in INLINE_EVAL or a.startswith("--eval=") or a.startswith("--print=") for a in argv[1:]):
+        return [], "Execução inline de código (-c/-e/--eval) não é permitida. Crie um arquivo via proposta aprovada e execute-o."
+    if prog in ("npm", "yarn", "pnpm") and len(argv) > 1 and argv[1] in ("exec", "dlx", "x", "create"):
+        return [], f"'{prog} {argv[1]}' baixa e executa pacotes arbitrários — não permitido"
     if prog == "git" and (len(argv) < 2 or argv[1] not in GIT_READONLY):
         return [], "Apenas subcomandos git de leitura: " + ", ".join(sorted(GIT_READONLY))
     if prog == "find" and FIND_FORBIDDEN.intersection(argv):
@@ -180,16 +210,23 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     return argv, ""
 
 
+def _drop_privileges():
+    os.setsid()
+    os.setgroups([])
+    os.setgid(SANDBOX_UID)
+    os.setuid(SANDBOX_UID)
+
+
 def _safe_limits():
     resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
     resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    os.setsid()
+    _drop_privileges()
 
 
 def build_limits():
     resource.setrlimit(resource.RLIMIT_FSIZE, (500 * 1024 * 1024, 500 * 1024 * 1024))
-    os.setsid()
+    _drop_privileges()
 
 
 def sandbox_env(folder: str, profile: str) -> dict:

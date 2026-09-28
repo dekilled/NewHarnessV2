@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from openai import AsyncOpenAI
 
 from core import Provider, db, get_settings, oid
+from netguard import assert_public_url
 
 MODE_TASK = {"chat": "chat", "plan": "planner", "build": "coder", "workspace": "coder"}
 
@@ -17,6 +18,7 @@ PRESETS = [
 
 
 def client_for(p: Provider) -> AsyncOpenAI:
+    assert_public_url(p.base_url)
     return AsyncOpenAI(base_url=p.base_url, api_key=p.api_key or "none", timeout=180, max_retries=1)
 
 
@@ -62,6 +64,7 @@ async def embed(texts: list[str], cfg=None) -> Optional[list[list[float]]]:
     cfg = cfg or (await get_settings()).embedding
     if not cfg.enabled or not cfg.api_key:
         return None
+    assert_public_url(cfg.base_url)
     c = AsyncOpenAI(base_url=cfg.base_url, api_key=cfg.api_key, timeout=120, max_retries=2)
     out: list[list[float]] = []
     for i in range(0, len(texts), 32):

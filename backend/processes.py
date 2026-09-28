@@ -105,7 +105,7 @@ async def start(project_id: str, folder: str, command: str, profile: str) -> tup
     if reason:
         return None, reason
     ap = AppProcess(project_id, folder, cmd, port, profile)
-    env = {**sandbox_env(folder, profile), "PORT": str(port), "HOST": "127.0.0.1", "HARNESS_BASE_PATH": f"/api/projects/{project_id}/proxy/"}
+    env = {**sandbox_env(folder, profile), "PORT": str(port), "HOST": "127.0.0.1"}
     try:
         ap.proc = await asyncio.create_subprocess_exec(
             *argv, cwd=str(project_root(folder)), env=env, stdin=asyncio.subprocess.DEVNULL,

@@ -94,15 +94,25 @@ export const PreviewPane = () => {
   const [path, setPath] = useState("index.html");
   const [key, setKey] = useState(0);
 
+  const [token, setToken] = useState("");
+
   useEffect(() => {
     setSource(liveProcess ? "live" : "static");
   }, [liveProcess?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!activeProject) return null;
+  useEffect(() => {
+    if (!activeProject) return;
+    const load = () => api.get(`/projects/${activeProject.id}/preview-token`).then(({ data }) => setToken(data.token));
+    load();
+    const t = setInterval(load, 6 * 3600 * 1000);
+    return () => clearInterval(t);
+  }, [activeProject]);
+
+  if (!activeProject || !token) return null;
   const live = source === "live" && liveProcess;
   const src = live
-    ? `${API}/projects/${activeProject.id}/proxy/${path === "index.html" ? "" : path}`
-    : `${API}/projects/${activeProject.id}/preview/${path}?v=${key}-${actionsVersion}`;
+    ? `${API}/px/${token}/${path === "index.html" ? "" : path}`
+    : `${API}/pv/${token}/${path}?v=${key}-${actionsVersion}`;
 
   return (
     <div className="h-full flex flex-col" data-testid="preview-pane">

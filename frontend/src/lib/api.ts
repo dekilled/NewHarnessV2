@@ -1,18 +1,43 @@
 import axios from "axios";
 
 export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-export const api = axios.create({ baseURL: API });
+export const api = axios.create({ baseURL: API, withCredentials: true });
 
-export const errMsg = (e: any): string => e?.response?.data?.detail || e?.message || "Erro inesperado";
+let refreshing: Promise<boolean> | null = null;
+export const tryRefresh = () => {
+  refreshing ??= axios.post(`${API}/auth/refresh`, {}, { withCredentials: true }).then(() => true, () => false).finally(() => { setTimeout(() => (refreshing = null), 0); });
+  return refreshing;
+};
+
+api.interceptors.response.use(undefined, async (error) => {
+  const cfg = error.config;
+  if (error.response?.status === 401 && cfg && !cfg._retried && !cfg.url?.startsWith("/auth/")) {
+    cfg._retried = true;
+    if (await tryRefresh()) return api(cfg);
+    window.dispatchEvent(new Event("harness:unauthorized"));
+  }
+  return Promise.reject(error);
+});
+
+export const errMsg = (e: any): string => {
+  const d = e?.response?.data?.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) return d.map((x) => x?.msg || JSON.stringify(x)).join(" ");
+  return e?.message || "Erro inesperado";
+};
 
 export type StreamEvent = { type: "meta" | "delta" | "error" | "done"; [k: string]: any };
 
 export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void) {
-  const res = await fetch(`${API}/sessions/${sid}/chat`, {
+  const send = () => fetch(`${API}/sessions/${sid}/chat`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  let res = await send();
+  if (res.status === 401 && (await tryRefresh())) res = await send();
+  if (res.status === 401) window.dispatchEvent(new Event("harness:unauthorized"));
   if (!res.ok || !res.body) {
     let detail = "";
     try {

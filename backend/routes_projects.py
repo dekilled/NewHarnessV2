@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 import processes as pm
 import workspace_runtime as wr
+from auth import preview_token, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
 
@@ -51,6 +52,7 @@ async def create_project(body: ProjectIn, bg: BackgroundTasks):
     if await db.projects.find_one({"folder": folder}):
         raise HTTPException(409, "Pasta já conectada a outro projeto")
     path.mkdir(exist_ok=True)
+    wr.own(path)
     p = Project(name=body.name, folder=folder, description=body.description)
     res = await db.projects.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
@@ -197,6 +199,24 @@ async def file_save(pid: str, body: SaveIn):
     return {"ok": True, "hash": wr.sha(body.content)}
 
 
+@router.get("/projects/{pid}/preview-token")
+async def get_preview_token(pid: str):
+    await get_project(pid)
+    return {"token": preview_token(pid)}
+
+
+def _pid_from(token: str) -> str:
+    pid = verify_preview(token)
+    if not pid:
+        raise HTTPException(401, "Token de preview inválido ou expirado")
+    return pid
+
+
+@router.get("/pv/{token}/{path:path}")
+async def preview_tokenized(token: str, path: str = ""):
+    return await preview(_pid_from(token), path)
+
+
 @router.get("/projects/{pid}/preview/{path:path}")
 async def preview(pid: str, path: str = ""):
     p = await get_project(pid)
@@ -205,7 +225,7 @@ async def preview(pid: str, path: str = ""):
         target = target / "index.html"
     if not target.is_file():
         raise HTTPException(404, "Arquivo de preview não encontrado (esperado index.html)")
-    return FileResponse(target)
+    return FileResponse(target, headers=SANDBOX_HEADERS)
 
 
 # ---- Terminal (user-initiated, still policy-checked) ----
@@ -382,17 +402,30 @@ async def process_health(xid: str):
     return await pm.health(_proc(xid))
 
 
+SANDBOX_HEADERS = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups", "X-Content-Type-Options": "nosniff"}
 HOP = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive", "x-frame-options", "content-security-policy"}
 ABS_URL = re.compile(r'((?:src|href|action)=["\'])/(?!/)')
 
 
-@router.api_route("/projects/{pid}/proxy/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"])
+PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
+
+
+@router.api_route("/px/{token}/{path:path}", methods=PROXY_METHODS)
+async def proxy_tokenized(token: str, path: str, request: Request):
+    return await _proxy(_pid_from(token), path, request, f"/api/px/{token}/")
+
+
+@router.api_route("/projects/{pid}/proxy/{path:path}", methods=PROXY_METHODS)
 async def proxy(pid: str, path: str, request: Request):
+    return await _proxy(pid, path, request, f"/api/projects/{pid}/proxy/")
+
+
+async def _proxy(pid: str, path: str, request: Request, prefix: str):
     ap = pm.running_for(pid)
     if not ap:
         return Response("<h3 style='font-family:sans-serif'>Nenhum app rodando neste projeto.</h3>", status_code=503, media_type="text/html")
     url = f"http://127.0.0.1:{ap.port}/{path}"
-    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "accept-encoding", "content-length")}
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "accept-encoding", "content-length", "cookie", "authorization")}
     try:
         async with httpx.AsyncClient(timeout=30) as c:
             r = await c.request(request.method, url, params=request.query_params, content=await request.body(), headers=headers)
@@ -401,5 +434,5 @@ async def proxy(pid: str, path: str, request: Request):
     out_headers = {k: v for k, v in r.headers.items() if k.lower() not in HOP}
     body = r.content
     if "text/html" in r.headers.get("content-type", ""):
-        body = ABS_URL.sub(rf"\1/api/projects/{pid}/proxy/", r.text).encode()
-    return Response(body, status_code=r.status_code, headers=out_headers)
+        body = ABS_URL.sub(lambda m: m.group(1) + prefix, r.text).encode()
+    return Response(body, status_code=r.status_code, headers={**out_headers, **SANDBOX_HEADERS})

@@ -4,7 +4,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from core import EmbeddingConfig, Provider, RouteTarget, Settings, audit, db, get_settings, oid
+from core import EmbeddingConfig, Provider, RouteTarget, Settings, audit, db, enc, get_settings, oid
+from netguard import assert_public_url
 from llm import PRESETS, client_for, embed
 from workspace_runtime import PROFILES
 
@@ -48,6 +49,7 @@ async def list_providers():
 
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
+    assert_public_url(body.base_url)
     p = Provider(**body.model_dump(exclude={"api_key"}), api_key=body.api_key or "")
     res = await db.providers.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
@@ -57,9 +59,10 @@ async def create_provider(body: ProviderIn):
 
 @router.patch("/providers/{pid}")
 async def update_provider(pid: str, body: ProviderIn):
+    assert_public_url(body.base_url)
     upd = body.model_dump(exclude={"api_key"})
     if body.api_key:
-        upd["api_key"] = body.api_key
+        upd["api_key"] = enc(body.api_key)
     await db.providers.update_one({"_id": oid(pid)}, {"$set": upd})
     await audit("config", f"Provider atualizado: {body.name}")
     return Provider.from_mongo(await db.providers.find_one({"_id": oid(pid)})).public()
@@ -135,6 +138,7 @@ async def write_settings(body: SettingsIn):
                 continue
             if k in e:
                 e[k] = v
+        assert_public_url(e["base_url"])
         s.embedding = EmbeddingConfig(**e)
     if body.personality is not None:
         s.personality = body.personality

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { PanelBottom, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { LogOut, PanelBottom, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
@@ -25,6 +26,7 @@ const PanelToggle = ({ k, icon: Icon, label }: { k: "left" | "right" | "bottom";
 
 export const TopBar = () => {
   const { activeProject, mode, routeFor } = useApp();
+  const { user, logout } = useAuth();
   const r = routeFor(mode, true);
   const m = MODES[mode];
   return (
@@ -54,6 +56,14 @@ export const TopBar = () => {
         <Link to="/config" data-testid="open-settings-link" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
           <Settings2 className="w-4 h-4" />
         </Link>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button data-testid="logout-btn" onClick={logout} className="p-1.5 rounded-md text-slate-400 hover:text-rose-300 hover:bg-slate-800 transition-colors">
+              <LogOut className="w-4 h-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Sair ({user ? user.email : ""})</TooltipContent>
+        </Tooltip>
       </div>
     </header>
   );

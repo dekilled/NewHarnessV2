@@ -10,6 +10,7 @@ import numpy as np
 
 from core import Chunk, Project, db, get_settings, now_iso, oid
 from llm import embed
+from netguard import assert_public_url
 from workspace_runtime import IGNORED_DIRS, is_binary, project_root
 
 log = logging.getLogger("rag")
@@ -95,9 +96,19 @@ def _html_to_text(raw: str) -> str:
 
 
 async def ingest_url(project: Project, url: str) -> int:
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "AI-Harness/1.0"}) as c:
-        r = await c.get(url)
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False, headers={"User-Agent": "AI-Harness/1.0"}) as c:
+        target = url
+        for _ in range(5):
+            assert_public_url(target)
+            r = await c.get(target)
+            if not r.is_redirect:
+                break
+            target = str(r.next_request.url) if r.next_request else r.headers["location"]
+        else:
+            raise ValueError("Redirecionamentos demais")
         r.raise_for_status()
+        if len(r.content) > 5_000_000:
+            raise ValueError("Conteúdo grande demais (>5MB)")
     ctype = r.headers.get("content-type", "")
     if not any(t in ctype for t in ("text", "json", "xml")):
         raise ValueError(f"Tipo de conteúdo não suportado: {ctype}")

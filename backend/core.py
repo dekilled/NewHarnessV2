@@ -1,14 +1,35 @@
+import base64
+import hashlib
 import os
 from datetime import datetime, timezone
 from typing import Annotated, Any, Optional
 
 from bson import ObjectId
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 client = AsyncIOMotorClient(os.environ["MONGO_URL"])
 db = client[os.environ["DB_NAME"]]
+
+_fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(os.environ["SECRETS_KEY"].encode()).digest()))
+
+
+def enc(value: str) -> str:
+    if not value or value.startswith("enc:"):
+        return value
+    return "enc:" + _fernet.encrypt(value.encode()).decode()
+
+
+def dec(value: str) -> str:
+    if not value or not value.startswith("enc:"):
+        return value
+    try:
+        return _fernet.decrypt(value[4:].encode()).decode()
+    except InvalidToken:
+        return ""
+
 
 PyObjectId = Annotated[str, BeforeValidator(lambda v: str(v) if isinstance(v, ObjectId) else v)]
 
@@ -49,6 +70,18 @@ class Provider(BaseDocument):
     models: list[str] = []
     created_at: str = Field(default_factory=now_iso)
 
+    @classmethod
+    def from_mongo(cls, doc):
+        p = super().from_mongo(doc)
+        if p:
+            p.api_key = dec(p.api_key)
+        return p
+
+    def to_mongo(self) -> dict:
+        d = super().to_mongo()
+        d["api_key"] = enc(d["api_key"])
+        return d
+
     def public(self) -> dict:
         d = self.out()
         k = d.pop("api_key")
@@ -76,6 +109,18 @@ class Settings(BaseDocument):
     personality: str = ""
     system_prompt: str = ""
     sandbox_profile: str = "safe"
+
+    @classmethod
+    def from_mongo(cls, doc):
+        s = super().from_mongo(doc)
+        if s:
+            s.embedding.api_key = dec(s.embedding.api_key)
+        return s
+
+    def to_mongo(self) -> dict:
+        d = super().to_mongo()
+        d["embedding"]["api_key"] = enc(d["embedding"]["api_key"])
+        return d
 
 
 class Project(BaseDocument):
