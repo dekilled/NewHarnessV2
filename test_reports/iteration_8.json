@@ -1,0 +1,23 @@
+{
+  "summary": "Verified the two visual-appearance fixes for the Harness app: (FIX 1) mobile-shell is now transparent so the theme background wallpaper is visible on mobile Chat tab; (FIX 2) both DESKTOP workspace mode and MOBILE bottom-nav Workspace tab hide the background image and force opaque surfaces via body.harness-solid class, while the mobile TOP mode-switcher 'Workspace' (which shows workspace chat) correctly keeps the image. All 20 computed-style/class assertions PASSED after selecting an active project (workspace mode is locked without one, which is expected UX).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Sonner toast in bottom-right can intercept pointer events on the mobile bottom tab bar when a warning toast is shown (e.g. 'Selecione um projeto para usar Build/Workspace'). Test had to programmatically remove the toast node before clicking mobile-tab-workspace. Consider setting pointer-events:none on toast layer wrapper or shortening toast duration to avoid blocking navigation.",
+    "Workspace mode requires an active project; without one the mode is locked and clicking it does nothing (only a toast fires). This is fine UX but the mode-switcher-workspace button should either be disabled (aria-disabled) or the lock icon should be more prominent than the current small 🔒."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "test_credentials": "admin@harness.app / Hx-o-O3dDciJlI0Xzea",
+  "seed_data_creation": "Injected background image (red 1x1 PNG data URL) into localStorage harness_themes[0].bg.desktop and .bg.mobile, then reloaded so applyTheme() picked it up.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Detailed results per state (all PASS):\n- DESKTOP Chat: #harness-bg opacity=1, body no harness-solid, cockpit-root bg rgba(0,0,0,0), top-bar rgba(11,15,25,0.95) with blur(8px).\n- DESKTOP Workspace: #harness-bg opacity=0, body.harness-solid TRUE, cockpit-root rgb(11,15,25), top-bar rgb(11,15,25) (alpha=1), backdrop-filter none.\n- DESKTOP back to Chat/Plan: solid removed, image restored.\n- MOBILE Chat tab: mobile-shell rgba(0,0,0,0) (transparent), #harness-bg opacity=1 (FIX 1 verified).\n- MOBILE bottom-tab-workspace: body.harness-solid TRUE, #harness-bg opacity=0, mobile-shell rgb(11,15,25) (FIX 2 verified).\n- MOBILE top mode-switcher Workspace pill (while on Chat bottom tab): body has NO harness-solid, image kept visible (as spec).\n- Back to mobile Chat bottom tab: solid removed, image restored.\n- No horizontal overflow at 390x844 or 1920x1080.\nIMPORTANT: You must click a project (e.g. project-item-demo-landing) BEFORE trying workspace mode, otherwise workspace is locked. Also remove sonner toast overlay before clicking mobile bottom tabs to avoid pointer-event interception.",
+  "rca of the issue": "N/A - both fixes are working correctly. Only environmental note: workspace mode is gated on having an active project; without a project, the workspace mode button is a no-op and a warning toast appears, which is expected behavior but requires test setup to select a project first."
+}
