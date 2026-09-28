@@ -43,6 +43,15 @@ Web app pessoal com chat livre + Workspace controlado para planejar, gerar e ite
 - API keys Fernet-encrypted at rest; tokenized preview/proxy URLs (/api/pv, /api/px) with CSP sandbox
 - Re-audit: CONDITIONAL PASS (remaining: DNS-rebinding TOCTOU in SSRF guard [authenticated only], refresh-token revocation, secrets in .env)
 
+## Iteration 5 — Offline-first auth (2026-06)
+- Requisito do usuário: a ferramenta roda OFFLINE na máquina (http://localhost) e só fala com providers na nuvem → auth não pode depender de nuvem
+- Google OAuth REMOVIDO por completo (backend: rota /auth/google/session, EMERGENT_SESSION_URL, google_allowlist, path session_token em current_user, índices user_sessions; frontend: botão Google, AuthCallback, rota de hash session_id)
+- Auth agora é local JWT email/senha, TOKEN-BASED via header `Authorization: Bearer` (tokens no localStorage: harness_access/harness_refresh) — funciona em http/https, online ou offline
+- login retorna access_token+refresh_token no corpo; refresh aceita {refresh_token} no corpo; api.ts anexa Bearer via request interceptor; streamChat usa authHeader()
+- Cookies ainda são setados no login (compat HTTPS) mas não são necessários; em http://localhost o browser os descarta e o Bearer assume
+- Acesso restrito só ao admin do .env (sem cadastro, sem allowlist de emails)
+- Testado (iteration_5): backend 9/9, frontend 8/8 incl. persistência em 4 reloads
+
 ## Backlog
 - P2: Pin resolved IP in SSRF guard (DNS rebinding); server-side refresh-token revocation
 - P1: Full profile in real isolated containers with network policy (namespace isolation unavailable on this host)
