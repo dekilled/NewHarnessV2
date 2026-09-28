@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { LogOut, PanelBottom, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { LogOut, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
@@ -37,10 +37,11 @@ export const TopBar = () => {
         </div>
         <div className="leading-tight">
           <div className="font-display font-bold text-[15px] tracking-tight text-slate-100">harness</div>
-          <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 truncate max-w-[150px]" data-testid="topbar-project-name">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 truncate max-w-[120px]" data-testid="topbar-project-name">
             {activeProject ? activeProject.name : "chat livre"}
           </div>
         </div>
+        <span className="ml-auto"><PanelToggle k="left" icon={PanelLeft} label="Barra lateral" /></span>
       </div>
       <ModeSwitcher />
       <div className="ml-auto flex items-center gap-3">
@@ -50,8 +51,6 @@ export const TopBar = () => {
           <span className="text-slate-300">{r.model}</span>
           <span className="text-slate-600">@ {r.provider}</span>
         </div>
-        <PanelToggle k="left" icon={PanelLeft} label="Barra lateral" />
-        <PanelToggle k="bottom" icon={PanelBottom} label="Terminal / aprovações" />
         <PanelToggle k="right" icon={PanelRight} label="Contexto RAG" />
         <Link to="/config" data-testid="open-settings-link" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
           <Settings2 className="w-4 h-4" />

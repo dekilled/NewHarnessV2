@@ -120,7 +120,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         {messages.length === 0 ? (
           compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
-          <div className="max-w-3xl space-y-7">
+          <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg) => (
               <MessageItem key={msg.id} msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))} />
             ))}
@@ -129,7 +129,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         )}
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
-        <div className="max-w-3xl">
+        <div className="max-w-3xl mx-auto">
           <Composer onSend={(t) => send(t)} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>

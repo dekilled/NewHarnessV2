@@ -1,4 +1,4 @@
-import { Activity, GitBranch, ShieldCheck } from "lucide-react";
+import { Activity, GitBranch, PanelBottom, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 
@@ -18,6 +18,9 @@ export const StatusBar = () => {
       <span className="truncate">{r.task} → {r.model}</span>
       <div className="ml-auto flex items-center gap-4">
         {liveProcess && <span className="flex items-center gap-1 text-emerald-300" data-testid="status-bar-live-app"><Activity className="w-3 h-3" /> app :{liveProcess.port}</span>}
+        <button data-testid="toggle-panel-bottom" onClick={() => togglePanel("bottom")} className={`flex items-center gap-1 transition-colors hover:text-slate-300 ${panels.bottom ? "text-slate-200" : ""}`}>
+          <PanelBottom className="w-3 h-3" /> terminal
+        </button>
         <button data-testid="status-bar-approvals" onClick={openApprovals} className={`flex items-center gap-1 ${pendingCount ? "text-yellow-300" : ""}`}>
           <ShieldCheck className="w-3 h-3" /> {pendingCount} pendente(s)
         </button>
