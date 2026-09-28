@@ -52,7 +52,8 @@ export const Terminal = () => {
       <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2 space-y-2">
         <div className="flex items-center gap-2 text-[11px] text-slate-500">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          perfil <span className="text-emerald-300 uppercase" data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> · somente leitura · sem rede · sem operadores de shell · cwd: {activeProject?.folder}/
+          perfil <span className={`uppercase ${settings?.sandbox_profile === "build" ? "text-amber-300" : "text-emerald-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
+          {settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
         </div>
         {entries.map((e, i) => (
           <div key={i} data-testid={`terminal-entry-${i}`}>
@@ -78,7 +79,7 @@ export const Terminal = () => {
           disabled={busy}
           onChange={(e) => setCmd(e.target.value)}
           onKeyDown={onKey}
-          placeholder="ls -la · cat README.md · grep -rn TODO . · git status"
+          placeholder={settings?.sandbox_profile === "build" ? "npm install · python3 -m venv .venv · .venv/bin/pip install flask" : "ls -la · cat README.md · grep -rn TODO . · git status"}
           className="flex-1 bg-transparent text-slate-100 placeholder:text-slate-600 focus:outline-none"
         />
       </div>

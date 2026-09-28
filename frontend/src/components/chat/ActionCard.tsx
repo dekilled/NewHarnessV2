@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Eye, FilePen, Loader2, TerminalSquare, Trash2, X } from "lucide-react";
+import { Check, Eye, FilePen, Loader2, Play, TerminalSquare, Trash2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -7,8 +7,8 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { DiffDialog } from "@/components/common/DiffDialog";
 import type { Action } from "@/lib/types";
 
-const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare };
-const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando" };
+const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare, run: Play };
+const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando", run: "Iniciar app (preview)" };
 
 export const ActionCard = ({ action, onChange, compact = false }: { action: Action; onChange: (a: Action) => void; compact?: boolean }) => {
   const { bumpActions, bumpMemory } = useApp();
@@ -52,7 +52,7 @@ export const ActionCard = ({ action, onChange, compact = false }: { action: Acti
             </button>
           </>
         )}
-        {action.type === "command" && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
+        {(action.type === "command" || action.type === "run") && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
         {action.status === "pending" && (
           <div className="ml-auto flex items-center gap-2">
             {!compact && (

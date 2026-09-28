@@ -24,6 +24,13 @@ SKILLS = [
      "template": "Proponha comandos de leitura (perfil safe) para entender a estrutura de {{pasta}} e depois resuma o que esperar encontrar."},
 ]
 
+IMPLEMENT = {"name": "Implementar spec", "mode": "build", "icon": "Wand2", "tags": ["encadeada"],
+             "description": "Recebe a spec do modo Plan e propõe as mudanças de arquivo.",
+             "template": "Implemente a spec abaixo propondo as mudanças necessárias (blocos EDIT). Foco: {{foco}}.\n\nSPEC APROVADA:\n{{saida_anterior}}"}
+SERVE = {"name": "Rodar app no preview", "mode": "build", "icon": "Code2", "tags": ["preview"],
+         "description": "Descobre como iniciar o app e propõe um RUN para o preview ao vivo.",
+         "template": "Analise o projeto e proponha o(s) comando(s) necessários para instalar dependências (COMMAND) e iniciar o app (RUN, usando {PORT}). Observações: {{observacoes}}"}
+
 DEMO_FILES = {
     "index.html": """<!doctype html>
 <html lang="pt-BR">
@@ -78,6 +85,11 @@ async def seed():
         await db.settings.insert_one(s.to_mongo())
     if not await db.skills.find_one({"builtin": True}):
         await db.skills.insert_many([Skill(**k, builtin=True).to_mongo() for k in SKILLS])
+    if not await db.skills.find_one({"name": IMPLEMENT["name"], "builtin": True}):
+        res = await db.skills.insert_one(Skill(**IMPLEMENT, builtin=True).to_mongo())
+        await db.skills.update_one({"name": "Gerar spec de feature", "builtin": True, "next_skill_id": None}, {"$set": {"next_skill_id": str(res.inserted_id)}})
+    if not await db.skills.find_one({"name": SERVE["name"], "builtin": True}):
+        await db.skills.insert_one(Skill(**SERVE, builtin=True).to_mongo())
     demo = ROOT / "demo-landing"
     if not demo.exists():
         demo.mkdir(parents=True)

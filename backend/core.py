@@ -130,6 +130,7 @@ class Skill(BaseDocument):
     template: str
     icon: str = "Sparkles"
     tags: list[str] = []
+    next_skill_id: Optional[str] = None
     builtin: bool = False
     created_at: str = Field(default_factory=now_iso)
 

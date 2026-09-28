@@ -4,10 +4,11 @@ import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
+import { ChainButton } from "./ChainButton";
 import type { Action, Message } from "@/lib/types";
 
-const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
-const OPEN = /<<<HARNESS:(EDIT|DELETE|COMMAND)(?:\s+path="([^"]*)")?>>>[\s\S]*$/;
+const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
+const OPEN = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>[\s\S]*$/;
 
 type Part = { kind: "text"; text: string } | { kind: "block"; index: number; type: string; path: string } | { kind: "partial"; type: string; path: string };
 
@@ -94,6 +95,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           ))}
         </div>
       )}
+      {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}
     </div>
   );

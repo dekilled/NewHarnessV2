@@ -45,4 +45,6 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    from processes import stop_all
+    await stop_all()
     client.close()

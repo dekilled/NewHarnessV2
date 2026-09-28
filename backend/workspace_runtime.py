@@ -18,6 +18,11 @@ MAX_READ = 1_000_000
 MAX_OUTPUT = 64_000
 FOLDER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
+SAFE_COMMANDS = ["ls", "cat", "head", "tail", "grep", "find", "wc", "pwd", "echo", "tree", "du", "file", "stat", "git", "diff", "sort", "uniq"]
+HOME_DIR = ROOT / ".harness" / "home"
+HOME_DIR.mkdir(parents=True, exist_ok=True)
+LOCAL_BIN = (".venv/bin/", "node_modules/.bin/")
+
 PROFILES = {
     "safe": {
         "enabled": True,
@@ -25,15 +30,15 @@ PROFILES = {
         "description": "Somente leitura. Sem rede, sem escrita, sem instalação.",
         "network": False,
         "timeout": 15,
-        "commands": ["ls", "cat", "head", "tail", "grep", "find", "wc", "pwd", "echo", "tree", "du", "file", "stat", "git", "diff", "sort", "uniq"],
+        "commands": SAFE_COMMANDS,
     },
     "build": {
-        "enabled": False,
+        "enabled": True,
         "label": "Build",
-        "description": "Leitura + build (node, yarn, npm, python, pip). Rede apenas para registries. Em breve.",
+        "description": "Leitura + build/run (node, npm, yarn, python, pip em .venv). Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
         "network": True,
         "timeout": 300,
-        "commands": [],
+        "commands": SAFE_COMMANDS + ["node", "npm", "npx", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
     },
     "full": {
         "enabled": False,
@@ -46,6 +51,7 @@ PROFILES = {
 }
 
 DENYLIST = {"rm", "sudo", "su", "curl", "wget", "chmod", "chown", "mv", "dd", "ssh", "scp", "nc", "ncat", "bash", "sh", "zsh", "python", "python3", "node", "kill", "pkill", "mkfs", "mount", "eval", "exec"}
+RUNTIMES = {"python", "python3", "node"}
 GIT_READONLY = {"status", "log", "diff", "show", "branch", "ls-files", "blame"}
 FIND_FORBIDDEN = {"-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"}
 META = re.compile(r"[;&|<>`$\\\n]")
@@ -153,9 +159,11 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     except ValueError as e:
         return [], f"Comando inválido: {e}"
     prog = argv[0]
-    if "/" in prog or prog in DENYLIST:
+    local = profile != "safe" and prog.startswith(LOCAL_BIN) and ".." not in prog
+    denied = DENYLIST - RUNTIMES if profile != "safe" else DENYLIST
+    if ("/" in prog and not local) or prog in denied:
         return [], f"'{prog}' está na denylist"
-    if prog not in prof["commands"]:
+    if not local and prog not in prof["commands"]:
         return [], f"'{prog}' não está na allowlist do perfil {prof['label']}"
     if prog == "git" and (len(argv) < 2 or argv[1] not in GIT_READONLY):
         return [], "Apenas subcomandos git de leitura: " + ", ".join(sorted(GIT_READONLY))
@@ -172,11 +180,35 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     return argv, ""
 
 
-def _limits():
+def _safe_limits():
     resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
     resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     os.setsid()
+
+
+def build_limits():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (500 * 1024 * 1024, 500 * 1024 * 1024))
+    os.setsid()
+
+
+def sandbox_env(folder: str, profile: str) -> dict:
+    cwd = project_root(folder)
+    env = {"LANG": "C.UTF-8", "GIT_PAGER": "cat", "PAGER": "cat", "CI": "1", "BROWSER": "none"}
+    if profile == "safe":
+        return {**env, "PATH": "/usr/bin:/bin", "HOME": str(cwd)}
+    return {
+        **env,
+        "PATH": f"{cwd}/.venv/bin:{cwd}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(HOME_DIR),
+        "npm_config_ignore_scripts": "true",
+        "YARN_IGNORE_SCRIPTS": "true",
+        "npm_config_fund": "false",
+        "npm_config_audit": "false",
+        "PIP_ONLY_BINARY": ":all:",
+        "PIP_REQUIRE_VIRTUALENV": "true",
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    }
 
 
 async def run_command(folder: str, command: str, profile: str) -> dict:
@@ -184,18 +216,20 @@ async def run_command(folder: str, command: str, profile: str) -> dict:
     if reason:
         return {"ok": False, "denied": True, "reason": reason, "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}
     cwd = project_root(folder)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(cwd), "LANG": "C.UTF-8", "GIT_PAGER": "cat", "PAGER": "cat"}
     start = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
-        *argv, cwd=str(cwd), env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL, preexec_fn=_limits,
+        *argv, cwd=str(cwd), env=sandbox_env(folder, profile), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.DEVNULL, preexec_fn=_safe_limits if profile == "safe" else build_limits,
     )
     timed_out = False
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=PROFILES[profile]["timeout"])
     except asyncio.TimeoutError:
         timed_out = True
-        proc.kill()
+        try:
+            os.killpg(proc.pid, 9)
+        except ProcessLookupError:
+            pass
         out, err = await proc.communicate()
     dur = int((time.monotonic() - start) * 1000)
     return {

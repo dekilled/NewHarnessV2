@@ -1,10 +1,13 @@
+import json
 import re
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+import httpx
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+import processes as pm
 import workspace_runtime as wr
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
@@ -275,6 +278,10 @@ async def approve(aid: str, body: ApproveIn):
             res = await wr.run_command(p.folder, a.command, s.sandbox_profile)
             out = res["reason"] or (res["stdout"] + ("\n" + res["stderr"] if res["stderr"] else ""))
             await _finish(a, "executed" if res["ok"] else "failed", out[:20000])
+        elif a.type == "run":
+            s = await get_settings()
+            ap, reason = await pm.start(p.id, p.folder, a.command, s.sandbox_profile)
+            await _finish(a, "failed" if reason else "executed", reason or f"App iniciado na porta {ap.port} — veja o Preview")
     except HTTPException as e:
         await _finish(a, "failed", str(e.detail))
     await audit("action", f"Aprovado: {a.type} {a.path or a.command}", p.id, action_id=a.id, status=a.status)
@@ -290,3 +297,109 @@ async def reject(aid: str):
     await _finish(a, "rejected", "Descartado pelo usuário")
     await audit("action", f"Rejeitado: {a.type} {a.path or a.command}", a.project_id, action_id=a.id)
     return a.out()
+
+
+# ---- App processes & live preview ----
+class RunIn(BaseModel):
+    command: str
+
+
+@router.get("/projects/{pid}/processes")
+async def list_processes(pid: str):
+    await get_project(pid)
+    return pm.list_for(pid)
+
+
+@router.get("/projects/{pid}/run-suggestions")
+async def run_suggestions(pid: str):
+    p = await get_project(pid)
+    base = wr.project_root(p.folder)
+    out = []
+    pkg = base / "package.json"
+    if pkg.is_file():
+        try:
+            scripts = json.loads(pkg.read_text()).get("scripts", {})
+        except ValueError:
+            scripts = {}
+        runner = "yarn" if (base / "yarn.lock").exists() else "npm run"
+        out += [f"{runner} {s}" for s in ("dev", "start", "serve", "preview") if s in scripts]
+        if not (base / "node_modules").exists():
+            out.insert(0, "yarn install" if runner == "yarn" else "npm install")
+    if (base / "requirements.txt").is_file() and not (base / ".venv").exists():
+        out.append("python3 -m venv .venv")
+    if (base / "index.html").is_file():
+        out.append("python3 -m http.server {PORT} --bind 127.0.0.1")
+    return out
+
+
+@router.post("/projects/{pid}/processes")
+async def start_process(pid: str, body: RunIn):
+    p = await get_project(pid)
+    s = await get_settings()
+    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile)
+    await audit("process", f"Iniciar app: {body.command}", pid, profile=s.sandbox_profile, denied=bool(reason), reason=reason)
+    if reason:
+        raise HTTPException(400, reason)
+    return ap.public()
+
+
+def _proc(xid: str) -> pm.AppProcess:
+    ap = pm.REGISTRY.get(xid)
+    if not ap:
+        raise HTTPException(404, "Processo não encontrado")
+    return ap
+
+
+@router.post("/processes/{xid}/stop")
+async def stop_process(xid: str):
+    ap = await pm.stop(_proc(xid).id)
+    await audit("process", f"Parar app: {ap.command}", ap.project_id)
+    return ap.public()
+
+
+@router.post("/processes/{xid}/restart")
+async def restart_process(xid: str):
+    old = _proc(xid)
+    p = await get_project(old.project_id)
+    s = await get_settings()
+    raw = old.command.replace(str(old.port), "{PORT}")
+    await pm.stop(old.id)
+    ap, reason = await pm.start(p.id, p.folder, raw, s.sandbox_profile)
+    if reason:
+        raise HTTPException(400, reason)
+    await audit("process", f"Reiniciar app: {raw}", p.id)
+    return ap.public()
+
+
+@router.get("/processes/{xid}/logs")
+async def process_logs(xid: str, since: int = 0):
+    ap = _proc(xid)
+    return {"process": ap.public(), "lines": [x for x in ap.logs if x["n"] > since]}
+
+
+@router.get("/processes/{xid}/health")
+async def process_health(xid: str):
+    return await pm.health(_proc(xid))
+
+
+HOP = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive", "x-frame-options", "content-security-policy"}
+ABS_URL = re.compile(r'((?:src|href|action)=["\'])/(?!/)')
+
+
+@router.api_route("/projects/{pid}/proxy/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"])
+async def proxy(pid: str, path: str, request: Request):
+    ap = pm.running_for(pid)
+    if not ap:
+        return Response("<h3 style='font-family:sans-serif'>Nenhum app rodando neste projeto.</h3>", status_code=503, media_type="text/html")
+    url = f"http://127.0.0.1:{ap.port}/{path}"
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "accept-encoding", "content-length")}
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.request(request.method, url, params=request.query_params, content=await request.body(), headers=headers)
+    except httpx.HTTPError as e:
+        return Response(f"<h3 style='font-family:sans-serif'>App sem resposta na porta {ap.port}</h3><pre>{e}</pre>", status_code=502, media_type="text/html")
+    out_headers = {k: v for k, v in r.headers.items() if k.lower() not in HOP}
+    body = r.content
+    if "text/html" in r.headers.get("content-type", ""):
+        body = ABS_URL.sub(rf"\1/api/projects/{pid}/proxy/", r.text).encode()
+    return Response(body, status_code=r.status_code, headers=out_headers)

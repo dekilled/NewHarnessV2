@@ -54,7 +54,7 @@ export interface Message {
 export interface Action {
   id: string;
   project_id: string;
-  type: "edit" | "delete" | "command";
+  type: "edit" | "delete" | "command" | "run";
   path: string;
   command: string;
   old_content?: string | null;
@@ -83,6 +83,20 @@ export interface Skill {
   icon: string;
   tags: string[];
   builtin: boolean;
+  next_skill_id?: string | null;
+}
+
+export interface AppProcess {
+  id: string;
+  project_id: string;
+  command: string;
+  port: number;
+  status: "starting" | "running" | "exited" | "crashed" | "stopped";
+  exit_code: number | null;
+  started_at: string;
+  errors: number;
+  profile: string;
+  uptime_s: number | null;
 }
 
 export interface Provider {

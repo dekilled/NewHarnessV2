@@ -9,10 +9,10 @@ import { extractVars, renderTemplate } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import type { Skill } from "@/lib/types";
 
-export const SkillRunDialog = ({ skill, onClose }: { skill: Skill; onClose: () => void }) => {
+export const SkillRunDialog = ({ skill, onClose, prefill = {} }: { skill: Skill; onClose: () => void; prefill?: Record<string, string> }) => {
   const { setMode, setQueuedPrompt, activeProject } = useApp();
-  const vars = extractVars(skill.template);
-  const [vals, setVals] = useState<Record<string, string>>({});
+  const vars = extractVars(skill.template).filter((v) => !(v in prefill));
+  const [vals, setVals] = useState<Record<string, string>>(prefill);
   const m = MODES[skill.mode] || MODES.chat;
   const blocked = m.requiresProject && !activeProject;
   const rendered = renderTemplate(skill.template, vals);
@@ -33,6 +33,7 @@ export const SkillRunDialog = ({ skill, onClose }: { skill: Skill; onClose: () =
             <span className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${m.bg} ${m.text} ${m.border}`}>{m.name}</span>
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-400">{skill.description}</DialogDescription>
+          {!!Object.keys(prefill).length && <div className="text-[11px] text-fuchsia-300" data-testid="skill-run-chained-note">Encadeada: recebe a saída da etapa anterior. Revise antes de executar.</div>}
         </DialogHeader>
         <div className="space-y-2.5">
           {vars.map((v, i) => (

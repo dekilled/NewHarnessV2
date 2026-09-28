@@ -23,13 +23,16 @@ Formatos (use exatamente):
 <<<HARNESS:DELETE path="caminho/relativo.ext">>>
 <<<END>>>
 <<<HARNESS:COMMAND>>>
-comando de leitura (perfil safe: ls, cat, grep, find, git status/log/diff, wc...)
+comando único (ex.: ls -la, npm install, python3 -m venv .venv)
+<<<END>>>
+<<<HARNESS:RUN>>>
+comando de servidor de longa duração que escuta na porta {PORT} (ex.: python3 -m http.server {PORT} --bind 127.0.0.1, npm run dev -- --port {PORT})
 <<<END>>>
 Regras: caminhos sempre relativos à raiz do projeto (NÃO inclua o nome da pasta do projeto); sempre o arquivo inteiro no EDIT; explique brevemente antes de cada bloco o motivo da mudança; não use operadores de shell (| ; > &).""",
 }
 MODES["workspace"] = MODES["build"].replace("MODO: CONSTRUIR (geração & diffs).", "MODO: WORKSPACE (editor & sandbox). Foque no arquivo aberto quando houver.")
 
-ACTION_RE = re.compile(r'<<<HARNESS:(EDIT|DELETE|COMMAND)(?:\s+path="([^"]*)")?>>>\n?(.*?)<<<END>>>', re.S)
+ACTION_RE = re.compile(r'<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>\n?(.*?)<<<END>>>', re.S)
 
 MEMORY_EXTRACT = """Analise a conversa e extraia itens duráveis para a memória do projeto.
 Responda SOMENTE com um array JSON, sem texto extra, no formato:
@@ -37,8 +40,11 @@ Responda SOMENTE com um array JSON, sem texto extra, no formato:
 Máximo 6 itens. Se nada relevante, responda []."""
 
 
-def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict]) -> str:
+def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None) -> str:
     parts = [BASE, MODES.get(mode, MODES["chat"])]
+    if profile and mode in ("build", "workspace"):
+        runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil safe); não proponha RUN nem comandos de instalação."
+        parts.append(f"PERFIL DE SANDBOX ATUAL: {profile['label']}. Comandos permitidos: {', '.join(profile['commands'])}. {runs} Sem operadores de shell ($ | ; > &); use {{PORT}} em vez de $PORT.")
     if settings.personality:
         parts.append(f"PERSONALIDADE:\n{settings.personality}")
     if settings.system_prompt:

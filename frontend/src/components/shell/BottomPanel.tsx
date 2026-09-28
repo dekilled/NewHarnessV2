@@ -2,10 +2,12 @@ import { useApp } from "@/context/AppContext";
 import { Terminal } from "@/components/bottom/Terminal";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
 import { AuditLogs } from "@/components/bottom/AuditLogs";
+import { ProcessLogs } from "@/components/bottom/ProcessLogs";
 
 const TABS = [
   { key: "terminal", label: "Terminal sandbox" },
   { key: "approvals", label: "Aprovações" },
+  { key: "processes", label: "Processos" },
   { key: "logs", label: "Auditoria" },
 ];
 
@@ -28,7 +30,7 @@ export const BottomPanel = () => {
       <div className="flex-1 min-h-0">
         {!activeProject && bottomTab !== "logs" ? (
           <div className="p-4 text-xs text-slate-500">Terminal e aprovações existem apenas dentro de um projeto.</div>
-        ) : bottomTab === "terminal" ? <Terminal /> : bottomTab === "approvals" ? <ApprovalQueue /> : <AuditLogs />}
+        ) : bottomTab === "terminal" ? <Terminal /> : bottomTab === "approvals" ? <ApprovalQueue /> : bottomTab === "processes" ? <ProcessLogs /> : <AuditLogs />}
       </div>
     </div>
   );

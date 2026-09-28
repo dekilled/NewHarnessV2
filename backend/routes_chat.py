@@ -103,7 +103,10 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
                     a.new_content = body.rstrip("\n") + "\n"
             else:
                 a.command = body.strip()
-                _, reason = wr.check_command(project.folder, a.command, (await get_settings()).sandbox_profile)
+                profile = (await get_settings()).sandbox_profile
+                _, reason = wr.check_command(project.folder, a.command.replace("{PORT}", "4100"), profile)
+                if kind == "run" and profile == "safe":
+                    reason = "RUN exige o perfil Build"
                 if reason:
                     a.status, a.result = "blocked", f"Bloqueado pela política: {reason}"
         except HTTPException as e:
@@ -139,7 +142,7 @@ async def chat(sid: str, body: ChatIn):
                 active = wr.read_file(project.folder, body.active_file)
             except HTTPException:
                 active = None
-    system = build_system(settings, project, session, mode, memories, citations, active)
+    system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
     msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in history] + [{"role": "user", "content": body.content}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
@@ -160,7 +163,7 @@ async def chat(sid: str, body: ChatIn):
             yield sse({"type": "error", "error": f"Erro do provider ({provider.name} / {model}): {err}"})
             if not text:
                 return
-        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
+        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id,
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
@@ -203,6 +206,7 @@ class SkillIn(BaseModel):
     template: str
     icon: str = "Sparkles"
     tags: list[str] = []
+    next_skill_id: Optional[str] = None
 
 
 @router.get("/skills")

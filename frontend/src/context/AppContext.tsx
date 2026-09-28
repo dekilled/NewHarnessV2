@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import { MODES } from "@/lib/modes";
-import type { LastRun, Mode, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
+import type { AppProcess, LastRun, Mode, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
 
 type Panels = { left: boolean; right: boolean; bottom: boolean };
 
@@ -37,6 +37,9 @@ interface Ctx {
   queuedPrompt: QueuedPrompt | null;
   setQueuedPrompt: (q: QueuedPrompt | null) => void;
   routeFor: (mode: Mode, useRag?: boolean) => { task: string; model: string; provider: string };
+  processes: AppProcess[];
+  refreshProcesses: () => Promise<void>;
+  liveProcess: AppProcess | null;
 }
 
 const AppCtx = createContext<Ctx>(null as any);
@@ -58,6 +61,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [bottomTab, setBottomTab] = useState("terminal");
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [queuedPrompt, setQueuedPrompt] = useState<QueuedPrompt | null>(null);
+  const [processes, setProcesses] = useState<AppProcess[]>([]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
@@ -102,6 +106,28 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return () => clearInterval(t);
   }, [projects, refreshProjects]);
 
+  const refreshProcesses = useCallback(async () => {
+    if (!activeProjectId) return setProcesses([]);
+    try {
+      const { data } = await api.get<AppProcess[]>(`/projects/${activeProjectId}/processes`);
+      setProcesses(data);
+    } catch {
+      setProcesses([]);
+    }
+  }, [activeProjectId]);
+
+  const liveProcess = processes.find((p) => p.status === "running" || p.status === "starting") ?? null;
+
+  useEffect(() => {
+    refreshProcesses();
+  }, [refreshProcesses, actionsVersion]);
+
+  useEffect(() => {
+    if (!liveProcess) return;
+    const t = setInterval(refreshProcesses, 4000);
+    return () => clearInterval(t);
+  }, [liveProcess, refreshProcesses]);
+
   const setActiveProjectId = useCallback((id: string | null) => {
     if (id) localStorage.setItem("harness.project", id);
     else localStorage.removeItem("harness.project");
@@ -142,9 +168,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       memoryVersion, bumpMemory: () => setMV((v) => v + 1),
       panels, togglePanel: (k) => setPanels((p) => ({ ...p, [k]: !p[k] })),
       bottomTab, setBottomTab, activeFile, setActiveFile, queuedPrompt, setQueuedPrompt, routeFor,
+      processes, refreshProcesses, liveProcess,
     }),
     [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, skills,
-      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, bottomTab, activeFile, queuedPrompt, routeFor],
+      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, bottomTab, activeFile, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

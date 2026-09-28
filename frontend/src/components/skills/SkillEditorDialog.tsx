@@ -11,7 +11,7 @@ import { SKILL_ICONS } from "./SkillIcon";
 import type { Mode, Skill } from "@/lib/types";
 
 export const SkillEditorDialog = ({ skill, onClose }: { skill: Skill | null; onClose: () => void }) => {
-  const { refreshSkills } = useApp();
+  const { refreshSkills, skills } = useApp();
   const [f, setF] = useState({
     name: skill?.name || "",
     description: skill?.description || "",
@@ -19,6 +19,7 @@ export const SkillEditorDialog = ({ skill, onClose }: { skill: Skill | null; onC
     template: skill?.template || "",
     icon: skill?.icon || "Sparkles",
     tags: skill?.tags || [],
+    next_skill_id: skill?.next_skill_id || null,
   });
   const vars = extractVars(f.template);
 
@@ -68,6 +69,14 @@ export const SkillEditorDialog = ({ skill, onClose }: { skill: Skill | null; onC
                 </button>
               ))}
             </div>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">Encadear com (próxima etapa, com aprovação no meio)</div>
+            <select data-testid="skill-next-select" value={f.next_skill_id || ""} onChange={(e) => setF({ ...f, next_skill_id: e.target.value || null })} className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs">
+              <option value="">— nenhuma —</option>
+              {skills.filter((s) => s.id !== skill?.id).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.mode})</option>)}
+            </select>
+            <div className="text-[11px] text-slate-500 mt-1">A próxima skill recebe a resposta desta em <code className="font-mono">{"{{saida_anterior}}"}</code>.</div>
           </div>
           <Textarea data-testid="skill-template-input" rows={6} className="font-mono text-xs" placeholder="Template do prompt…" value={f.template} onChange={(e) => setF({ ...f, template: e.target.value })} />
           <div className="flex flex-wrap gap-1 text-[11px]" data-testid="skill-vars-preview">
