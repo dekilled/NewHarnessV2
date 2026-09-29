@@ -35,7 +35,8 @@ CORS_ORIGINS=http://localhost:3000
 
 ```
 cd backend
-pip install -r requirements.txt
+pip install -r requirements.txt          # só o necessário para rodar
+# pip install -r requirements-dev.txt    # + testes e lint (pytest, black, flake8, mypy)
 uvicorn server:app --host 0.0.0.0 --port 8001
 ```
 
