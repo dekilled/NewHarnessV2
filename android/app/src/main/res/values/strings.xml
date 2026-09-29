@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harness</string>
+    <string name="channel_name">Ambiente Linux</string>
+    <string name="notification_text">Backend rodando no aparelho</string>
+    <string name="stop">Parar</string>
+    <string name="installing">Instalando o ambiente Linux… %1$d%%\n\nIsso só acontece na primeira vez (ou após atualizar o app).</string>
+    <string name="starting">Iniciando o backend…</string>
+    <string name="idle">Parado.</string>
+    <string name="failed">Algo deu errado:\n\n%1$s</string>
+    <string name="retry">Tentar de novo</string>
+    <string name="login_title">Login</string>
+    <string name="login_message">Use estes dados para entrar:\n\nE-mail: %1$s\nSenha: %2$s\n\nVocê pode ver de novo no menu ⋮ → Login.</string>
+    <string name="copy_password">Copiar senha</string>
+    <string name="copied">Senha copiada</string>
+    <string name="reload">Recarregar página</string>
+    <string name="restart">Reiniciar backend</string>
+    <string name="logs">Logs do backend</string>
+</resources>

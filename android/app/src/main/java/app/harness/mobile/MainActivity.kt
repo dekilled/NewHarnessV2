@@ -1,0 +1,200 @@
+package app.harness.mobile
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var statusPanel: ScrollView
+    private lateinit var statusText: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var retry: Button
+    private var unobserve: (() -> Unit)? = null
+    private var loaded = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        buildViews()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        HarnessService.start(this)
+        unobserve = HarnessStatus.observe(::render)
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+    }
+
+    override fun onDestroy() {
+        unobserve?.invoke()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (web.visibility == View.VISIBLE && web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun render(state: HarnessState) {
+        when (state) {
+            is HarnessState.Ready -> {
+                statusPanel.visibility = View.GONE
+                web.visibility = View.VISIBLE
+                if (!loaded) {
+                    loaded = true
+                    web.loadUrl(HarnessService.BASE_URL)
+                }
+                showCredentialsOnce()
+            }
+            is HarnessState.Installing -> status(getString(R.string.installing, state.percent), indeterminate = false, value = state.percent)
+            HarnessState.Starting -> status(getString(R.string.starting))
+            HarnessState.Idle -> status(getString(R.string.idle))
+            is HarnessState.Failed -> {
+                loaded = false
+                status(getString(R.string.failed, state.message), busy = false)
+                retry.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun status(text: String, indeterminate: Boolean = true, value: Int = 0, busy: Boolean = true) {
+        web.visibility = View.GONE
+        statusPanel.visibility = View.VISIBLE
+        retry.visibility = View.GONE
+        statusText.text = text
+        progress.visibility = if (busy) View.VISIBLE else View.GONE
+        progress.isIndeterminate = indeterminate
+        progress.progress = value
+    }
+
+    private fun showCredentialsOnce() {
+        val creds = Credentials(this)
+        if (!creds.passwordShown) {
+            creds.passwordShown = true
+            showCredentials()
+        }
+    }
+
+    private fun showCredentials() {
+        val creds = Credentials(this)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.login_title)
+            .setMessage(getString(R.string.login_message, creds.adminEmail, creds.adminPassword))
+            .setPositiveButton(R.string.copy_password) { _, _ ->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("senha", creds.adminPassword))
+                Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun showLogs() {
+        val text = TextView(this).apply {
+            text = RuntimeLayout(this@MainActivity).logTail(200)
+            setTextIsSelectable(true)
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 11f
+            setPadding(32, 16, 32, 16)
+        }
+        AlertDialog.Builder(this).setTitle(R.string.logs).setView(ScrollView(this).apply { addView(text) })
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, MENU_LOGIN, 0, R.string.login_title)
+        menu.add(0, MENU_RELOAD, 1, R.string.reload)
+        menu.add(0, MENU_RESTART, 2, R.string.restart)
+        menu.add(0, MENU_LOGS, 3, R.string.logs)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            MENU_LOGIN -> showCredentials()
+            MENU_RELOAD -> web.reload()
+            MENU_RESTART -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
+            MENU_LOGS -> showLogs()
+            else -> return super.onOptionsItemSelected(item)
+        }
+        return true
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildViews() {
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true // the login token lives in localStorage
+            settings.allowFileAccess = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.host == "127.0.0.1") return false
+                    // Anything outside the local backend opens in the regular browser.
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString()))) }
+                    return true
+                }
+            }
+            visibility = View.GONE
+        }
+        statusText = TextView(this).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setTextIsSelectable(true)
+        }
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        retry = Button(this).apply {
+            setText(R.string.retry)
+            setOnClickListener { HarnessService.start(this@MainActivity, HarnessService.ACTION_RESTART) }
+        }
+        val statusContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+            addView(statusText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 32 })
+            addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 32 })
+        }
+        statusPanel = ScrollView(this).apply { isFillViewport = true; addView(statusContent) }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0b0f19"))
+            addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(statusPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
+    }
+
+    private companion object {
+        const val MENU_LOGIN = 1
+        const val MENU_RELOAD = 2
+        const val MENU_RESTART = 3
+        const val MENU_LOGS = 4
+    }
+}

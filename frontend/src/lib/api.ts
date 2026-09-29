@@ -1,7 +1,9 @@
 import axios from "axios";
 
-// Offline fallback: without REACT_APP_BACKEND_URL, talk to the backend on port 8001 of the same host.
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || `${window.location.protocol}//${window.location.hostname}:8001`;
+// Without REACT_APP_BACKEND_URL: the dev server (port 3000) talks to the backend on port 8001 of the same
+// host; a production build served by the backend itself (e.g. the Android app) uses its own origin.
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL
+  || (window.location.port === "3000" ? `${window.location.protocol}//${window.location.hostname}:8001` : window.location.origin);
 export const API = `${BACKEND_URL}/api`;
 export const api = axios.create({ baseURL: API, withCredentials: true });
 

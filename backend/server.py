@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 
 from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
@@ -37,6 +37,20 @@ app.include_router(config_router)
 app.include_router(projects_router)
 app.include_router(chat_router)
 app.include_router(github_router)
+
+# Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
+# there is no dev server. Registered after the API routers, so /api/* keeps precedence.
+FRONTEND_DIST = Path(os.environ["FRONTEND_DIST"]).resolve() if os.environ.get("FRONTEND_DIST") else None
+if FRONTEND_DIST and (FRONTEND_DIST / "index.html").is_file():
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str):
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        target = (FRONTEND_DIST / path).resolve()
+        if path and target.is_file() and FRONTEND_DIST in target.parents:
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.middleware("http")
