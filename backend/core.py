@@ -7,11 +7,12 @@ from typing import Annotated, Any, Optional
 from bson import ObjectId
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+from docstore import AsyncDocStore
+
+DB_PATH = os.environ.get("SQLITE_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "harness.db")
+db = AsyncDocStore(DB_PATH)
 
 _fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(os.environ["SECRETS_KEY"].encode()).digest()))
 

@@ -7,7 +7,6 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-import pymongo
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://harness-lab.preview.emergentagent.com").rstrip("/")
@@ -16,15 +15,14 @@ ORIGIN = BASE_URL  # e.g. https://harness-lab.preview.emergentagent.com
 EMAIL = os.environ.get("ADMIN_EMAIL", "admin@harness.app")
 PASSWORD = os.environ.get("ADMIN_PASSWORD", "Hx-o-O3dDciJlI0Xzea")
 
-MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
-DB_NAME = os.environ.get("DB_NAME", "test_database")
+SQLITE_PATH = os.environ.get("SQLITE_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "harness.db"))
 
 
 # ---------- helpers / fixtures ----------
 @pytest.fixture(scope="module")
 def mongo():
-    c = pymongo.MongoClient(MONGO_URL)
-    return c[DB_NAME]
+    from docstore import DocStore
+    return DocStore(SQLITE_PATH)
 
 
 @pytest.fixture(scope="module", autouse=True)

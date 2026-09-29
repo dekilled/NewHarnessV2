@@ -1,7 +1,11 @@
 """Shared fixtures — logs in as admin so all pre-existing tests keep passing after auth was added."""
 import os
+import sys
+
 import pytest
 import requests
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://harness-lab.preview.emergentagent.com").rstrip("/")
 API = f"{BASE_URL}/api"
@@ -19,9 +23,8 @@ def _login(session: requests.Session) -> None:
 def _clean_login_attempts():
     """Before test session, purge any pending lockouts for admin."""
     try:
-        import pymongo  # noqa
-        c = pymongo.MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))
-        c[os.environ.get("DB_NAME", "test_database")].login_attempts.delete_many({})
+        from docstore import DocStore
+        DocStore(os.environ.get("SQLITE_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "harness.db"))).login_attempts.delete_many({})
     except Exception:
         pass
     yield

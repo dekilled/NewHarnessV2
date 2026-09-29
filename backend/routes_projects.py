@@ -113,12 +113,13 @@ async def ingest(pid: str, body: UrlIn):
 
 @router.get("/projects/{pid}/sources")
 async def sources(pid: str):
-    rows = await db.rag_chunks.aggregate([
-        {"$match": {"project_id": pid}},
-        {"$group": {"_id": {"source": "$source", "type": "$source_type"}, "chunks": {"$sum": 1}, "suspicious": {"$max": "$suspicious"}}},
-        {"$sort": {"_id.source": 1}},
-    ]).to_list(2000)
-    return [{"source": r["_id"]["source"], "source_type": r["_id"]["type"], "chunks": r["chunks"], "suspicious": bool(r["suspicious"])} for r in rows]
+    groups: dict[tuple, dict] = {}
+    for d in await db.rag_chunks.find({"project_id": pid}, {"source": 1, "source_type": 1, "suspicious": 1}).to_list(None):
+        key = (d.get("source"), d.get("source_type"))
+        g = groups.setdefault(key, {"source": key[0], "source_type": key[1], "chunks": 0, "suspicious": False})
+        g["chunks"] += 1
+        g["suspicious"] = g["suspicious"] or bool(d.get("suspicious"))
+    return sorted(groups.values(), key=lambda g: g["source"] or "")[:2000]
 
 
 class QueryIn(BaseModel):

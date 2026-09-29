@@ -90,3 +90,6 @@ frontend/node_modules/.cache/default-development/0.pack
 credentials.json
 *.key
 .credentials
+
+# SQLite database (backend/data/harness.db)
+backend/data/

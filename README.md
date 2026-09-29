@@ -2,13 +2,12 @@
 
 ## Rodando offline (localhost)
 
-Pré-requisitos: Python 3.11+, Node 18+, MongoDB local.
+Pré-requisitos: Python 3.11+ e Node 18+. O banco é SQLite (arquivo local, nada para instalar).
 
 **Backend** (`backend/.env` ou variáveis de ambiente):
 
 ```
-MONGO_URL=mongodb://localhost:27017
-DB_NAME=harness
+SQLITE_PATH=/caminho/para/harness.db   # opcional; padrão backend/data/harness.db
 JWT_SECRET=<string aleatória longa>
 SECRETS_KEY=<string aleatória longa>
 ADMIN_EMAIL=admin@harness.app
@@ -30,6 +29,13 @@ frontend usa `http://<host atual>:8001`. Ela é lida no `yarn start`, então rei
 cd frontend
 yarn install
 yarn start
+```
+
+**Migrando dados de um MongoDB antigo** (uma vez só; precisa do mesmo `SECRETS_KEY`):
+
+```
+cd backend
+MONGO_URL=mongodb://localhost:27017 DB_NAME=test_database python migrate_mongo_to_sqlite.py
 ```
 
 Login: `ADMIN_EMAIL` / `ADMIN_PASSWORD` (a senha do `.env` é reaplicada a cada startup).

@@ -14,7 +14,7 @@ from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed
 
 TOKEN_PATHS = ("/api/pv/", "/api/px/")
 from auth import router as auth_router  # noqa: E402
-from core import Provider, Settings, client, db  # noqa: E402
+from core import Provider, Settings, db  # noqa: E402
 from github import router as github_router  # noqa: E402
 from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
@@ -87,4 +87,4 @@ async def startup():
 async def shutdown_db_client():
     from processes import stop_all
     await stop_all()
-    client.close()
+    db.close()
