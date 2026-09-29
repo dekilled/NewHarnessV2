@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,9 @@ REFRESH_DAYS = 7
 MAX_FAILS = 5
 LOCK_MIN = 15
 PUBLIC_PATHS = {"/api/", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout"}
+# Offline use: frontend (localhost:3000) and backend (localhost:8001) differ only by port.
+LOOPBACK_ORIGIN_RE = r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def _secret() -> str:
@@ -38,8 +42,14 @@ def _token(user_id: str, kind: str, delta: timedelta) -> str:
     return jwt.encode({"sub": user_id, "type": kind, "exp": datetime.now(timezone.utc) + delta}, _secret(), algorithm=ALG)
 
 
-def _set_cookie(resp: Response, key: str, value: str, max_age: int):
-    resp.set_cookie(key=key, value=value, httponly=True, secure=True, samesite="none", max_age=max_age, path="/")
+def _is_https(request: Request) -> bool:
+    return (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip() == "https"
+
+
+def _set_cookie(request: Request, resp: Response, key: str, value: str, max_age: int):
+    # Secure cookies are dropped by browsers on plain http (offline localhost); fall back to Lax there.
+    https = _is_https(request)
+    resp.set_cookie(key=key, value=value, httponly=True, secure=https, samesite="none" if https else "lax", max_age=max_age, path="/")
 
 
 def preview_token(project_id: str) -> str:
@@ -81,7 +91,10 @@ def origin_ok(request: Request) -> bool:
         return False
     allowed = {o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip() and o.strip() != "*"}
     hosts = {request.headers.get("host", ""), request.headers.get("x-forwarded-host", "")} - {""}
-    return origin in allowed or urlparse(origin).netloc in hosts
+    if origin in allowed or urlparse(origin).netloc in hosts:
+        return True
+    request_host = urlparse(f"//{request.headers.get('host', '')}").hostname
+    return bool(re.fullmatch(LOOPBACK_ORIGIN_RE, origin)) and request_host in LOOPBACK_HOSTS
 
 
 class LoginIn(BaseModel):
@@ -116,8 +129,8 @@ async def login(body: LoginIn, request: Request, response: Response):
     await db.login_attempts.delete_many({"identifier": ident})
     access = _token(user["user_id"], "access", timedelta(minutes=ACCESS_MIN))
     refresh_tok = _token(user["user_id"], "refresh", timedelta(days=REFRESH_DAYS))
-    _set_cookie(response, "access_token", access, ACCESS_MIN * 60)
-    _set_cookie(response, "refresh_token", refresh_tok, REFRESH_DAYS * 86400)
+    _set_cookie(request, response, "access_token", access, ACCESS_MIN * 60)
+    _set_cookie(request, response, "refresh_token", refresh_tok, REFRESH_DAYS * 86400)
     await audit("auth", f"Login: {email}", ip=_ip(request))
     return {**public_user(user), "access_token": access, "refresh_token": refresh_tok}
 
@@ -138,14 +151,15 @@ async def refresh(body: RefreshIn, request: Request, response: Response):
     if payload.get("type") != "refresh" or not await db.users.find_one({"user_id": payload["sub"]}):
         raise HTTPException(401, "Refresh token inválido")
     access = _token(payload["sub"], "access", timedelta(minutes=ACCESS_MIN))
-    _set_cookie(response, "access_token", access, ACCESS_MIN * 60)
+    _set_cookie(request, response, "access_token", access, ACCESS_MIN * 60)
     return {"ok": True, "access_token": access}
 
 
 @router.post("/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response):
+    https = _is_https(request)
     for k in ("access_token", "refresh_token"):
-        response.delete_cookie(k, path="/", secure=True, samesite="none")
+        response.delete_cookie(k, path="/", secure=https, samesite="none" if https else "lax")
     return {"ok": True}
 
 

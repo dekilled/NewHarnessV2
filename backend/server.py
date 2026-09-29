@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from auth import PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
+from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
 
 TOKEN_PATHS = ("/api/pv/", "/api/px/")
 from auth import router as auth_router  # noqa: E402
@@ -56,7 +56,9 @@ async def auth_gate(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=[o.strip() for o in os.environ["CORS_ORIGINS"].split(",") if o.strip()],
+    # "*" is ignored: with credentials, Starlette answers "*" to requests without cookies, which browsers reject.
+    allow_origins=[o.strip() for o in os.environ["CORS_ORIGINS"].split(",") if o.strip() and o.strip() != "*"],
+    allow_origin_regex=LOOPBACK_ORIGIN_RE,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,7 +74,9 @@ async def encrypt_secrets_at_rest():
 
 @app.on_event("startup")
 async def startup():
-    os.chmod(Path(__file__).parent / ".env", 0o600)
+    env_file = Path(__file__).parent / ".env"
+    if env_file.exists():
+        os.chmod(env_file, 0o600)
     await seed_admin()
     await seed()
     await encrypt_secrets_at_rest()

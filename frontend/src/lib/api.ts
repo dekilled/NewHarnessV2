@@ -1,6 +1,8 @@
 import axios from "axios";
 
-export const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+// Offline fallback: without REACT_APP_BACKEND_URL, talk to the backend on port 8001 of the same host.
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || `${window.location.protocol}//${window.location.hostname}:8001`;
+export const API = `${BACKEND_URL}/api`;
 export const api = axios.create({ baseURL: API, withCredentials: true });
 
 const ACCESS_KEY = "harness_access";
