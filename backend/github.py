@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import tempfile
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -46,7 +47,7 @@ async def _gh(method: str, path: str, token: str, **kw):
 
 async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout: int = 180) -> tuple[int, str]:
     home = tempfile.mkdtemp(prefix="git-home-")
-    os.chown(home, wr.SANDBOX_UID, wr.SANDBOX_UID)
+    wr.own(Path(home))
     env = {"PATH": "/usr/bin:/bin", "HOME": home, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "LANG": "C.UTF-8"}
     fds: tuple = ()
     if token:
@@ -54,7 +55,7 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
         with open(ask, "w") as f:
             f.write(ASKPASS)
         os.chmod(ask, 0o700)
-        os.chown(ask, wr.SANDBOX_UID, wr.SANDBOX_UID)
+        wr.own(Path(ask))
         r, w = os.pipe()
         os.write(w, token.encode())
         os.close(w)
@@ -65,12 +66,9 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
     def pre():
         if fds and fds[0] != 3:
             os.dup2(fds[0], 3)
-        os.setsid()
-        os.setgroups([])
-        os.setgid(wr.SANDBOX_UID)
-        os.setuid(wr.SANDBOX_UID)
+        wr._drop_privileges()
 
-    base = ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "protocol.file.allow=never"]
+    base = [shutil.which("git") or "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "protocol.file.allow=never"]
     try:
         p = await asyncio.create_subprocess_exec(*base, *args, cwd=cwd, env=env, stdin=asyncio.subprocess.DEVNULL,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, pass_fds=fds, preexec_fn=pre)

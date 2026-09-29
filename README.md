@@ -4,6 +4,23 @@
 
 Pré-requisitos: Python 3.11+ e Node 18+. O banco é SQLite (arquivo local, nada para instalar).
 
+### Jeito rápido: um comando só
+
+```
+./start.sh            # backend + frontend (Ctrl+C encerra os dois)
+./start.sh backend    # só o backend
+```
+
+Na primeira vez ele cria `backend/.env` (com segredos aleatórios e mostra a senha do admin),
+o venv do Python e instala as dependências — precisa de internet só nessa vez.
+
+**Sandbox do terminal:** rodando como root de verdade, os comandos rodam como o usuário `nobody`
+(uid 65534). Como usuário comum, no Termux ou no PRoot isso não é possível, então os comandos
+rodam como o próprio usuário, mantendo os limites de CPU/memória/escrita (o log avisa).
+`SANDBOX_DROP_PRIVILEGES=true|false` força um dos modos.
+
+### Jeito manual
+
 **Backend** (`backend/.env` ou variáveis de ambiente):
 
 ```

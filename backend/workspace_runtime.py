@@ -1,10 +1,13 @@
 """Workspace Runtime: executes file ops and commands inside the sandboxed root. Never decides."""
 import asyncio
 import hashlib
+import logging
 import os
 import re
 import resource
 import shlex
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -19,10 +22,13 @@ MAX_OUTPUT = 64_000
 FOLDER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 SANDBOX_UID = 65534
+log = logging.getLogger("workspace_runtime")
 INLINE_EVAL = {"-c", "-e", "--eval", "-p", "--print", "-i", "--interactive"}
 
 
 def own(path: Path):
+    if not DROP_PRIVILEGES:
+        return
     try:
         os.chown(path, SANDBOX_UID, SANDBOX_UID)
     except OSError:
@@ -30,6 +36,8 @@ def own(path: Path):
 
 
 def own_tree(base: Path):
+    if not DROP_PRIVILEGES:
+        return
     own(base)
     for dirpath, dirnames, filenames in os.walk(base):
         for n in dirnames + filenames:
@@ -210,11 +218,39 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     return argv, ""
 
 
-def _drop_privileges():
-    os.setsid()
+def _switch_user():
     os.setgroups([])
     os.setgid(SANDBOX_UID)
     os.setuid(SANDBOX_UID)
+
+
+def _probe_privilege_drop() -> bool:
+    """Whether child processes can run as SANDBOX_UID. Needs real root; a normal user, Termux or
+    PRoot without -0 cannot switch users, so commands run as the backend's own user instead.
+    SANDBOX_DROP_PRIVILEGES=true|false overrides the probe."""
+    mode = os.environ.get("SANDBOX_DROP_PRIVILEGES", "auto").strip().lower()
+    if mode in ("1", "true", "yes", "on"):
+        return True
+    if mode in ("0", "false", "no", "off") or os.geteuid() != 0:
+        return False
+    try:
+        subprocess.run([sys.executable, "-c", ""], preexec_fn=_switch_user, check=True, timeout=15,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+DROP_PRIVILEGES = _probe_privilege_drop()
+if not DROP_PRIVILEGES:
+    log.warning("Sandbox: sem troca para o uid %s (backend não roda como root real); comandos rodam como o "
+                "usuário atual, mantendo os limites de CPU/memória/escrita.", SANDBOX_UID)
+
+
+def _drop_privileges():
+    os.setsid()
+    if DROP_PRIVILEGES:
+        _switch_user()
 
 
 def _safe_limits():
