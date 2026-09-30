@@ -9,7 +9,7 @@ interface em `http://127.0.0.1:8001`, exibida numa WebView.
 ```
 APK
 ├── lib/arm64-v8a/libproot.so …   PRoot + loader + libs (do Termux), executáveis por estarem na pasta de libs nativas
-├── assets/rootfs.bin             Ubuntu 24.04 ARM64 (tar.gz): Python, venv com o backend, frontend compilado
+├── assets/rootfs.bin             Ubuntu 24.04 ARM64 (tar.gz): Python, Node.js LTS, venv com o backend, frontend compilado
 └── app (Kotlin)
     ├── MainActivity              tela de status → WebView em 127.0.0.1:8001; menu ⋮: login, logs, reiniciar
     ├── HarnessService            foreground service: instala o rootfs, sobe o PRoot, vigia o backend
@@ -60,7 +60,6 @@ cd android && ./gradlew assembleRelease
   usuário que existe num Linux de verdade; continuam os limites de CPU/memória/escrita.
 - O Android pode encerrar o backend em segundo plano (economia de bateria/memória); a notificação
   só diminui a chance. Ao voltar para o app, use ⋮ → Reiniciar backend se precisar.
-- O rootfs ainda não traz Node.js: comandos `node`/`npm` do perfil Build não funcionam no celular.
 - Só ARM64 (praticamente todos os celulares desde 2017).
 
 Licenças dos componentes empacotados: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

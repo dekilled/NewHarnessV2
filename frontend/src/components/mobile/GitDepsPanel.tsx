@@ -175,7 +175,9 @@ const DepsCard = () => {
       clearInterval(t);
     };
   }, [taskId, refreshProcesses]);
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [lines]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [lines]);
 
   const run = async (d: Dep) => {
     if (!activeProject) return;
