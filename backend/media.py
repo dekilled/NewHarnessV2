@@ -183,7 +183,8 @@ async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
             return await fetch_image(item.url)
         except httpx.HTTPError as e:
             raise HTTPException(502, f"Falha ao baixar a imagem gerada: {e}")
-    raise HTTPException(502, "A API não devolveu nenhuma imagem")
+    # Providers such as Gemini answer 200 with no image when their safety filter blocks the prompt.
+    raise HTTPException(422, "A API respondeu sem nenhuma imagem: o prompt provavelmente foi bloqueado pelo filtro de conteúdo do provedor. Tente reformular.")
 
 
 class ImageIn(BaseModel):
