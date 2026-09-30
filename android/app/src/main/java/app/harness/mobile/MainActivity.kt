@@ -61,6 +61,30 @@ class MainActivity : Activity() {
         unobserve = HarnessStatus.observe(::render)
     }
 
+    // The WebView must follow the activity's lifecycle; otherwise, after locking the screen or
+    // switching apps, it may come back blank until the next touch forces a redraw.
+    override fun onPause() {
+        web.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        redraw()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) redraw()
+    }
+
+    private fun redraw() {
+        if (web.visibility != View.VISIBLE) return
+        web.invalidate()
+        web.postDelayed({ web.invalidate() }, 150) // again once the surface is back
+    }
+
     override fun onDestroy() {
         unobserve?.invoke()
         super.onDestroy()
