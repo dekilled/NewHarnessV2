@@ -32,18 +32,20 @@ gerados no aparelho). Dá para ver de novo no menu ⋮ → Login.
 
 ## Chave de assinatura (importante para atualizar)
 
-O Android só instala uma versão nova por cima da antiga se as duas tiverem a **mesma assinatura**.
-Sem configurar a chave, cada build do CI sai com uma chave diferente e atualizar exige desinstalar
-(perdendo os dados). Para fixar a chave, crie uma vez (num PC):
+O Android só instala uma versão nova por cima da antiga se as duas tiverem a **mesma assinatura**;
+sem isso, atualizar exige desinstalar (e perder os dados). Para fixar a chave, basta **um secret**,
+criável pelo celular: *Settings → Secrets and variables → Actions → New repository secret*
 
-```
-keytool -genkeypair -keystore harness.jks -alias harness -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 harness.jks   # copie a saída
-```
+- Nome: `HARNESS_SIGNING_SEED`
+- Valor: uma frase-senha longa e aleatória (de preferência gerada por um gerenciador de senhas;
+  mínimo 16 caracteres, recomendado 30+). **Guarde-a**: perder a frase = não conseguir mais
+  atualizar o app instalado; quem tiver a frase consegue assinar atualizações para ele.
 
-e cadastre em *Settings → Secrets and variables → Actions*: `HARNESS_KEYSTORE_BASE64` (a saída do
-base64), `HARNESS_KEYSTORE_PASSWORD` e `HARNESS_KEY_ALIAS` (`harness`). Guarde o `harness.jks`:
-perder a chave = não conseguir mais atualizar o app instalado.
+O CI deriva dela sempre a mesma chave RSA e o mesmo certificado (`scripts/signing-key.py`), e
+mostra no log o SHA-256 do certificado usado. A primeira instalação com a chave nova ainda exige
+desinstalar a versão anterior (assinada com a chave de debug); daí em diante, as atualizações
+instalam por cima. Alternativa: um keystore próprio em `HARNESS_KEYSTORE_BASE64` +
+`HARNESS_KEYSTORE_PASSWORD` + `HARNESS_KEY_ALIAS`.
 
 ## Build local
 

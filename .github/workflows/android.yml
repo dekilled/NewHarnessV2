@@ -49,25 +49,39 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Signing key (optional secret HARNESS_KEYSTORE_BASE64)
+      # A fixed key lets each new APK install over the previous one, keeping the app's data.
+      # Preferred: secret HARNESS_SIGNING_SEED (a long passphrase; the key is derived from it,
+      # see android/scripts/signing-key.py). Alternative: a keystore in HARNESS_KEYSTORE_BASE64
+      # (+ HARNESS_KEYSTORE_PASSWORD, HARNESS_KEY_ALIAS).
+      - name: Signing key
         env:
+          SIGNING_SEED: ${{ secrets.HARNESS_SIGNING_SEED }}
           KEYSTORE_B64: ${{ secrets.HARNESS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.HARNESS_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.HARNESS_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
+          if [ -n "$SIGNING_SEED" ]; then
+            python3 -m pip install --quiet cryptography
+            HARNESS_SIGNING_SEED="$SIGNING_SEED" python3 android/scripts/signing-key.py "$RUNNER_TEMP/harness.p12" > "$RUNNER_TEMP/signing.env"
+            echo "::add-mask::$(grep PASSWORD "$RUNNER_TEMP/signing.env" | cut -d= -f2)"
+            cat "$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
+          elif [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/harness.keystore"
-            echo "HARNESS_KEYSTORE_FILE=$RUNNER_TEMP/harness.keystore" >> "$GITHUB_ENV"
+            { echo "HARNESS_KEYSTORE_FILE=$RUNNER_TEMP/harness.keystore"
+              echo "HARNESS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "HARNESS_KEY_ALIAS=$KEY_ALIAS"; } >> "$GITHUB_ENV"
           else
-            echo "::warning::Sem HARNESS_KEYSTORE_BASE64: APK assinado com chave de debug do runner; para atualizar vai ser preciso desinstalar a versão anterior."
+            echo "::warning::Sem HARNESS_SIGNING_SEED: APK assinado com a chave de debug do runner; para atualizar vai ser preciso desinstalar a versão anterior."
           fi
 
       - name: Build and test APK
         working-directory: android
         env:
-          HARNESS_KEYSTORE_PASSWORD: ${{ secrets.HARNESS_KEYSTORE_PASSWORD }}
-          HARNESS_KEY_ALIAS: ${{ secrets.HARNESS_KEY_ALIAS }}
           HARNESS_VERSION_CODE: ${{ github.run_number }}
           HARNESS_VERSION_NAME: 0.1.${{ github.run_number }}
-        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | grep -E "DN|SHA-256"
 
       - uses: actions/upload-artifact@v4
         with:
