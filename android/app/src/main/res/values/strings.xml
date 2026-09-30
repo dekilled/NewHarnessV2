@@ -10,7 +10,7 @@
     <string name="failed">Algo deu errado:\n\n%1$s</string>
     <string name="retry">Tentar de novo</string>
     <string name="login_title">Login</string>
-    <string name="login_message">Use estes dados para entrar:\n\nE-mail: %1$s\nSenha: %2$s\n\nVocê pode ver de novo no menu ⋮ → Login.</string>
+    <string name="login_message">Use estes dados para entrar:\n\nE-mail: %1$s\nSenha: %2$s\n\nVocê pode ver de novo no menu ⋮ do Harness → Login.</string>
     <string name="copy_password">Copiar senha</string>
     <string name="copied">Senha copiada</string>
     <string name="reload">Recarregar página</string>

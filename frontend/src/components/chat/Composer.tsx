@@ -1,19 +1,87 @@
-import { KeyboardEvent, useState } from "react";
+import { KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Database, Loader2, Sparkles } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
-import { MODES } from "@/lib/modes";
+import { MODES, MODE_LIST } from "@/lib/modes";
+import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
+
+const SWIPE_MIN = 24;
+
+/**
+ * Mobile-only grip on the composer's top edge: tap or swipe down/up hides/shows the tab bar,
+ * swipe left/right switches to the next/previous chat mode (skipping modes that need a project).
+ */
+const ComposerHandle = () => {
+  const chrome = useMobileChrome();
+  const { mode, setMode, activeProject } = useApp();
+  const start = useRef<{ x: number; y: number } | null>(null);
+  if (!chrome) return null;
+  const m = MODES[mode];
+  const available = MODE_LIST.filter((x) => !x.requiresProject || activeProject);
+  const cycle = (dir: 1 | -1) => {
+    const i = Math.max(0, available.findIndex((x) => x.key === mode));
+    const next = available[(i + dir + available.length) % available.length];
+    if (next.key !== mode) setMode(next.key);
+  };
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    start.current = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
+    const s0 = start.current;
+    start.current = null;
+    if (!s0) return;
+    const dx = e.clientX - s0.x;
+    const dy = e.clientY - s0.y;
+    if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) chrome.setNavHidden(!chrome.navHidden);
+    else if (Math.abs(dy) >= Math.abs(dx)) chrome.setNavHidden(dy > 0);
+    else cycle(dx < 0 ? 1 : -1);
+  };
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${chrome.navHidden ? "Mostrar" : "Esconder"} barra de abas; deslize para os lados para trocar o modo`}
+      data-testid="composer-handle"
+      data-nav-hidden={chrome.navHidden}
+      onPointerDown={onDown}
+      onPointerUp={onUp}
+      onPointerCancel={() => (start.current = null)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") cycle(-1);
+        if (e.key === "ArrowRight") cycle(1);
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chrome.setNavHidden(!chrome.navHidden); }
+      }}
+      className="mx-auto -mt-1 mb-1 w-32 h-6 flex items-center justify-center gap-1.5 touch-none select-none cursor-grab"
+    >
+      {available.map((x) => (
+        <span key={x.key} className="h-1.5 rounded-full transition-all duration-200" style={{ width: x.key === mode ? 28 : 6, background: x.key === mode ? m.hex : "#334155" }} />
+      ))}
+    </div>
+  );
+};
 
 export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
   const { mode, activeProject, skills, routeFor, activeFile } = useApp();
   const [text, setText] = useState("");
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  // Grows with the text (line breaks, wrapping) up to 40% of the screen, then scrolls.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const max = Math.round(window.innerHeight * 0.4);
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+  }, [text]);
   const isMobile = useIsMobile();
   const m = MODES[mode];
   const r = routeFor(mode, useRag);
@@ -32,8 +100,10 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
 
   return (
     <div className="p-3 pt-2">
+      <ComposerHandle />
       <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
         <textarea
+          ref={input}
           data-testid="chat-input"
           value={text}
           onChange={(e) => setText(e.target.value)}

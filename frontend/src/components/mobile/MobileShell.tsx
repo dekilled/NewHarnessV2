@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, FolderGit2, LogOut, MessageSquare, Search, Settings2, ShieldCheck, TerminalSquare } from "lucide-react";
+import { Code2, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 import { MODES } from "@/lib/modes";
+import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MobileChromeContext } from "./MobileChrome";
 import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
 import { ChatView } from "@/components/chat/ChatView";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
@@ -22,12 +25,41 @@ const TABS = [
   { k: "approvals", label: "Aprovações", icon: ShieldCheck },
 ];
 
+const APP_MENU: { action: NativeAction; label: string; icon: typeof KeyRound }[] = [
+  { action: "login", label: "Ver login e senha", icon: KeyRound },
+  { action: "logs", label: "Logs do backend", icon: ScrollText },
+  { action: "reload", label: "Recarregar página", icon: RefreshCw },
+  { action: "restart", label: "Reiniciar backend", icon: RotateCw },
+];
+
+/** Menu of the Android app (replaces the native title bar the app no longer shows). */
+const AndroidAppMenu = () => (
+  <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <button data-testid="mobile-app-menu-btn" aria-label="Menu do app" className="w-11 h-11 grid place-items-center text-slate-400"><MoreVertical className="w-4 h-4" /></button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="w-56 bg-[#0f1524] border-slate-800 text-slate-200" data-testid="mobile-app-menu">
+      {APP_MENU.map(({ action, label, icon: Icon }, i) => (
+        <div key={action}>
+          {i === 2 && <DropdownMenuSeparator className="bg-slate-800" />}
+          <DropdownMenuItem data-testid={`mobile-app-menu-${action}`} onSelect={() => runNativeAction(action)} className="gap-2.5 min-h-[44px] focus:bg-slate-800 focus:text-slate-100">
+            <Icon className="w-4 h-4 text-slate-400" /> {label}
+          </DropdownMenuItem>
+        </div>
+      ))}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
 const NeedProject = () => <div className="p-6 text-sm text-slate-500">Selecione um projeto na aba Projetos.</div>;
 
 export const MobileShell = () => {
   const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen } = useApp();
   const { logout } = useAuth();
   const [tab, setTab] = useState("chat");
+  // The chat composer's handle can hide the tab bar to give the conversation more room.
+  const [navHidden, setNavHidden] = useState(false);
+  const hideNav = navHidden && tab === "chat";
   const first = useRef(true);
   const m = MODES[mode];
 
@@ -46,6 +78,7 @@ export const MobileShell = () => {
   }, [activeSessionId, queuedPrompt]);
 
   return (
+    <MobileChromeContext.Provider value={{ navHidden: hideNav, setNavHidden }}>
     <div className="h-[100dvh] flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="mobile-shell">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
       <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-slate-800/80 glass">
@@ -59,6 +92,7 @@ export const MobileShell = () => {
             <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-slate-400"><Search className="w-4 h-4" /></button>
             <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
             <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>
+            {IN_ANDROID_APP && <AndroidAppMenu />}
           </div>
         </div>
         {tab === "chat" && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher /></div>}
@@ -77,7 +111,11 @@ export const MobileShell = () => {
         {tab === "terminal" && <MobileTerminal />}
         {tab === "approvals" && (activeProject ? <ApprovalQueue /> : <NeedProject />)}
       </main>
-      <nav className="relative z-10 shrink-0 grid grid-cols-5 border-t border-slate-800 glass safe-bottom" data-testid="mobile-tab-bar">
+      <nav
+        className={`relative z-10 shrink-0 grid grid-cols-5 glass overflow-hidden transition-[max-height,opacity] duration-200 ${hideNav ? "max-h-0 opacity-0" : "max-h-24 opacity-100 border-t border-slate-800 safe-bottom"}`}
+        aria-hidden={hideNav}
+        data-testid="mobile-tab-bar"
+      >
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.k;
@@ -93,5 +131,6 @@ export const MobileShell = () => {
         })}
       </nav>
     </div>
+    </MobileChromeContext.Provider>
   );
 };

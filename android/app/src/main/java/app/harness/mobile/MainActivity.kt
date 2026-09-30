@@ -13,14 +13,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebMessage
+import android.webkit.WebMessagePort
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -39,12 +40,15 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var progress: ProgressBar
     private lateinit var retry: Button
+    private lateinit var logsButton: Button
     private var unobserve: (() -> Unit)? = null
     private var loaded = false
+    private var nativePort: WebMessagePort? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildViews()
+        drawBehindSystemBars()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -80,6 +84,7 @@ class MainActivity : Activity() {
                 loaded = false
                 status(getString(R.string.failed, state.message), busy = false)
                 retry.visibility = View.VISIBLE
+                logsButton.visibility = View.VISIBLE
             }
         }
     }
@@ -88,6 +93,7 @@ class MainActivity : Activity() {
         web.visibility = View.GONE
         statusPanel.visibility = View.VISIBLE
         retry.visibility = View.GONE
+        logsButton.visibility = View.GONE
         statusText.text = text
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         progress.isIndeterminate = indeterminate
@@ -128,23 +134,58 @@ class MainActivity : Activity() {
             .setPositiveButton(android.R.string.ok, null).show()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, MENU_LOGIN, 0, R.string.login_title)
-        menu.add(0, MENU_RELOAD, 1, R.string.reload)
-        menu.add(0, MENU_RESTART, 2, R.string.restart)
-        menu.add(0, MENU_LOGS, 3, R.string.logs)
-        return true
+    /**
+     * Actions of the Harness page's app menu (the web header shows it only inside this app, which
+     * announces itself in the user agent). After each load of the Harness page, a message channel
+     * is handed to its top frame only (targetOrigin = the backend); the page sends action names
+     * through it. Apps shown in the preview iframe never get the port, and nothing navigates.
+     */
+    private fun connectNativeChannel(view: WebView) {
+        val (pagePort, appPort) = view.createWebMessageChannel()
+        appPort.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
+            override fun onMessage(port: WebMessagePort, message: WebMessage) {
+                runOnUiThread { runNativeAction(message.data ?: "") }
+            }
+        })
+        nativePort?.close()
+        nativePort = appPort
+        view.postWebMessage(WebMessage(CHANNEL_HELLO, arrayOf(pagePort)), Uri.parse(HarnessService.BASE_URL))
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            MENU_LOGIN -> showCredentials()
-            MENU_RELOAD -> web.reload()
-            MENU_RESTART -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
-            MENU_LOGS -> showLogs()
-            else -> return super.onOptionsItemSelected(item)
+    private fun runNativeAction(action: String) {
+        when (action) {
+            "login" -> showCredentials()
+            "logs" -> showLogs()
+            "reload" -> web.reload()
+            "restart" -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
         }
-        return true
+    }
+
+    /**
+     * No native title bar: the Harness page has its own header. The content is drawn edge to edge
+     * (Android 15 enforces it) and padded by the system bars and the keyboard.
+     */
+    private fun drawBehindSystemBars() {
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.parseColor(BACKGROUND)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                @Suppress("DEPRECATION")
+                insets.consumeSystemWindowInsets()
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -152,12 +193,17 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true // the login token lives in localStorage
             settings.allowFileAccess = false
+            settings.userAgentString = "${settings.userAgentString} $USER_AGENT_TAG"
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url.host == "127.0.0.1") return false
                     // Anything outside the local backend opens in the regular browser.
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString()))) }
                     return true
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (Uri.parse(url).let { it.host == "127.0.0.1" && it.port == HarnessService.PORT }) connectNativeChannel(view)
                 }
 
                 // The system may kill the WebView renderer (memory): rebuild it instead of showing a blank page.
@@ -172,7 +218,7 @@ class MainActivity : Activity() {
                     return true
                 }
             }
-            // JavaScript errors go to the log shown in menu ⋮ → Logs.
+            // JavaScript errors go to the log shown in the app menu → Logs.
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                     if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
@@ -197,6 +243,10 @@ class MainActivity : Activity() {
             setText(R.string.retry)
             setOnClickListener { HarnessService.start(this@MainActivity, HarnessService.ACTION_RESTART) }
         }
+        logsButton = Button(this).apply {
+            setText(R.string.logs)
+            setOnClickListener { showLogs() }
+        }
         val statusContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -204,10 +254,11 @@ class MainActivity : Activity() {
             addView(statusText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 32 })
             addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 32 })
+            addView(logsButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 8 })
         }
         statusPanel = ScrollView(this).apply { isFillViewport = true; addView(statusContent) }
         root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0b0f19"))
+            setBackgroundColor(Color.parseColor(BACKGROUND))
             addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(statusPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
@@ -215,9 +266,8 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val MENU_LOGIN = 1
-        const val MENU_RELOAD = 2
-        const val MENU_RESTART = 3
-        const val MENU_LOGS = 4
+        const val CHANNEL_HELLO = "harness-app-port"
+        const val USER_AGENT_TAG = "HarnessAndroid/1"
+        const val BACKGROUND = "#0b0f19"
     }
 }

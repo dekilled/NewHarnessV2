@@ -11,7 +11,8 @@ APK
 ├── lib/arm64-v8a/libproot.so …   PRoot + loader + libs (do Termux), executáveis por estarem na pasta de libs nativas
 ├── assets/rootfs.bin             Ubuntu 24.04 ARM64 (tar.gz): Python, Node.js LTS, venv com o backend, frontend compilado
 └── app (Kotlin)
-    ├── MainActivity              tela de status → WebView em 127.0.0.1:8001; menu ⋮: login, logs, reiniciar
+    ├── MainActivity              tela de status → WebView em 127.0.0.1:8001 (tela cheia, sem barra nativa);
+    │                             ações do menu ⋮ do Harness (login, logs, reiniciar) por um canal WebMessage
     ├── HarnessService            foreground service: instala o rootfs, sobe o PRoot, vigia o backend
     ├── RootfsExtractor           extrai o tar.gz com proteção contra path traversal/symlinks (testado)
     └── Credentials               gera JWT_SECRET, SECRETS_KEY e a senha do admin uma única vez
@@ -28,7 +29,7 @@ fica em **Artifacts** (`harness-apk-N`, um .zip com o .apk dentro). Instale libe
 "fontes desconhecidas". Requisitos: Android 8+, processador ARM64, ~1,5 GB livres.
 
 Na primeira abertura o app instala o Ubuntu (1–3 min) e mostra o **login** (e-mail e senha
-gerados no aparelho). Dá para ver de novo no menu ⋮ → Login.
+gerados no aparelho). Dá para ver de novo no menu ⋮ do header do Harness → Ver login e senha.
 
 ## Chave de assinatura (importante para atualizar)
 
