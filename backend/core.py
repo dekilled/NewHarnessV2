@@ -158,6 +158,7 @@ class Message(BaseDocument):
     task: str = ""
     citations: list[dict] = []
     action_ids: list[str] = []
+    attachments: list[str] = []
     skill_id: Optional[str] = None
     created_at: str = Field(default_factory=now_iso)
 

@@ -161,15 +161,19 @@ def current_hash(folder: str, rel: str) -> str:
 
 
 def write_file(folder: str, rel: str, content: str):
+    write_bytes(folder, rel, content.encode("utf-8"))
+
+
+def write_bytes(folder: str, rel: str, data: bytes):
     p = safe_path(folder, rel)
-    if p == project_root(folder):
+    if p == project_root(folder) or p.is_dir():
         raise HTTPException(400, "Caminho inválido")
     base = project_root(folder)
     missing = [d for d in [p.parent, *p.parent.parents] if base in d.parents and not d.exists()]
     p.parent.mkdir(parents=True, exist_ok=True)
     for d in missing:
         own(d)
-    p.write_text(content, encoding="utf-8")
+    p.write_bytes(data)
     own(p)
 
 

@@ -16,6 +16,7 @@ TOKEN_PATHS = ("/api/pv/", "/api/px/")
 from auth import router as auth_router  # noqa: E402
 from core import Provider, Settings, db  # noqa: E402
 from github import router as github_router  # noqa: E402
+from media import router as media_router  # noqa: E402
 from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
 from routes_projects import router as projects_router  # noqa: E402
@@ -37,6 +38,7 @@ app.include_router(config_router)
 app.include_router(projects_router)
 app.include_router(chat_router)
 app.include_router(github_router)
+app.include_router(media_router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
 # there is no dev server. Registered after the API routers, so /api/* keeps precedence.

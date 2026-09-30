@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, FileCode2, Folder, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, FileCode2, Folder, Loader2, RefreshCw, Upload } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { api } from "@/lib/api";
+import { toast } from "@/components/ui/sonner";
+import { api, errMsg } from "@/lib/api";
 
 type Node = { name: string; path: string; type: "dir" | "file"; children?: Node[]; ignored?: boolean };
 type Row = { node: Node; depth: number };
@@ -18,6 +19,29 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
   const { activeProject, actionsVersion, activeFile, setActiveFile } = useApp();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  // Uploads into the folder of the open file (or the project root).
+  const upload = async (files: File[]) => {
+    if (!activeProject || !files.length) return;
+    const dir = activeFile?.includes("/") ? activeFile.slice(0, activeFile.lastIndexOf("/")) : "";
+    setUploading(true);
+    try {
+      for (const f of files) {
+        const form = new FormData();
+        form.append("file", f);
+        form.append("dir", dir);
+        const { data } = await api.post(`/projects/${activeProject.id}/upload`, form);
+        toast.success(`Enviado: ${data.path}`);
+      }
+      await load();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!activeProject) return;
@@ -40,7 +64,13 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
     <div className={`${full ? "w-full h-full" : "w-56 shrink-0 border-r border-slate-800"} bg-[#0c111d] flex flex-col`} data-testid="file-tree">
       <div className="h-9 flex items-center justify-between px-3 border-b border-slate-800 shrink-0">
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 truncate">{activeProject?.folder}</span>
-        <button data-testid="file-tree-refresh-btn" onClick={load} className="text-slate-500 hover:text-slate-200"><RefreshCw className="w-3.5 h-3.5" /></button>
+        <div className={`flex items-center ${full ? "gap-1" : "gap-2"}`}>
+          <input ref={picker} type="file" multiple className="hidden" data-testid="file-tree-upload-input" onChange={(e) => { upload(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <button data-testid="file-tree-upload-btn" onClick={() => picker.current?.click()} disabled={uploading} aria-label="Enviar arquivos" title="Enviar arquivos para o projeto" className={`text-slate-500 hover:text-slate-200 ${full ? "w-10 h-10 grid place-items-center" : ""}`}>
+            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+          </button>
+          <button data-testid="file-tree-refresh-btn" onClick={load} className={`text-slate-500 hover:text-slate-200 ${full ? "w-10 h-10 grid place-items-center" : ""}`}><RefreshCw className="w-3.5 h-3.5" /></button>
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto thin-scroll py-1">
         {flatten(nodes, open).map(({ node, depth }) =>

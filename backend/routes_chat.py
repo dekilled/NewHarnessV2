@@ -1,14 +1,16 @@
+import base64
 import json
 import re
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
 from core import Action, Memory, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import MODE_TASK, complete, resolve, stream_chat
+from media import load_image
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
@@ -74,7 +76,8 @@ async def list_messages(sid: str):
 
 # ---- Chat ----
 class ChatIn(BaseModel):
-    content: str
+    content: str = ""
+    attachments: list[str] = Field(default=[], max_length=6)
     mode: str = "chat"
     use_rag: bool = True
     skill_id: Optional[str] = None
@@ -120,22 +123,29 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
 @router.post("/sessions/{sid}/chat")
 async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
+    if not body.content.strip() and not body.attachments:
+        raise HTTPException(400, "Mensagem vazia")
     mode = body.mode if body.mode in MODES else "chat"
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
     task = "rag" if (mode == "chat" and body.use_rag and project) else MODE_TASK[mode]
+    images = [await load_image(a) for a in body.attachments]
+    # Turns with images go to the "vision" route when one is configured (the chat model may not see).
+    vision = settings.routing.get("vision")
+    if images and vision and vision.provider_id:
+        task = "vision"
     provider, model = await resolve(task)
 
     history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(20)
     history.reverse()
-    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id)
+    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=body.attachments)
     res = await db.messages.insert_one(user_msg.to_mongo())
     user_msg.id = str(res.inserted_id)
 
     memories, citations, active = [], [], None
     if project:
         memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
-        if body.use_rag:
+        if body.use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
         if body.active_file and mode == "workspace":
             try:
@@ -143,11 +153,17 @@ async def chat(sid: str, body: ChatIn):
             except HTTPException:
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
-    msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in history] + [{"role": "user", "content": body.content}]
+    # Only this turn's images go to the model; earlier ones are mentioned, not resent.
+    past = [{"role": m["role"], "content": m["content"] + ("\n[imagem anexada]" if m.get("attachments") else "")} for m in history]
+    current: str | list = body.content
+    if images:
+        current = [{"type": "text", "text": body.content or "Descreva a imagem."}] + [
+            {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
+    msgs = [{"role": "system", "content": system}] + past + [{"role": "user", "content": current}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
     if session.title == "Nova sessão":
-        upd["title"] = re.sub(r"\s+", " ", body.content)[:60]
+        upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or "Imagem"
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():

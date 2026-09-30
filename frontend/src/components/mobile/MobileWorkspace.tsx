@@ -6,6 +6,7 @@ import { api, errMsg } from "@/lib/api";
 import { FileTree } from "@/components/workspace/FileTree";
 import { PreviewPane } from "@/components/workspace/PreviewPane";
 import { DiffDialog } from "@/components/common/DiffDialog";
+import { IMAGE_FILE, ImageFileView } from "@/components/workspace/ImageFileView";
 
 type FileData = { path: string; content: string; hash: string; binary: boolean; too_large: boolean; size: number };
 
@@ -57,6 +58,8 @@ const MobileFileView = () => {
       </div>
       {!file ? (
         <div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>
+      ) : file.binary && IMAGE_FILE.test(file.path) && activeProject ? (
+        <ImageFileView projectId={activeProject.id} path={file.path} />
       ) : file.binary || file.too_large ? (
         <div className="p-4 text-xs text-slate-400">Arquivo {file.binary ? "binário" : "grande demais"} — não exibido.</div>
       ) : editing ? (

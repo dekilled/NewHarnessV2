@@ -54,7 +54,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
 
   const patchTmp = (fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === "tmp-a" ? fn(m) : m)));
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string } = {}) => {
+  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[] } = {}) => {
     const m = opts.mode || mode;
     let sid = activeSessionId;
     try {
@@ -67,10 +67,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     } catch (e) {
       return toast.error(errMsg(e));
     }
-    setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
+    setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
     setBusy(true);
     try {
-      await streamChat(sid!, { content, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
+      await streamChat(sid!, { content, attachments: opts.attachments || [], mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used });
           setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? ev.user_message : x.id === "tmp-a" ? { ...x, model: ev.model, task: ev.task } : x)));
@@ -130,7 +130,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-          <Composer onSend={(t) => send(t)} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+          <Composer onSend={(t, attachments) => send(t, { attachments })} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

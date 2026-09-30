@@ -7,6 +7,23 @@ import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import type { Action, Message } from "@/lib/types";
+import { AuthImage } from "@/components/common/AuthImage";
+import { ImageLightbox } from "@/components/common/ImageLightbox";
+
+/** Thumbnails of a message's images; tapping one opens it full screen. */
+const Attachments = ({ ids }: { ids?: string[] }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  if (!ids?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2 mb-2" data-testid="message-attachments">
+      {ids.map((id) => (
+        <AuthImage key={id} path={`/attachments/${id}`} onClick={() => setOpen(id)} testId={`message-image-${id}`}
+          className={`${ids.length === 1 ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-slate-800`} />
+      ))}
+      {open && <ImageLightbox path={`/attachments/${open}`} attachmentId={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+};
 
 const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
 const OPEN = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>[\s\S]*$/;
@@ -50,9 +67,12 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           <span className={`${m.text} opacity-80`}>· {m.name}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
-        <div className="[&_.md]:text-slate-100 leading-relaxed">
-          <Markdown>{hardBreaks(msg.content)}</Markdown>
-        </div>
+        <Attachments ids={msg.attachments} />
+        {msg.content && (
+          <div className="[&_.md]:text-slate-100 leading-relaxed">
+            <Markdown>{hardBreaks(msg.content)}</Markdown>
+          </div>
+        )}
       </div>
     );
   }
@@ -70,6 +90,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           </button>
         )}
       </div>
+      <Attachments ids={msg.attachments} />
       <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;

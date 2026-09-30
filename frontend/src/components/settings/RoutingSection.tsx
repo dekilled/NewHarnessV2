@@ -10,6 +10,7 @@ const TASKS = [
   { key: "planner", label: "Planner", hint: "Modo Plan + extração de memória" },
   { key: "rag", label: "RAG", hint: "Chat com contexto do projeto" },
   { key: "coder", label: "Coder", hint: "Modos Build e Workspace" },
+  { key: "vision", label: "Visão", hint: "Mensagens com imagem (opcional; sem ele usa a tarefa do modo)" },
 ];
 
 export const RoutingSection = () => {

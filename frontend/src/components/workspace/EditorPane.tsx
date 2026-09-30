@@ -5,6 +5,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, langOf } from "@/lib/api";
 import { DiffDialog } from "@/components/common/DiffDialog";
+import { IMAGE_FILE, ImageFileView } from "./ImageFileView";
 
 type FileData = { path: string; content: string; hash: string; binary: boolean; too_large: boolean; size: number };
 
@@ -50,6 +51,7 @@ export const EditorPane = () => {
 
   if (!activeFile) return <div className="h-full grid place-items-center text-xs text-slate-500" data-testid="editor-empty">Selecione um arquivo na árvore.</div>;
   if (!file) return <div className="h-full grid place-items-center"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>;
+  if (file.binary && IMAGE_FILE.test(file.path) && activeProject) return <div className="h-full flex flex-col"><ImageFileView projectId={activeProject.id} path={file.path} /></div>;
   if (file.binary || file.too_large) return <div className="p-4 text-xs text-slate-400" data-testid="editor-unsupported">{file.binary ? "Arquivo binário" : "Arquivo grande demais"} ({file.size} bytes) — não editável aqui.</div>;
 
   return (

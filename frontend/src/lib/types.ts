@@ -45,6 +45,7 @@ export interface Message {
   task?: string;
   citations?: Citation[];
   action_ids?: string[];
+  attachments?: string[];
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
@@ -135,4 +136,12 @@ export interface QueuedPrompt {
   content: string;
   mode: Mode;
   skill_id?: string;
+}
+
+export interface Attachment {
+  id: string;
+  mime: string;
+  name: string;
+  size: number;
+  kind: "upload" | "generated";
 }

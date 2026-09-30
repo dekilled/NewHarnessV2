@@ -1,5 +1,5 @@
-import { KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Database, Loader2, Sparkles } from "lucide-react";
+import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Database, Loader2, Paperclip, Sparkles, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -9,6 +9,8 @@ import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
+import { toast } from "@/components/ui/sonner";
+import { errMsg, uploadAttachment } from "@/lib/api";
 
 const SWIPE_MIN = 24;
 // Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
@@ -69,12 +71,47 @@ const ComposerHandle = () => {
   );
 };
 
-export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
+type Pending = { key: string; preview: string; id?: string; failed?: boolean };
+const MAX_IMAGES = 6;
+
+export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
   const { mode, activeProject, skills, routeFor, activeFile } = useApp();
   const [text, setText] = useState("");
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<Pending[]>([]);
+  const uploading = images.some((i) => !i.id && !i.failed);
+
+  // Images upload as soon as they are picked/pasted; the message only carries their ids.
+  const addImages = (files: File[]) => {
+    const room = MAX_IMAGES - images.length;
+    if (files.length > room) toast.warning(`Até ${MAX_IMAGES} imagens por mensagem`);
+    files.filter((f) => f.type.startsWith("image/")).slice(0, Math.max(0, room)).forEach((file) => {
+      const key = `${Date.now()}-${Math.random()}`;
+      setImages((prev) => [...prev, { key, preview: URL.createObjectURL(file) }]);
+      uploadAttachment(file).then(
+        (a) => setImages((prev) => prev.map((i) => (i.key === key ? { ...i, id: a.id } : i))),
+        (e) => {
+          toast.error(errMsg(e));
+          setImages((prev) => prev.map((i) => (i.key === key ? { ...i, failed: true } : i)));
+        },
+      );
+    });
+  };
+  const removeImage = (key: string) =>
+    setImages((prev) => prev.filter((i) => {
+      if (i.key === key) URL.revokeObjectURL(i.preview);
+      return i.key !== key;
+    }));
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+    if (files.length) {
+      e.preventDefault();
+      addImages(files);
+    }
+  };
 
   // Grows with the text (line breaks, wrapping) up to 40% of the screen, then scrolls.
   useLayoutEffect(() => {
@@ -89,10 +126,14 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   const m = MODES[mode];
   const r = routeFor(mode, useRag);
 
+  const ready = images.filter((i) => i.id).map((i) => i.id!);
+  const canSend = !busy && !uploading && (!!text.trim() || ready.length > 0);
   const submit = () => {
-    if (!text.trim() || busy) return;
-    onSend(text.trim());
+    if (!canSend) return;
+    onSend(text.trim(), ready);
     setText("");
+    images.forEach((i) => URL.revokeObjectURL(i.preview));
+    setImages([]);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && e.shiftKey === TOUCH && !e.nativeEvent.isComposing) {
@@ -105,8 +146,20 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
     <div className="p-3 pt-2">
       <ComposerHandle />
       <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+        {images.length > 0 && (
+          <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
+            {images.map((i) => (
+              <div key={i.key} className="relative shrink-0">
+                <img src={i.preview} alt="" className={`w-14 h-14 rounded-md object-cover border ${i.failed ? "border-rose-500 opacity-50" : "border-slate-700"}`} />
+                {!i.id && !i.failed && <div className="absolute inset-0 grid place-items-center bg-black/50 rounded-md"><Loader2 className="w-4 h-4 animate-spin text-white" /></div>}
+                <button onClick={() => removeImage(i.key)} aria-label="Remover imagem" className="absolute -top-1.5 -right-1.5 w-5 h-5 grid place-items-center rounded-full bg-slate-800 border border-slate-600 text-slate-200"><X className="w-3 h-3" /></button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea
           ref={input}
+          onPaste={onPaste}
           data-testid="chat-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -117,6 +170,11 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
         <div className="flex items-center gap-2 px-2.5 pb-2">
+          <input ref={picker} type="file" accept="image/*" multiple className="hidden" data-testid="composer-file-input"
+            onChange={(e) => { addImages(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar imagem" title="Anexar imagem" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+            <Paperclip className="w-4 h-4" />
+          </button>
           <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
           {activeProject && (
             <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
@@ -148,7 +206,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
           <span className="flex-1" />
           {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
-          <button data-testid="chat-send-btn" onClick={submit} disabled={busy || !text.trim()} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
+          <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900" /> : <ArrowUp className="w-4 h-4 text-slate-900" />}
           </button>
         </div>

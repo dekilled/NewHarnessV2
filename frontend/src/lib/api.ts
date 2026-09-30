@@ -45,6 +45,26 @@ api.interceptors.response.use(undefined, async (error) => {
   return Promise.reject(error);
 });
 
+// Images behind auth: <img src> cannot send the Bearer token, so they are fetched as blobs and shown
+// through object URLs (cached per path for the page's lifetime).
+const blobUrls = new Map<string, Promise<string>>();
+export const authBlobUrl = (path: string) => {
+  if (!blobUrls.has(path)) {
+    const p = api.get(path, { responseType: "blob" }).then(({ data }) => URL.createObjectURL(data as Blob));
+    p.catch(() => blobUrls.delete(path));
+    blobUrls.set(path, p);
+  }
+  return blobUrls.get(path)!;
+};
+export const forgetBlobUrl = (path: string) => blobUrls.delete(path);
+
+export const uploadAttachment = async (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post("/attachments", form);
+  return data as { id: string; mime: string; name: string; size: number };
+};
+
 export const errMsg = (e: any): string => {
   const d = e?.response?.data?.detail;
   if (typeof d === "string") return d;
