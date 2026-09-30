@@ -103,10 +103,34 @@ class EmbeddingConfig(BaseModel):
     model: str = "gemini-embedding-001"
 
 
+class ImageGenConfig(BaseModel):
+    """OpenAI-compatible /images/generations endpoint."""
+    enabled: bool = False
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "gpt-image-1"
+    size: str = "1024x1024"
+
+
+class VoiceConfig(BaseModel):
+    """Fish Audio: text to speech and speech to text."""
+    api_key: str = ""
+    voice_id: str = ""
+    tts_model: str = "s2.1-pro"
+    asr_model: str = ""
+    language: str = "pt"
+    auto_read: bool = False
+
+
+SECRET_CONFIGS = ("embedding", "image_gen", "voice")
+
+
 class Settings(BaseDocument):
     key: str = "global"
     routing: dict[str, RouteTarget] = {}
     embedding: EmbeddingConfig = EmbeddingConfig()
+    image_gen: ImageGenConfig = ImageGenConfig()
+    voice: VoiceConfig = VoiceConfig()
     personality: str = ""
     system_prompt: str = ""
     sandbox_profile: str = "safe"
@@ -115,12 +139,15 @@ class Settings(BaseDocument):
     def from_mongo(cls, doc):
         s = super().from_mongo(doc)
         if s:
-            s.embedding.api_key = dec(s.embedding.api_key)
+            for name in SECRET_CONFIGS:
+                cfg = getattr(s, name)
+                cfg.api_key = dec(cfg.api_key)
         return s
 
     def to_mongo(self) -> dict:
         d = super().to_mongo()
-        d["embedding"]["api_key"] = enc(d["embedding"]["api_key"])
+        for name in SECRET_CONFIGS:
+            d[name]["api_key"] = enc(d[name]["api_key"])
         return d
 
 

@@ -5,7 +5,7 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { MessageItem } from "./MessageItem";
-import { Composer } from "./Composer";
+import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, Message, Mode } from "@/lib/types";
@@ -69,6 +69,19 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     }
     setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
     setBusy(true);
+    if (IMAGE_CMD.test(content) && !opts.attachments?.length) {
+      try {
+        const { data } = await api.post(`/sessions/${sid}/image`, { prompt: content.replace(IMAGE_CMD, ""), mode: m });
+        setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? data.user_message : x.id === "tmp-a" ? data.message : x)));
+      } catch (e) {
+        patchTmp((x) => ({ ...x, error: errMsg(e) }));
+      } finally {
+        setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? { ...x, streaming: false } : x)));
+        setBusy(false);
+        refreshSessions();
+      }
+      return;
+    }
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
         if (ev.type === "meta") {

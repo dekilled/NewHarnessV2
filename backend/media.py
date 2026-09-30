@@ -1,16 +1,20 @@
 """Images: chat attachments (for model vision, or generated), project uploads and raw image reads."""
+import base64
 import os
 import re
 import uuid
 from pathlib import Path
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from openai import AsyncOpenAI
+from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
-from core import DB_PATH, audit, db, get_project, now_iso
+from core import DB_PATH, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
+from netguard import assert_public_url
 
 router = APIRouter(prefix="/api")
 
@@ -136,3 +140,88 @@ async def raw_image(pid: str, path: str):
     if not mime:
         raise HTTPException(415, "Não é uma imagem suportada")
     return Response(data, media_type=mime, headers=SAFE_HEADERS)
+
+
+# ---- Image generation (OpenAI-compatible /images/generations) ----
+async def fetch_image(url: str) -> bytes:
+    """Downloads a generated image by URL, re-checking every redirect against the SSRF guard."""
+    async with httpx.AsyncClient(timeout=60, follow_redirects=False) as c:
+        target = url
+        for _ in range(5):
+            assert_public_url(target)
+            async with c.stream("GET", target) as r:
+                if r.is_redirect:
+                    target = str(r.next_request.url) if r.next_request else r.headers["location"]
+                    continue
+                r.raise_for_status()
+                data = b""
+                async for chunk in r.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_BYTES:
+                        raise HTTPException(502, "Imagem gerada grande demais")
+                return data
+    raise HTTPException(502, "Redirecionamentos demais ao baixar a imagem")
+
+
+async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
+    if not cfg.api_key:
+        raise HTTPException(400, "Configure a geração de imagens em Configurações → Imagens")
+    assert_public_url(cfg.base_url)
+    client = AsyncOpenAI(base_url=cfg.base_url, api_key=cfg.api_key, timeout=240, max_retries=1)
+    kw = {"model": cfg.model, "prompt": prompt, "n": 1}
+    if cfg.size.strip():
+        kw["size"] = cfg.size.strip()
+    try:
+        resp = await client.images.generate(**kw)
+    except Exception as e:
+        raise HTTPException(502, f"Falha na API de imagens: {str(e)[:300]}")
+    item = (resp.data or [None])[0]
+    if item and item.b64_json:
+        return base64.b64decode(item.b64_json)
+    if item and item.url:
+        try:
+            return await fetch_image(item.url)
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Falha ao baixar a imagem gerada: {e}")
+    raise HTTPException(502, "A API não devolveu nenhuma imagem")
+
+
+class ImageIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=4000)
+    mode: str = "chat"
+
+
+@router.post("/sessions/{sid}/image")
+async def session_image(sid: str, body: ImageIn):
+    session = Session.from_mongo(await db.sessions.find_one({"_id": oid(sid)}))
+    if not session:
+        raise HTTPException(404, "Sessão não encontrada")
+    cfg = (await get_settings()).image_gen
+    if not cfg.enabled:
+        raise HTTPException(400, "Geração de imagens desativada (Configurações → Imagens)")
+    if body.mode not in ("chat", "plan", "build", "workspace"):
+        body.mode = "chat"
+    prompt = body.prompt.strip()
+    # Generated first: a failed request leaves no half-written turn in the session.
+    att = await store_image(await generate_image(cfg, prompt), safe_name(prompt[:40], "imagem"), kind="generated")
+    user_msg = Message(session_id=sid, role="user", content=f"/imagem {prompt}", mode=body.mode)
+    user_msg.id = str((await db.messages.insert_one(user_msg.to_mongo())).inserted_id)
+    am = Message(session_id=sid, role="assistant", content="", mode=body.mode, model=cfg.model, provider="imagens", task="image", attachments=[att["id"]])
+    am.id = str((await db.messages.insert_one(am.to_mongo())).inserted_id)
+    upd = {"updated_at": now_iso()}
+    if session.title == "Nova sessão":
+        upd["title"] = re.sub(r"\s+", " ", prompt)[:60]
+    await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
+    await audit("image", f"Imagem gerada ({cfg.model}): {prompt[:80]}", session.project_id, session_id=sid)
+    return {"user_message": user_msg.out(), "message": am.out()}
+
+
+@router.post("/settings/image/test")
+async def test_image_gen():
+    cfg = (await get_settings()).image_gen
+    try:
+        data = await generate_image(cfg, "a small red circle on a white background")
+    except HTTPException as e:
+        return {"ok": False, "error": e.detail}
+    mime = sniff_image(data)
+    return {"ok": bool(mime), "mime": mime, "size": len(data), **({} if mime else {"error": "A resposta não é uma imagem"})}

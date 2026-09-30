@@ -1,5 +1,5 @@
 import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Database, Loader2, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowUp, Database, ImagePlus, Loader2, Paperclip, Sparkles, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -73,10 +73,14 @@ const ComposerHandle = () => {
 
 type Pending = { key: string; preview: string; id?: string; failed?: boolean };
 const MAX_IMAGES = 6;
+export const IMAGE_CMD = /^\/imagem(\s+|$)/i;
 
 export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
-  const { mode, activeProject, skills, routeFor, activeFile } = useApp();
+  const { mode, activeProject, skills, routeFor, activeFile, settings } = useApp();
+  const canGenerate = !!settings?.image_gen.enabled;
+  const [imageMode, setImageMode] = useState(false);
   const [text, setText] = useState("");
+  const generating = canGenerate && (imageMode || IMAGE_CMD.test(text));
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -127,11 +131,13 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   const r = routeFor(mode, useRag);
 
   const ready = images.filter((i) => i.id).map((i) => i.id!);
-  const canSend = !busy && !uploading && (!!text.trim() || ready.length > 0);
+  const canSend = !busy && (generating ? !!text.replace(IMAGE_CMD, "").trim() : !uploading && (!!text.trim() || ready.length > 0));
   const submit = () => {
     if (!canSend) return;
-    onSend(text.trim(), ready);
+    // Image generation travels as "/imagem <prompt>"; ChatView routes it to the image endpoint.
     setText("");
+    if (generating) return onSend(`/imagem ${text.replace(IMAGE_CMD, "").trim()}`, []);
+    onSend(text.trim(), ready);
     images.forEach((i) => URL.revokeObjectURL(i.preview));
     setImages([]);
   };
@@ -166,7 +172,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           onKeyDown={onKey}
           enterKeyHint={TOUCH ? "enter" : "send"}
           rows={2}
-          placeholder={mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
+          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
         <div className="flex items-center gap-2 px-2.5 pb-2">
@@ -175,6 +181,12 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar imagem" title="Anexar imagem" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
             <Paperclip className="w-4 h-4" />
           </button>
+          {canGenerate && (
+            <button data-testid="composer-image-mode-btn" onClick={() => setImageMode(!imageMode)} aria-pressed={imageMode} aria-label="Gerar imagem" title="Gerar imagem (ou comece com /imagem)"
+              className={`w-7 h-7 grid place-items-center rounded-md transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              <ImagePlus className="w-4 h-4" />
+            </button>
+          )}
           <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
           {activeProject && (
             <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>

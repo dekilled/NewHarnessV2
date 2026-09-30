@@ -154,7 +154,8 @@ async def chat(sid: str, body: ChatIn):
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
-    past = [{"role": m["role"], "content": m["content"] + ("\n[imagem anexada]" if m.get("attachments") else "")} for m in history]
+    note = {"user": "[imagem anexada]", "assistant": "[imagem gerada]"}
+    past = [{"role": m["role"], "content": (m["content"] + "\n" + note[m["role"]]).strip() if m.get("attachments") else m["content"]} for m in history]
     current: str | list = body.content
     if images:
         current = [{"type": "text", "text": body.content or "Descreva a imagem."}] + [
