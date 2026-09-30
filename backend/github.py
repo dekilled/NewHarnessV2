@@ -1,5 +1,6 @@
 """GitHub integration: encrypted PAT, repo listing, clone/pull (direct) and commit+push (via approval)."""
 import asyncio
+import logging
 import os
 import re
 import shutil
@@ -16,13 +17,18 @@ from core import Action, Project, audit, db, dec, enc, get_project, now_iso, oid
 from rag import index_project
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("github")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 GH = "https://api.github.com"
+# The token reaches askpass through an inherited pipe (never argv/env/disk); its fd number comes in
+# HARNESS_TOKEN_FD. Only the password prompt reads it: git asks for the username first.
 ASKPASS = """#!/usr/bin/python3
 import os, sys
-with os.fdopen(3, "r", closefd=False) as f:
-    token = f.read().strip()
-print("x-access-token" if "username" in (sys.argv[1].lower() if len(sys.argv) > 1 else "") else token)
+if "username" in (sys.argv[1].lower() if len(sys.argv) > 1 else ""):
+    print("x-access-token")
+else:
+    with os.fdopen(int(os.environ["HARNESS_TOKEN_FD"]), "r", closefd=False) as f:
+        print(f.read().strip())
 """
 
 
@@ -62,10 +68,9 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
         os.set_inheritable(r, True)
         fds = (r,)
         env["GIT_ASKPASS"] = ask
+        env["HARNESS_TOKEN_FD"] = str(r)
 
     def pre():
-        if fds and fds[0] != 3:
-            os.dup2(fds[0], 3)
         wr._drop_privileges()
 
     base = [shutil.which("git") or "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "protocol.file.allow=never"]
@@ -80,6 +85,8 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
         text = out.decode("utf-8", "replace")
         if token:
             text = text.replace(token, "***")
+        if p.returncode != 0:
+            log.warning("git %s falhou (código %s): %s", args[0], p.returncode, text[-1500:].strip())
         return p.returncode, text[-6000:]
     finally:
         for fd in fds:

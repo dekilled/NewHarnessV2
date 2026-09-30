@@ -18,6 +18,9 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -30,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var statusPanel: ScrollView
     private lateinit var statusText: TextView
@@ -46,17 +50,11 @@ class MainActivity : Activity() {
         }
         HarnessService.start(this)
         unobserve = HarnessStatus.observe(::render)
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
     }
 
     override fun onDestroy() {
         unobserve?.invoke()
         super.onDestroy()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        web.saveState(outState)
     }
 
     @Deprecated("Deprecated in Java")
@@ -119,7 +117,8 @@ class MainActivity : Activity() {
 
     private fun showLogs() {
         val text = TextView(this).apply {
-            text = RuntimeLayout(this@MainActivity).logTail(200)
+            val layout = RuntimeLayout(this@MainActivity)
+            text = "${layout.logTail(150)}\n\n==== Erros da interface ====\n${layout.webLogTail(50)}"
             setTextIsSelectable(true)
             typeface = android.graphics.Typeface.MONOSPACE
             textSize = 11f
@@ -149,8 +148,7 @@ class MainActivity : Activity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun buildViews() {
-        web = WebView(this).apply {
+    private fun createWebView(): WebView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true // the login token lives in localStorage
             settings.allowFileAccess = false
@@ -161,9 +159,33 @@ class MainActivity : Activity() {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString()))) }
                     return true
                 }
+
+                // The system may kill the WebView renderer (memory): rebuild it instead of showing a blank page.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    RuntimeLayout(this@MainActivity).appendWebLog("renderer da WebView encerrado (crash=${detail.didCrash()}), recriando")
+                    root.removeView(view)
+                    view.destroy()
+                    web = createWebView()
+                    root.addView(web, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    loaded = false
+                    render(HarnessStatus.current)
+                    return true
+                }
+            }
+            // JavaScript errors go to the log shown in menu ⋮ → Logs.
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        RuntimeLayout(this@MainActivity).appendWebLog("${message.message()} (${message.sourceId().substringAfterLast('/')}:${message.lineNumber()})")
+                    }
+                    return false
+                }
             }
             visibility = View.GONE
         }
+
+    private fun buildViews() {
+        web = createWebView()
         statusText = TextView(this).apply {
             textSize = 16f
             gravity = Gravity.CENTER
@@ -184,11 +206,12 @@ class MainActivity : Activity() {
             addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 32 })
         }
         statusPanel = ScrollView(this).apply { isFillViewport = true; addView(statusContent) }
-        setContentView(FrameLayout(this).apply {
+        root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0b0f19"))
             addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(statusPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        })
+        }
+        setContentView(root)
     }
 
     private companion object {

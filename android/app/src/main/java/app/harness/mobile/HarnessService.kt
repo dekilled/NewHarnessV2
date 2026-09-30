@@ -199,6 +199,7 @@ class RuntimeLayout(context: Context) {
     val tmp = File(base, "tmp")
     val libs = File(base, "lib")
     val log = File(base, "backend.log")
+    private val webLog = File(base, "webview.log")
 
     fun prepareDirectories() {
         listOf(base, home, tmp, libs).forEach { it.mkdirs() }
@@ -207,6 +208,15 @@ class RuntimeLayout(context: Context) {
 
     fun logTail(lines: Int = 40): String =
         if (log.exists()) log.readLines().takeLast(lines).joinToString("\n") else "(sem log)"
+
+    fun appendWebLog(line: String) = runCatching {
+        base.mkdirs()
+        if (webLog.length() > MAX_LOG_BYTES / 4) webLog.writeText(webLog.readText().takeLast(MAX_LOG_BYTES / 8))
+        webLog.appendText("${java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(java.util.Date())} $line\n")
+    }
+
+    fun webLogTail(lines: Int = 40): String =
+        if (webLog.exists()) webLog.readLines().takeLast(lines).joinToString("\n") else "(nenhum)"
 
     private companion object {
         const val MAX_LOG_BYTES = 1 shl 20
