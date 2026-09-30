@@ -98,7 +98,8 @@ class HarnessService : Service() {
             Os.symlink("$nativeDir/libtalloc.so", it.path)
         }
         File(layout.rootfs, "etc/resolv.conf").let { it.delete(); it.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n") }
-        File(layout.rootfs, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost\n")
+        // "localhost" must mean 127.0.0.1: dev servers bind to it and the preview connects over IPv4.
+        File(layout.rootfs, "etc/hosts").writeText("127.0.0.1 localhost\n::1 ip6-localhost ip6-loopback\n")
 
         val command = listOf(
             "$nativeDir/libproot.so",

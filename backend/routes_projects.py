@@ -335,6 +335,16 @@ async def list_processes(pid: str):
     return pm.list_for(pid)
 
 
+def _port_args(runner: str, script: str) -> str:
+    """Vite and Next ignore $PORT: pass the allocated port (and loopback host) on the command line."""
+    sep = " " if runner == "yarn" else " -- "
+    if re.search(r"\bvite\b", script):
+        return f"{sep}--port {{PORT}} --host 127.0.0.1 --strictPort"
+    if re.search(r"\bnext\b", script):
+        return f"{sep}-p {{PORT}} -H 127.0.0.1"
+    return ""
+
+
 @router.get("/projects/{pid}/run-suggestions")
 async def run_suggestions(pid: str):
     p = await get_project(pid)
@@ -347,7 +357,7 @@ async def run_suggestions(pid: str):
         except ValueError:
             scripts = {}
         runner = "yarn" if (base / "yarn.lock").exists() else "npm run"
-        out += [f"{runner} {s}" for s in ("dev", "start", "serve", "preview") if s in scripts]
+        out += [f"{runner} {s}{_port_args(runner, scripts[s])}" for s in ("dev", "start", "serve", "preview") if s in scripts]
         if not (base / "node_modules").exists():
             out.insert(0, "yarn install" if runner == "yarn" else "npm install")
     if (base / "requirements.txt").is_file() and not (base / ".venv").exists():

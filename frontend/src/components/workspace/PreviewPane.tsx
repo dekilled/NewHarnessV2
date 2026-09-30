@@ -5,9 +5,9 @@ import { useApp } from "@/context/AppContext";
 import { API, api, errMsg } from "@/lib/api";
 import { STATUS_CLS, useProcessControls } from "@/components/bottom/ProcessLogs";
 
-type Health = { ok: boolean; status: number | null; detail: string };
+type Health = { ok: boolean; status: number | null; detail: string; port?: number };
 
-const RunBar = () => {
+const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab } = useApp();
   const [cmd, setCmd] = useState("");
   const [sugs, setSugs] = useState<string[]>([]);
@@ -26,15 +26,22 @@ const RunBar = () => {
 
   useEffect(() => {
     setHealth(null);
+    onHealth(null);
     if (!liveProcess) return;
-    const check = () => api.get(`/processes/${liveProcess.id}/health`).then(({ data }) => setHealth(data)).catch(() => {});
-    const first = setTimeout(check, 1200);
-    const t = setInterval(check, 6000);
+    let t: ReturnType<typeof setTimeout>;
+    let alive = true;
+    // Every 2s until the app answers (dev servers are slow to boot on phones), then every 6s.
+    const check = () =>
+      api.get(`/processes/${liveProcess.id}/health`)
+        .then(({ data }) => { if (alive) { setHealth(data); onHealth(data); } return data.ok; })
+        .catch(() => false)
+        .then((ok) => { if (alive) t = setTimeout(check, ok ? 6000 : 2000); });
+    t = setTimeout(check, 1200);
     return () => {
-      clearTimeout(first);
-      clearInterval(t);
+      alive = false;
+      clearTimeout(t);
     };
-  }, [liveProcess]);
+  }, [liveProcess?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async () => {
     if (!activeProject || !cmd.trim()) return;
@@ -55,7 +62,7 @@ const RunBar = () => {
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-800 text-[11.5px]" data-testid="run-bar-live">
         <span className={`inline-flex items-center gap-1 ${STATUS_CLS[liveProcess.status]}`}><span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" /> {liveProcess.status}</span>
         <code className="font-mono text-slate-300 truncate max-w-[40%]">{liveProcess.command}</code>
-        <span className="font-mono text-slate-500">:{liveProcess.port}</span>
+        <span className="font-mono text-slate-500">:{health?.port ?? liveProcess.port}</span>
         {health && (
           <span className={`inline-flex items-center gap-1 ${health.ok ? "text-emerald-300" : "text-rose-300"}`} data-testid="run-bar-health">
             {health.ok ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />} {health.detail}
@@ -88,9 +95,16 @@ const RunBar = () => {
   );
 };
 
+// When the Harness itself runs on this device (Android app, PC offline), the preview loads the app
+// straight from its port: dev servers such as Vite use absolute paths and a websocket that a path
+// prefix proxy cannot carry. A different port is a different origin, so the app stays isolated
+// from the Harness even with allow-same-origin (needed for module scripts and HMR).
+const LOCAL_HARNESS = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+
 export const PreviewPane = () => {
   const { activeProject, actionsVersion, liveProcess } = useApp();
   const [source, setSource] = useState<"static" | "live">("static");
+  const [appHealth, setAppHealth] = useState<Health | null>(null);
   const [path, setPath] = useState("index.html");
   const [key, setKey] = useState(0);
 
@@ -110,13 +124,17 @@ export const PreviewPane = () => {
 
   if (!activeProject || !token) return null;
   const live = source === "live" && liveProcess;
+  const appReady = !!appHealth?.ok;
+  const appPort = appHealth?.port ?? liveProcess?.port;
+  const livePath = path === "index.html" ? "" : path.replace(/^\/+/, "");
+  const direct = !!live && LOCAL_HARNESS && String(appPort) !== window.location.port;
   const src = live
-    ? `${API}/px/${token}/${path === "index.html" ? "" : path}`
+    ? direct ? `http://127.0.0.1:${appPort}/${livePath}` : `${API}/px/${token}/${livePath}`
     : `${API}/pv/${token}/${path}?v=${key}-${actionsVersion}`;
 
   return (
     <div className="h-full flex flex-col" data-testid="preview-pane">
-      <RunBar />
+      <RunBar onHealth={setAppHealth} />
       <div className="h-9 flex items-center gap-2 px-3 border-b border-slate-800 shrink-0">
         <div className="flex rounded border border-slate-800 overflow-hidden text-[11px]">
           {(["static", "live"] as const).map((s) => (
@@ -130,7 +148,20 @@ export const PreviewPane = () => {
         <button data-testid="preview-reload-btn" onClick={() => setKey((k) => k + 1)} className="text-slate-400 hover:text-slate-100"><RefreshCw className="w-3.5 h-3.5" /></button>
         <a data-testid="preview-open-external" href={src} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-slate-100"><ExternalLink className="w-3.5 h-3.5" /></a>
       </div>
-      <iframe key={`${key}-${source}`} title="preview" src={src} sandbox="allow-scripts allow-forms" className="flex-1 w-full bg-white" data-testid="preview-iframe" />
+      {live && !appReady ? (
+        <div className="flex-1 grid place-items-center text-sm text-slate-400" data-testid="preview-waiting">
+          <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Aguardando o app responder na porta {appPort}…</span>
+        </div>
+      ) : (
+        <iframe
+          key={`${key}-${source}-${live ? appPort : ""}`}
+          title="preview"
+          src={src}
+          sandbox={direct ? "allow-scripts allow-forms allow-same-origin allow-modals" : "allow-scripts allow-forms"}
+          className="flex-1 w-full bg-white"
+          data-testid="preview-iframe"
+        />
+      )}
     </div>
   );
 };

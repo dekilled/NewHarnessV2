@@ -18,6 +18,10 @@ PORTS = range(4100, 4200)
 MAX_RUNNING = 3
 MAX_LIFETIME = 3600
 ERROR_RE = re.compile(r"(error|exception|traceback|failed|EADDRINUSE|cannot find module|module not found)", re.I)
+# Dev servers announce where they listen ("Local:   http://localhost:5173/"); ANSI colors may split the text.
+LISTEN_RE = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{4,5})")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+RESERVED_PORTS = {int(os.environ.get("HARNESS_PORT", "8001")), 3000}  # the Harness itself (backend, dev frontend)
 
 
 class AppProcess:
@@ -33,6 +37,7 @@ class AppProcess:
         self.seq = 0
         self.errors = 0
         self.proc: Optional[asyncio.subprocess.Process] = None
+        self.port_detected = False
 
     def log(self, line: str, stream: str = "out"):
         self.seq += 1
@@ -72,10 +77,25 @@ def list_for(project_id: str) -> list[dict]:
     return [p.public() for p in reversed(list(REGISTRY.values())) if p.project_id == project_id][:10]
 
 
+def _detect_port(ap: AppProcess, line: str):
+    """Follows the port the app says it listens on when it ignored $PORT/{PORT} (e.g. Vite's 5173)."""
+    m = LISTEN_RE.search(ANSI_RE.sub("", line))
+    if not m or ap.port_detected:
+        return
+    port = int(m.group(1))
+    if port != ap.port and port not in RESERVED_PORTS and 1024 <= port <= 65535:
+        ap.log(f"[harness] o app está escutando na porta {port} (não na {ap.port}); preview ajustado", "sys")
+        ap.port = port
+    ap.port_detected = True
+
+
 async def _pump(ap: AppProcess):
     assert ap.proc and ap.proc.stdout
     async for raw in ap.proc.stdout:
-        ap.log(raw.decode("utf-8", "replace").rstrip("\n"))
+        line = raw.decode("utf-8", "replace").rstrip("\n")
+        ap.log(line)
+        if ap.kind == "app":
+            _detect_port(ap, line)
     code = await ap.proc.wait()
     ap.exit_code = code
     if ap.status != "stopped":
@@ -143,15 +163,16 @@ async def stop(pid: str) -> Optional[AppProcess]:
 
 async def health(ap: AppProcess) -> dict:
     if ap.status != "running":
-        return {"ok": False, "status": ap.status, "detail": f"Processo {ap.status}"}
+        return {"ok": False, "status": ap.status, "detail": f"Processo {ap.status}", "port": ap.port}
     try:
         async with httpx.AsyncClient(timeout=3) as c:
             r = await c.get(f"http://127.0.0.1:{ap.port}/")
         ok = r.status_code < 500
         detail = "Respondendo" if ok else f"Servidor respondeu {r.status_code} — app provavelmente mal configurado"
-        return {"ok": ok, "status": r.status_code, "detail": detail}
+        return {"ok": ok, "status": r.status_code, "detail": detail, "port": ap.port}
     except httpx.HTTPError:
-        return {"ok": False, "status": None, "detail": f"Sem resposta na porta {ap.port} — o comando rodou mas o app não está escutando (verifique se usa $PORT / {{PORT}})"}
+        return {"ok": False, "status": None, "port": ap.port,
+                "detail": f"Sem resposta na porta {ap.port} — o comando rodou mas o app não está escutando (verifique se usa $PORT / {{PORT}})"}
 
 
 async def stop_all():
