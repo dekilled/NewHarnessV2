@@ -21,6 +21,7 @@ from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
 from routes_projects import router as projects_router  # noqa: E402
 from seed import seed  # noqa: E402
+from voice import router as voice_router  # noqa: E402
 from workspace_runtime import ROOT, own_tree  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -39,6 +40,7 @@ app.include_router(projects_router)
 app.include_router(chat_router)
 app.include_router(github_router)
 app.include_router(media_router)
+app.include_router(voice_router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
 # there is no dev server. Registered after the API routers, so /api/* keeps precedence.

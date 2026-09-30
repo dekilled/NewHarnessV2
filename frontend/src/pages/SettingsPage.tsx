@@ -5,6 +5,7 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { EmbeddingSection } from "@/components/settings/EmbeddingSection";
 import { ImageGenSection } from "@/components/settings/ImageGenSection";
+import { VoiceSection } from "@/components/settings/VoiceSection";
 import { PersonaSection } from "@/components/settings/PersonaSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
@@ -16,6 +17,7 @@ const TABS = [
   { key: "routing", label: "Roteamento", el: <RoutingSection /> },
   { key: "embeddings", label: "Embeddings", el: <EmbeddingSection /> },
   { key: "images", label: "Imagens", el: <ImageGenSection /> },
+  { key: "voice", label: "Voz", el: <VoiceSection /> },
   { key: "persona", label: "Personalidade", el: <PersonaSection /> },
   { key: "sandbox", label: "Sandbox", el: <SandboxSection /> },
   { key: "github", label: "GitHub", el: <GitHubSection /> },

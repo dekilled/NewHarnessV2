@@ -19,6 +19,7 @@ import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
     private var loaded = false
     private var nativePort: WebMessagePort? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingMic: PermissionRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +74,18 @@ class MainActivity : Activity() {
             ?: data?.clipData?.takeIf { resultCode == RESULT_OK }?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
         fileCallback?.onReceiveValue(uris)
         fileCallback = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != REQUEST_MIC) return super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val request = pendingMic ?: return
+        pendingMic = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            request.deny()
+            Toast.makeText(this, R.string.no_mic_permission, Toast.LENGTH_LONG).show()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -206,6 +220,7 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true // the login token lives in localStorage
             settings.allowFileAccess = false
+            settings.mediaPlaybackRequiresUserGesture = false // "read answers aloud" starts after the reply arrives
             settings.userAgentString = "${settings.userAgentString} $USER_AGENT_TAG"
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -249,6 +264,23 @@ class MainActivity : Activity() {
                         Toast.makeText(this@MainActivity, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
                         false
                     }
+                }
+
+                // Only the local Harness page may use the mic (voice input), and only the mic.
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    val origin = request.origin
+                    val local = origin.scheme == "http" && origin.host == "127.0.0.1" && origin.port == HarnessService.PORT
+                    if (!local || PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources) return request.deny()
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        return request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    }
+                    pendingMic?.deny()
+                    pendingMic = request
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingMic == request) pendingMic = null
                 }
 
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
@@ -299,6 +331,7 @@ class MainActivity : Activity() {
     private companion object {
         const val CHANNEL_HELLO = "harness-app-port"
         const val REQUEST_FILE = 42
+        const val REQUEST_MIC = 43
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
     }

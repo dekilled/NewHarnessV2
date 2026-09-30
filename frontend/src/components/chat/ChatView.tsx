@@ -4,6 +4,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { speak, stopSpeaking } from "@/lib/voice";
 import { MessageItem } from "./MessageItem";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
@@ -11,7 +12,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
 
   const patchTmp = (fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === "tmp-a" ? fn(m) : m)));
 
+  // Reading stops when leaving the session.
+  useEffect(() => stopSpeaking, [activeSessionId]);
+
   const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[] } = {}) => {
     const m = opts.mode || mode;
     let sid = activeSessionId;
@@ -94,6 +98,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? ev.message : x)));
+          if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
@@ -108,7 +113,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       refreshSessions();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeSessionId, activeProject, useRag, activeFile]);
+  }, [mode, activeSessionId, activeProject, useRag, activeFile, settings]);
 
   useEffect(() => {
     if (!queuedPrompt || busy) return;

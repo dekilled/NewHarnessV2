@@ -1,5 +1,5 @@
 import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Database, ImagePlus, Loader2, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowUp, Database, ImagePlus, Loader2, Mic, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -11,6 +11,7 @@ import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
 import { toast } from "@/components/ui/sonner";
 import { errMsg, uploadAttachment } from "@/lib/api";
+import { transcribe } from "@/lib/voice";
 
 const SWIPE_MIN = 24;
 // Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
@@ -74,6 +75,44 @@ const ComposerHandle = () => {
 type Pending = { key: string; preview: string; id?: string; failed?: boolean };
 const MAX_IMAGES = 6;
 export const IMAGE_CMD = /^\/imagem(\s+|$)/i;
+const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+const RECORD_TYPE = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => CAN_RECORD && MediaRecorder.isTypeSupported(t));
+
+type Rec = { state: "idle" } | { state: "recording"; recorder: MediaRecorder } | { state: "transcribing" };
+
+// Mic: records while on, then the transcription is appended to the text for review before sending.
+const useDictation = (onText: (t: string) => void) => {
+  const [rec, setRec] = useState<Rec>({ state: "idle" });
+  const start = async () => {
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return toast.error("Sem acesso ao microfone — verifique a permissão");
+    }
+    const recorder = new MediaRecorder(stream, RECORD_TYPE ? { mimeType: RECORD_TYPE } : undefined);
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || RECORD_TYPE || "audio/webm" });
+      if (!blob.size) return setRec({ state: "idle" });
+      setRec({ state: "transcribing" });
+      try {
+        const text = await transcribe(blob);
+        text ? onText(text) : toast.message("Não entendi nada no áudio");
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setRec({ state: "idle" });
+      }
+    };
+    recorder.start();
+    setRec({ state: "recording", recorder });
+  };
+  const toggle = () => (rec.state === "recording" ? rec.recorder.stop() : rec.state === "idle" && start());
+  return { rec, toggle };
+};
 
 export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
   const { mode, activeProject, skills, routeFor, activeFile, settings } = useApp();
@@ -84,6 +123,10 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const { rec, toggle: toggleMic } = useDictation((t) => {
+    setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
+    input.current?.focus();
+  });
   const picker = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<Pending[]>([]);
   const uploading = images.some((i) => !i.id && !i.failed);
@@ -217,6 +260,13 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           )}
           {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
           <span className="flex-1" />
+          {CAN_RECORD && settings?.voice.has_key && (
+            <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
+              aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
+              className={`w-7 h-7 grid place-items-center rounded-md transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              {rec.state === "transcribing" ? <Loader2 className="w-4 h-4 animate-spin" /> : rec.state === "recording" ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
+            </button>
+          )}
           {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
           <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900" /> : <ArrowUp className="w-4 h-4 text-slate-900" />}

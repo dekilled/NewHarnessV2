@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, BookmarkPlus, Loader2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Loader2, Square, Volume2 } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
@@ -9,6 +9,24 @@ import { CitationSheet } from "./CitationSheet";
 import type { Action, Message } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
+import { toast } from "@/components/ui/sonner";
+import { useApp } from "@/context/AppContext";
+import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
+
+const SpeakButton = ({ msg }: { msg: Message }) => {
+  const { settings } = useApp();
+  const speaking = useSpeaking();
+  if (!settings?.voice.has_key || msg.streaming || !msg.content.trim()) return null;
+  const mine = speaking.id === msg.id;
+  const toggle = () => (mine ? stopSpeaking() : speak(msg.id, msg.content).catch((e) => toast.error(e.message)));
+  return (
+    <button data-testid={`speak-btn-${msg.id}`} data-state={mine ? (speaking.loading ? "loading" : "playing") : "idle"} onClick={toggle}
+      aria-label={mine ? "Parar leitura" : "Ler em voz alta"} title={mine ? "Parar" : "Ler em voz alta"}
+      className={`w-6 h-6 -my-1 grid place-items-center rounded normal-case ${mine ? "text-cyan-300" : "text-slate-500 hover:text-slate-200"}`}>
+      {mine && speaking.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : mine ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
+    </button>
+  );
+};
 
 /** Thumbnails of a message's images; tapping one opens it full screen. */
 const Attachments = ({ ids }: { ids?: string[] }) => {
@@ -84,6 +102,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
         <span className={m.text}>Harness</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
         {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
+        <SpeakButton msg={msg} />
         {!msg.streaming && msg.mode === "plan" && projectId && (
           <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:text-emerald-200">
             <BookmarkPlus className="w-3.5 h-3.5" /> Registrar decisão
