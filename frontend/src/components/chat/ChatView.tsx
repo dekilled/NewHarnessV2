@@ -53,7 +53,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
-  const patchTmp = (fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === "tmp-a" ? fn(m) : m)));
+  // Placeholder ids are unique per send: a failed turn stays on screen with its own ids, so the
+  // next turn's updates don't also land on it (which used to repeat the answer).
+  const tmpSeq = useRef(0);
+  const patch = (id: string, fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
 
   // Reading stops when leaving the session.
   useEffect(() => stopSpeaking, [activeSessionId]);
@@ -71,16 +74,19 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     } catch (e) {
       return toast.error(errMsg(e));
     }
-    setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
+    const n = ++tmpSeq.current;
+    const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
+    const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
+    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, streaming: true }]);
     setBusy(true);
     if (IMAGE_CMD.test(content) && !opts.attachments?.length) {
       try {
         const { data } = await api.post(`/sessions/${sid}/image`, { prompt: content.replace(IMAGE_CMD, ""), mode: m });
-        setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? data.user_message : x.id === "tmp-a" ? data.message : x)));
+        setMessages((prev) => prev.map((x) => (x.id === uId ? data.user_message : x.id === aId ? data.message : x)));
       } catch (e) {
         patchTmp((x) => ({ ...x, error: errMsg(e) }));
       } finally {
-        setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? { ...x, streaming: false } : x)));
+        setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
         setBusy(false);
         refreshSessions();
       }
@@ -90,14 +96,14 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       await streamChat(sid!, { content, attachments: opts.attachments || [], mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used });
-          setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? ev.user_message : x.id === "tmp-a" ? { ...x, model: ev.model, task: ev.task } : x)));
+          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task } : x)));
         } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
         else if (ev.type === "error") {
           patchTmp((x) => ({ ...x, error: ev.error }));
           toast.error("Falha no provider — veja detalhes na mensagem");
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
-          setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? ev.message : x)));
+          setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
           if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();
@@ -108,7 +114,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     } catch (e) {
       patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
-      setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? { ...x, streaming: false } : x)));
+      setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
       setBusy(false);
       refreshSessions();
     }
