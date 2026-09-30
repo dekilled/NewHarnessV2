@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -18,6 +19,7 @@ import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.ConsoleMessage
+import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebMessage
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
     private var unobserve: (() -> Unit)? = null
     private var loaded = false
     private var nativePort: WebMessagePort? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +62,16 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unobserve?.invoke()
         super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_FILE) return super.onActivityResult(requestCode, resultCode, data)
+        // Always answer the page, also on cancel: otherwise the input stops opening pickers.
+        val uris = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            ?: data?.clipData?.takeIf { resultCode == RESULT_OK }?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
+        fileCallback?.onReceiveValue(uris)
+        fileCallback = null
     }
 
     @Deprecated("Deprecated in Java")
@@ -220,6 +233,24 @@ class MainActivity : Activity() {
             }
             // JavaScript errors go to the log shown in the app menu → Logs.
             webChromeClient = object : WebChromeClient() {
+                // <input type="file"> does nothing in a WebView unless the app opens a picker. The
+                // system picker returns only what the user chooses: no storage permission needed.
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = callback
+                    val intent = params.createIntent().addCategory(Intent.CATEGORY_OPENABLE)
+                    if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    return try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_FILE)
+                        true
+                    } catch (e: ActivityNotFoundException) {
+                        fileCallback = null
+                        Toast.makeText(this@MainActivity, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
+                        false
+                    }
+                }
+
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                     if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                         RuntimeLayout(this@MainActivity).appendWebLog("${message.message()} (${message.sourceId().substringAfterLast('/')}:${message.lineNumber()})")
@@ -267,6 +298,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val CHANNEL_HELLO = "harness-app-port"
+        const val REQUEST_FILE = 42
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
     }

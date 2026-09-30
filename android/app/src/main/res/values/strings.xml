@@ -16,4 +16,5 @@
     <string name="reload">Recarregar página</string>
     <string name="restart">Reiniciar backend</string>
     <string name="logs">Logs do backend</string>
+    <string name="no_file_picker">Nenhum app para escolher arquivos encontrado</string>
 </resources>
