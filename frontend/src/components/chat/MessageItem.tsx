@@ -31,6 +31,10 @@ function split(content: string): Part[] {
   return parts;
 }
 
+/** Single line breaks count in the user's text (Enter means a new line), except inside ``` fences. */
+const hardBreaks = (text: string) =>
+  text.split(/(```[\s\S]*?(?:```|$))/g).map((chunk, i) => (i % 2 ? chunk : chunk.replace(/(?<!\n)\n(?!\n)/g, "  \n"))).join("");
+
 export const MessageItem = ({ msg, actions, onAction, projectId }: {
   msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string;
 }) => {
@@ -46,7 +50,9 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           <span className={`${m.text} opacity-80`}>· {m.name}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
-        <div className="text-[13.5px] text-slate-100 whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+        <div className="[&_.md]:text-slate-100 leading-relaxed">
+          <Markdown>{hardBreaks(msg.content)}</Markdown>
+        </div>
       </div>
     );
   }

@@ -11,6 +11,9 @@ import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
 
 const SWIPE_MIN = 24;
+// Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
+// with a mouse/keyboard, Enter sends and Shift+Enter adds a line.
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Mobile-only grip on the composer's top edge: tap or swipe down/up hides/shows the tab bar,
@@ -92,7 +95,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
     setText("");
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && e.shiftKey === TOUCH && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
     }
@@ -108,6 +111,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
+          enterKeyHint={TOUCH ? "enter" : "send"}
           rows={2}
           placeholder={mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
