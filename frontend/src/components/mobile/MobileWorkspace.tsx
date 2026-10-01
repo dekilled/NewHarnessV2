@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Loader2, Pencil } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Loader2, Pencil, WrapText, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -7,6 +7,9 @@ import { FileTree } from "@/components/workspace/FileTree";
 import { PreviewPane } from "@/components/workspace/PreviewPane";
 import { DiffDialog } from "@/components/common/DiffDialog";
 import { IMAGE_FILE, ImageFileView } from "@/components/workspace/ImageFileView";
+
+// Loaded only when a file is opened on mobile (keeps CodeMirror out of the main bundle).
+const CodeEditor = lazy(() => import("./CodeEditor"));
 
 type FileData = { path: string; content: string; hash: string; binary: boolean; too_large: boolean; size: number };
 
@@ -16,6 +19,8 @@ const MobileFileView = () => {
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [review, setReview] = useState(false);
+  const [wrap, setWrap] = useState(() => { try { return localStorage.getItem("harness_wrap") !== "0"; } catch { return true; } });
+  const toggleWrap = () => setWrap((w) => { try { localStorage.setItem("harness_wrap", w ? "0" : "1"); } catch {} return !w; });
 
   const load = useCallback(async () => {
     if (!activeProject || !activeFile) return;
@@ -50,6 +55,12 @@ const MobileFileView = () => {
       <div className="flex items-center gap-2 px-2 h-12 border-b border-slate-800 shrink-0">
         <button data-testid="mobile-file-back-btn" onClick={() => setActiveFile(null)} className="w-11 h-11 grid place-items-center text-slate-300"><ArrowLeft className="w-4 h-4" /></button>
         <span className="font-mono text-xs text-slate-300 truncate flex-1">{activeFile}</span>
+        <button data-testid="mobile-file-wrap-btn" onClick={toggleWrap} aria-pressed={wrap} aria-label="Quebra de linha" title="Quebra de linha"
+          className={`w-9 h-9 grid place-items-center rounded-lg ${wrap ? "text-cyan-300 bg-cyan-500/10" : "text-slate-500"}`}><WrapText className="w-4 h-4" /></button>
+        {editing && (
+          <button data-testid="mobile-file-cancel-btn" onClick={() => { setDraft(file!.content); setEditing(false); }} aria-label="Descartar edição"
+            className="w-9 h-9 grid place-items-center rounded-lg text-slate-400"><X className="w-4 h-4" /></button>
+        )}
         {!editing ? (
           <button data-testid="mobile-file-edit-btn" disabled={!file || file.binary || file.too_large} onClick={() => setEditing(true)} className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-700 text-xs text-slate-200 disabled:opacity-40"><Pencil className="w-3.5 h-3.5" /> Editar</button>
         ) : (
@@ -62,10 +73,10 @@ const MobileFileView = () => {
         <ImageFileView projectId={activeProject.id} path={file.path} />
       ) : file.binary || file.too_large ? (
         <div className="p-4 text-xs text-slate-400">Arquivo {file.binary ? "binário" : "grande demais"} — não exibido.</div>
-      ) : editing ? (
-        <textarea data-testid="mobile-file-textarea" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} className="flex-1 w-full bg-[#070b14] p-3 font-mono text-[12px] text-slate-200 resize-none focus:outline-none" />
       ) : (
-        <pre className="flex-1 overflow-auto p-3 font-mono text-[12px] text-slate-300 whitespace-pre" data-testid="mobile-file-content">{file.content}</pre>
+        <Suspense fallback={<div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>}>
+          <CodeEditor path={file.path} value={editing ? draft : file.content} onChange={editing ? setDraft : undefined} readOnly={!editing} wrap={wrap} />
+        </Suspense>
       )}
       {file && (
         <DiffDialog open={review} onOpenChange={setReview} path={file.path} original={file.content} modified={draft} title="Aprovar edição"
