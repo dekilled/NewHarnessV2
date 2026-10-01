@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Editor from "@monaco-editor/react";
+import "@/lib/monaco";
 import { Check, Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
@@ -56,15 +57,15 @@ export const EditorPane = () => {
 
   return (
     <div className="h-full flex flex-col" data-testid="editor-pane">
-      <div className="h-9 flex items-center gap-2 px-3 border-b border-slate-800 shrink-0 text-xs">
-        <span className="font-mono text-slate-300" data-testid="editor-file-path">{file.path}</span>
-        {dirty ? <span className="text-amber-300" data-testid="editor-dirty-indicator">● modificado</span> : <span className="text-slate-600 inline-flex items-center gap-1"><Check className="w-3 h-3" /> salvo</span>}
-        <div className="ml-auto flex gap-1.5">
-          <button data-testid="editor-revert-btn" disabled={!dirty} onClick={() => setDraft(file.content)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 text-slate-300 disabled:opacity-40 hover:bg-slate-800">
-            <RotateCcw className="w-3 h-3" /> Reverter
+      <div className="h-9 flex items-center gap-2 px-3 border-b border-slate-800 shrink-0 text-xs [container-type:inline-size]">
+        <span className="font-mono text-slate-300 truncate min-w-0" data-testid="editor-file-path" title={file.path}>{file.path}</span>
+        {dirty ? <span className="text-amber-300 shrink-0 whitespace-nowrap" data-testid="editor-dirty-indicator">●<span className="hidden [@container(min-width:460px)]:inline"> modificado</span></span> : <span className="text-slate-600 inline-flex items-center gap-1 shrink-0"><Check className="w-3 h-3" /><span className="hidden [@container(min-width:460px)]:inline">salvo</span></span>}
+        <div className="ml-auto flex gap-1.5 shrink-0">
+          <button data-testid="editor-revert-btn" title="Reverter" disabled={!dirty} onClick={() => setDraft(file.content)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 text-slate-300 disabled:opacity-40 hover:bg-slate-800">
+            <RotateCcw className="w-3 h-3" /><span className="hidden [@container(min-width:520px)]:inline">Reverter</span>
           </button>
           <button data-testid="editor-review-save-btn" disabled={!dirty} onClick={() => setReview(true)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-40">
-            <Save className="w-3 h-3" /> Revisar diff e salvar
+            <Save className="w-3 h-3" /><span className="hidden [@container(min-width:380px)]:inline whitespace-nowrap">Revisar diff e salvar</span><span className="[@container(min-width:380px)]:hidden">Salvar</span>
           </button>
         </div>
       </div>

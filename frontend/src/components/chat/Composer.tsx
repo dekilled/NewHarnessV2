@@ -243,7 +243,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
-        <div className="flex items-center gap-2 px-2.5 pb-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2.5 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
           <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">

@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { DiffEditor } from "@monaco-editor/react";
+import "@/lib/monaco";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { langOf } from "@/lib/api";
 import { useIsMobile } from "@/hooks/useIsMobile";
