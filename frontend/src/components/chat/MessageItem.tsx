@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, BookmarkPlus, Loader2, Square, Volume2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2 } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
@@ -12,6 +12,85 @@ import { ImageLightbox } from "@/components/common/ImageLightbox";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
+
+export type TurnActions = { onEdit?: (text: string) => void; onRetry?: () => void; onRegenerate?: () => void; busy?: boolean };
+
+const two = (n: number) => String(n).padStart(2, "0");
+// "14:32" today, "ontem 09:10", "12/09 18:00" (with the year when it is not this one).
+const when = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `ontem ${hm}`;
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)}${d.getFullYear() !== now.getFullYear() ? `/${d.getFullYear()}` : ""} ${hm}`;
+};
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+};
+
+const ActBtn = ({ label, onClick, children, testId, disabled }: { label: string; onClick: () => void; children: React.ReactNode; testId: string; disabled?: boolean }) => (
+  <button data-testid={testId} onClick={onClick} disabled={disabled} aria-label={label} title={label}
+    className="h-7 min-w-7 px-1.5 inline-flex items-center gap-1 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/60 disabled:opacity-40 disabled:pointer-events-none">
+    {children}
+  </button>
+);
+
+// Time + copy on every message; edit/retry/regenerate only on the last turn. Always visible on
+// touch screens, on hover/focus with a mouse.
+const MessageBar = ({ msg, turn, onStartEdit }: { msg: Message; turn?: TurnActions; onStartEdit?: () => void }) => {
+  const [copied, setCopied] = useState(false);
+  if (msg.streaming) return null;
+  const copy = async () => {
+    await copyText(msg.content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const t = when(msg.created_at);
+  return (
+    <div className="mt-1 -ml-1.5 flex items-center gap-0.5 text-[11px] text-slate-500 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 focus-within:opacity-100 transition-opacity" data-testid={`message-bar-${msg.id}`}>
+      {msg.content && (
+        <ActBtn label={copied ? "Copiado" : "Copiar"} onClick={copy} testId={`copy-btn-${msg.id}`}>
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+        </ActBtn>
+      )}
+      {onStartEdit && <ActBtn label="Editar e reenviar" onClick={onStartEdit} testId={`edit-btn-${msg.id}`} disabled={turn?.busy}><Pencil className="w-3.5 h-3.5" /></ActBtn>}
+      {turn?.onRetry && <ActBtn label="Tentar de novo" onClick={turn.onRetry} testId={`retry-btn-${msg.id}`} disabled={turn.busy}><RotateCcw className="w-3.5 h-3.5" /> <span>Tentar de novo</span></ActBtn>}
+      {turn?.onRegenerate && <ActBtn label="Regenerar resposta" onClick={turn.onRegenerate} testId={`regenerate-btn-${msg.id}`} disabled={turn.busy}><RefreshCw className="w-3.5 h-3.5" /></ActBtn>}
+      {t && <span className="ml-1 font-mono text-[10.5px] text-slate-600" title={new Date(msg.created_at!).toLocaleString("pt-BR")} data-testid={`message-time-${msg.id}`}>{t}</span>}
+    </div>
+  );
+};
+
+const EditBox = ({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (t: string) => void }) => {
+  const [text, setText] = useState(initial);
+  return (
+    <div className="space-y-2" data-testid="message-edit-box">
+      <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(12, Math.max(3, text.split("\n").length + 1))} data-testid="message-edit-input"
+        className="w-full rounded-md border border-slate-700 bg-slate-950/70 px-3 py-2 text-base md:text-[13.5px] text-slate-100 focus:outline-none focus:border-indigo-500/60" />
+      <div className="flex gap-2 justify-end">
+        <button onClick={onCancel} className="px-3 h-8 rounded-md text-xs text-slate-300 hover:bg-slate-800" data-testid="message-edit-cancel">Cancelar</button>
+        <button onClick={() => text.trim() && onSave(text.trim())} disabled={!text.trim()} className="px-3 h-8 rounded-md text-xs bg-indigo-600 text-white disabled:opacity-40" data-testid="message-edit-save">Salvar e reenviar</button>
+      </div>
+    </div>
+  );
+};
 
 const SpeakButton = ({ msg }: { msg: Message }) => {
   const { settings } = useApp();
@@ -70,34 +149,40 @@ function split(content: string): Part[] {
 const hardBreaks = (text: string) =>
   text.split(/(```[\s\S]*?(?:```|$))/g).map((chunk, i) => (i % 2 ? chunk : chunk.replace(/(?<!\n)\n(?!\n)/g, "  \n"))).join("");
 
-export const MessageItem = ({ msg, actions, onAction, projectId }: {
-  msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string;
+export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
+  msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string; turn?: TurnActions;
 }) => {
+  const [editing, setEditing] = useState(false);
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
 
   if (msg.role === "user") {
     return (
-      <div className="rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
+      <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
         <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
           <span>Você</span>
           <span className={`${m.text} opacity-80`}>· {m.name}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
         <Attachments ids={msg.attachments} />
-        {msg.content && (
-          <div className="[&_.md]:text-slate-100 leading-relaxed">
-            <Markdown>{hardBreaks(msg.content)}</Markdown>
-          </div>
+        {editing && turn?.onEdit ? (
+          <EditBox initial={msg.content} onCancel={() => setEditing(false)} onSave={(t) => { setEditing(false); turn.onEdit!(t); }} />
+        ) : (
+          msg.content && (
+            <div className="[&_.md]:text-slate-100 leading-relaxed">
+              <Markdown>{hardBreaks(msg.content)}</Markdown>
+            </div>
+          )
         )}
+        {!editing && <MessageBar msg={msg} turn={turn} onStartEdit={turn?.onEdit ? () => setEditing(true) : undefined} />}
       </div>
     );
   }
 
   const parts = split(msg.content);
   return (
-    <div className="rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+    <div className="group rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
         <span className={m.text}>Harness</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
@@ -143,6 +228,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           ))}
         </div>
       )}
+      <MessageBar msg={msg} turn={turn} />
       {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
       {cite !== null && msg.citations?.[cite] && <CitationSheet c={msg.citations[cite]} index={cite} onClose={() => setCite(null)} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}

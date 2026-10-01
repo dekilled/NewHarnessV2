@@ -13,7 +13,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
-from core import DB_PATH, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
+from core import DB_PATH, cut_session, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
 from netguard import assert_public_url
 
 router = APIRouter(prefix="/api")
@@ -190,6 +190,7 @@ async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
 class ImageIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     mode: str = "chat"
+    replace_from: Optional[str] = None
 
 
 @router.post("/sessions/{sid}/image")
@@ -205,6 +206,8 @@ async def session_image(sid: str, body: ImageIn):
     prompt = body.prompt.strip()
     # Generated first: a failed request leaves no half-written turn in the session.
     att = await store_image(await generate_image(cfg, prompt), safe_name(prompt[:40], "imagem"), kind="generated")
+    if body.replace_from:
+        await cut_session(sid, body.replace_from)
     user_msg = Message(session_id=sid, role="user", content=f"/imagem {prompt}", mode=body.mode)
     user_msg.id = str((await db.messages.insert_one(user_msg.to_mongo())).inserted_id)
     am = Message(session_id=sid, role="assistant", content="", mode=body.mode, model=cfg.model, provider="imagens", task="image", attachments=[att["id"]])

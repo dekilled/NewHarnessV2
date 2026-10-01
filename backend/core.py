@@ -258,3 +258,16 @@ async def get_project(pid: str) -> Project:
     if not p:
         raise HTTPException(404, "Projeto não encontrado")
     return p
+
+
+async def cut_session(sid: str, mid: str):
+    """Removes the session's last user message (mid) and everything after it, so the turn can be
+    sent again (edit / retry / regenerate). Pending actions proposed by removed answers are dropped."""
+    last = await db.messages.find({"session_id": sid, "role": "user"}).sort("created_at", -1).to_list(1)
+    if not last or str(last[0]["_id"]) != mid:
+        raise HTTPException(400, "Só a última mensagem sua pode ser reenviada")
+    gone = await db.messages.find({"session_id": sid, "created_at": {"$gte": last[0]["created_at"]}}).to_list(1000)
+    ids = [str(m["_id"]) for m in gone]
+    for a in await db.actions.find({"message_id": {"$in": ids}, "status": "pending"}).to_list(500):
+        await db.actions.update_one({"_id": a["_id"]}, {"$set": {"status": "rejected", "result": "Mensagem substituída", "resolved_at": now_iso()}})
+    await db.messages.delete_many({"session_id": sid, "created_at": {"$gte": last[0]["created_at"]}})

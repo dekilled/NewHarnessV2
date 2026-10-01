@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
-from core import Action, Memory, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
+from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import MODE_TASK, complete, resolve, stream_chat
 from media import load_image
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
@@ -82,6 +82,7 @@ class ChatIn(BaseModel):
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
+    replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
 
 
 def sse(obj: dict) -> str:
@@ -136,6 +137,8 @@ async def chat(sid: str, body: ChatIn):
         task = "vision"
     provider, model = await resolve(task)
 
+    if body.replace_from:
+        await cut_session(sid, body.replace_from)
     history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(20)
     history.reverse()
     user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=body.attachments)
