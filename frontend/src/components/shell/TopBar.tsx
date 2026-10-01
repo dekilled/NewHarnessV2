@@ -30,7 +30,7 @@ export const TopBar = () => {
   const r = routeFor(mode, true);
   const m = MODES[mode];
   return (
-    <header className="relative z-20 h-14 shrink-0 flex items-center gap-4 px-4 border-b border-slate-800 bg-[#0b0f19]/95 backdrop-blur" data-testid="top-bar">
+    <header className="relative z-20 h-14 shrink-0 flex items-center gap-4 px-4 border-b border-slate-800 bg-tone-app/95 backdrop-blur" data-testid="top-bar">
       <div className="flex items-center gap-2.5 w-56 shrink-0">
         <div className="w-7 h-7 rounded-md grid place-items-center border border-slate-700 bg-slate-900" style={{ boxShadow: `0 0 18px ${m.hex}33` }}>
           <div className="w-2.5 h-2.5 rotate-45" style={{ background: m.hex }} />

@@ -37,7 +37,7 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0f1524] border-slate-800" data-testid="new-project-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800" data-testid="new-project-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Conectar projeto</DialogTitle>
           <DialogDescription className="text-slate-400 text-xs">

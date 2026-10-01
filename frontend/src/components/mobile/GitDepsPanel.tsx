@@ -44,7 +44,7 @@ const CloneSheet = ({ open, onOpenChange }: { open: boolean; onOpenChange: (v: b
   };
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="bg-[#0f1524] border-slate-800 max-h-[80dvh] overflow-y-auto rounded-t-2xl" data-testid="clone-sheet">
+      <SheetContent side="bottom" className="bg-tone-panel border-slate-800 max-h-[80dvh] overflow-y-auto rounded-t-2xl" data-testid="clone-sheet">
         <SheetHeader><SheetTitle className="font-display text-left">Clonar repositório</SheetTitle></SheetHeader>
         {!repos && <Loader2 className="w-5 h-5 animate-spin text-slate-500 my-6" />}
         <div className="mt-3 divide-y divide-slate-800">

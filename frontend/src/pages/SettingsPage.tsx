@@ -26,7 +26,7 @@ const TABS = [
 export default function SettingsPage() {
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get("tab") || "appearance");
   return (
-    <div className="grain min-h-screen bg-[#0b0f19] text-slate-200" data-testid="settings-page">
+    <div className="grain min-h-screen bg-tone-app text-slate-200" data-testid="settings-page">
       <div className="relative z-10 max-w-5xl mx-auto px-4 md:px-8 py-6 md:py-10">
         <Link to="/" data-testid="settings-back-link" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-100">
           <ArrowLeft className="w-3.5 h-3.5" /> voltar ao cockpit

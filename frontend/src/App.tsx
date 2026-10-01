@@ -15,7 +15,7 @@ const Protected = ({ children }: { children: ReactElement }) => {
   const { user } = useAuth();
   if (user === null) {
     return (
-      <div className="h-screen grid place-items-center bg-[#0b0f19]" data-testid="auth-loading">
+      <div className="h-screen grid place-items-center bg-tone-app" data-testid="auth-loading">
         <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
       </div>
     );

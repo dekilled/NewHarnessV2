@@ -63,7 +63,7 @@ const OpDialog = ({ op, dirs, onClose, onDone }: { op: Op; dirs: string[]; onClo
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800 max-w-sm" data-testid="file-op-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800 max-w-sm" data-testid="file-op-dialog">
         <DialogHeader><DialogTitle className="text-slate-100">{title}</DialogTitle></DialogHeader>
         {op.kind === "delete" ? (
           <p className="text-sm text-slate-300">
@@ -204,7 +204,7 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
           <MoreVertical className="w-3.5 h-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48 bg-[#0f1524] border-slate-800" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-48 bg-tone-panel border-slate-800" onClick={(e) => e.stopPropagation()}>
         {n.type === "dir" && (
           <>
             <DropdownMenuItem data-testid="fm-new-file" onSelect={() => setOp({ kind: "new-file", parent: n.path })}><FilePlus2 className="w-4 h-4 mr-2" /> Novo arquivo</DropdownMenuItem>
@@ -223,7 +223,7 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
   );
 
   return (
-    <div className={`${full ? "w-full h-full" : "w-56 shrink-0 border-r border-slate-800"} bg-[#0c111d] flex flex-col`} data-testid="file-tree">
+    <div className={`${full ? "w-full h-full" : "w-56 shrink-0 border-r border-slate-800"} bg-tone-rail flex flex-col`} data-testid="file-tree">
       <div className="h-9 flex items-center justify-between px-3 border-b border-slate-800 shrink-0">
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 truncate">{activeProject?.folder}</span>
         <div className={`flex items-center ${full ? "gap-1" : "gap-2"}`}>

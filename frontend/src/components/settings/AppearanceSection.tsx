@@ -3,12 +3,12 @@ import { Check, ImageUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTheme } from "@/context/ThemeContext";
-import { compressImage, FONTS, Surface, Theme } from "@/lib/theme";
+import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="border border-slate-800 rounded-xl bg-[#0f1524]/70 p-4 md:p-5 space-y-4">
+  <section className="border border-slate-800 rounded-xl bg-tone-panel/70 p-4 md:p-5 space-y-4">
     <h3 className="font-display text-base font-semibold text-slate-100">{title}</h3>
     {children}
   </section>
@@ -54,18 +54,19 @@ const PreviewMock = ({ t }: { t: Theme }) => {
     backdropFilter: allowNo && s.noBlur ? "none" : s.blur ? `blur(${s.blur}px)` : "none",
   });
   const img = t.bg.desktop || t.bg.mobile;
+  const pb = tonePalette(toneOf(t.tone)).bg;
   return (
     <div data-testid="appearance-preview" className="relative rounded-xl overflow-hidden border border-slate-800 h-56 select-none" style={{ fontFamily: FONTS.find((f) => f.key === t.font.family)?.stack }}>
-      <div className="absolute inset-0" style={{ background: img ? `center/cover url("${img}")` : "#0b0f19" }} />
+      <div className="absolute inset-0" style={{ background: img ? `center/cover url("${img}")` : rgbHex(tonePalette(toneOf(t.tone)).bg.app) }} />
       {img && <div className="absolute inset-0" style={{ background: `rgba(0,0,0,${t.bg.overlay / 100})` }} />}
       <div className="relative h-full flex flex-col">
-        <div className="h-8 flex items-center gap-2 px-3 border-b border-white/5" style={surf(t.surfaces.header, "11,15,25", true)}>
+        <div className="h-8 flex items-center gap-2 px-3 border-b border-white/5" style={surf(t.surfaces.header, pb.app.join(","), true)}>
           <span className="w-2 h-2 rotate-45" style={{ background: t.colors.primary }} />
           <span className="text-[11px] font-semibold" style={{ color: t.colors.title }}>harness</span>
           <span className="ml-auto text-[9px]" style={{ color: t.colors.subtitle }}>prévia</span>
         </div>
         <div className="flex-1 flex min-h-0">
-          <div className="w-16 border-r border-white/5 p-2 space-y-1" style={surf(t.surfaces.left, "13,18,32")}>
+          <div className="w-16 border-r border-white/5 p-2 space-y-1" style={surf(t.surfaces.left, pb.side.join(","))}>
             <div className="h-1.5 rounded" style={{ background: t.colors.secondary, opacity: 0.8 }} />
             <div className="h-1.5 w-3/4 rounded bg-white/10" />
             <div className="h-1.5 w-1/2 rounded bg-white/10" />
@@ -79,12 +80,12 @@ const PreviewMock = ({ t }: { t: Theme }) => {
               <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ color: t.colors.tertiary, border: `1px solid ${t.colors.tertiary}55` }}>terc</span>
             </div>
           </div>
-          <div className="w-14 border-l border-white/5 p-2" style={surf(t.surfaces.right, "13,18,32")}>
+          <div className="w-14 border-l border-white/5 p-2" style={surf(t.surfaces.right, pb.side.join(","))}>
             <div className="h-1.5 rounded bg-white/10 mb-1" />
             <div className="h-1.5 w-2/3 rounded bg-white/10" />
           </div>
         </div>
-        <div className="h-9 border-t border-white/5 px-3 py-1.5" style={surf(t.surfaces.bottom, "8,12,22")}>
+        <div className="h-9 border-t border-white/5 px-3 py-1.5" style={surf(t.surfaces.bottom, pb.bottom.join(","))}>
           <div className="text-[9px] font-mono" style={{ color: t.colors.subtitle }}>$ terminal</div>
         </div>
       </div>
@@ -198,6 +199,25 @@ export const AppearanceSection = () => {
         </div>
       </Group>
 
+      <Group title="Tom da base">
+        <p className="text-xs text-slate-400 -mt-2">Tinge fundos, bordas e cinzas da interface inteira. Combina com as cores de acento abaixo.</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-testid="tone-picker">
+          {TONES.map((tn) => {
+            const pal = tonePalette(tn);
+            const on = toneOf(draft.tone).key === tn.key;
+            return (
+              <button key={tn.key} data-testid={`tone-${tn.key}`} onClick={() => patch({ tone: tn.key })} aria-pressed={on}
+                className={`rounded-lg border p-2 text-left transition-colors ${on ? "border-indigo-500 bg-indigo-500/10" : "border-slate-800 hover:border-slate-600"}`}>
+                <div className="flex h-8 rounded overflow-hidden border border-black/30 mb-1.5">
+                  {[pal.bg.app, pal.bg.panel, pal.slate[800], pal.slate[600], pal.slate[400]].map((c, i) => <span key={i} className="flex-1" style={{ background: rgbHex(c) }} />)}
+                </div>
+                <span className="flex items-center gap-1 text-[12px] text-slate-200">{on && <Check className="w-3 h-3 text-indigo-400" />}{tn.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Group>
+
       {/* Background */}
       <Group title="Background">
         <div className="flex flex-col sm:flex-row gap-3">
@@ -245,7 +265,7 @@ export const AppearanceSection = () => {
       </Group>
 
       <Dialog open={dlg} onOpenChange={setDlg}>
-        <DialogContent className="bg-[#0f1524] border-slate-800" data-testid="theme-save-dialog">
+        <DialogContent className="bg-tone-panel border-slate-800" data-testid="theme-save-dialog">
           <DialogHeader><DialogTitle className="font-display">Salvar tema</DialogTitle></DialogHeader>
           <input data-testid="new-theme-name-input" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveAsNew()} placeholder="Ex.: Escuro Roxo, Foco Claro…"
             className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2.5 text-sm" />

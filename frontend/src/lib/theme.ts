@@ -11,7 +11,66 @@ export type Theme = {
   surfaces: { header: HeaderSurface; left: Surface; right: Surface; bottom: Surface };
   colors: { primary: string; secondary: string; tertiary: string; highlight: string; title: string; subtitle: string };
   font: { family: string; scale: number };
+  /** Base tone: tints backgrounds, borders and the neutral greys (see TONES). */
+  tone?: string;
 };
+
+// ---- Base tones ----
+type RGB = [number, number, number];
+const SLATE: Record<number, RGB> = {
+  50: [248, 250, 252], 100: [241, 245, 249], 200: [226, 232, 240], 300: [203, 213, 225], 400: [148, 163, 184], 500: [100, 116, 139],
+  600: [71, 85, 105], 700: [51, 65, 85], 800: [30, 41, 59], 900: [15, 23, 42], 950: [2, 6, 23],
+};
+const ZINC: Record<number, RGB> = {
+  50: [250, 250, 250], 100: [244, 244, 245], 200: [228, 228, 231], 300: [212, 212, 216], 400: [161, 161, 170], 500: [113, 113, 122],
+  600: [82, 82, 91], 700: [63, 63, 70], 800: [39, 39, 42], 900: [24, 24, 27], 950: [9, 9, 11],
+};
+const STONE: Record<number, RGB> = {
+  50: [250, 250, 249], 100: [245, 245, 244], 200: [231, 229, 228], 300: [214, 211, 209], 400: [168, 162, 158], 500: [120, 113, 108],
+  600: [87, 83, 78], 700: [68, 64, 60], 800: [41, 37, 36], 900: [28, 25, 23], 950: [12, 10, 9],
+};
+// The original panel backgrounds (navy).
+const BG: Record<string, RGB> = { app: [11, 15, 25], panel: [15, 21, 36], side: [13, 18, 32], rail: [12, 17, 29], deep: [7, 11, 20], bottom: [8, 12, 22] };
+
+export type Tone = { key: string; label: string; hue: number | null; sat: number; scale?: Record<number, RGB> };
+/** hue null = the original blue. Others keep each color's lightness (so contrast stays the same)
+ * and swap its hue, with the saturation scaled by `sat`. */
+export const TONES: Tone[] = [
+  { key: "azul", label: "Azul (padrão)", hue: null, sat: 1 },
+  { key: "neutro", label: "Neutro", hue: 240, sat: 0.12, scale: ZINC },
+  { key: "quente", label: "Grafite quente", hue: 25, sat: 0.3, scale: STONE },
+  { key: "floresta", label: "Floresta", hue: 152, sat: 0.75 },
+  { key: "oceano", label: "Oceano", hue: 192, sat: 1 },
+  { key: "ametista", label: "Ametista", hue: 270, sat: 0.95 },
+  { key: "vinho", label: "Vinho", hue: 342, sat: 0.8 },
+  { key: "cobre", label: "Cobre", hue: 22, sat: 0.85 },
+];
+
+const toHsl = ([r, g, b]: RGB): RGB => {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min, s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+};
+const toRgb = ([h, s, l]: RGB): RGB => {
+  const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+};
+const retint = (c: RGB, tone: Tone): RGB => {
+  if (tone.hue === null) return c;
+  const [, s, l] = toHsl(c);
+  return toRgb([tone.hue, Math.min(1, s * tone.sat), l]);
+};
+export const toneOf = (key?: string) => TONES.find((t) => t.key === key) || TONES[0];
+export const tonePalette = (tone: Tone) => ({
+  slate: Object.fromEntries(Object.entries(SLATE).map(([n, c]) => [n, tone.scale?.[+n] ?? retint(c, tone)])) as Record<string, RGB>,
+  bg: Object.fromEntries(Object.entries(BG).map(([k, c]) => [k, retint(c, tone)])) as Record<string, RGB>,
+});
+const hsl = (c: RGB) => { const [h, s, l] = toHsl(c); return `${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`; };
+export const rgbHex = (c: RGB) => "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("");
 
 export const FONTS: { key: string; label: string; stack: string }[] = [
   { key: "default", label: "IBM Plex (padrão)", stack: '"IBM Plex Sans",ui-sans-serif,sans-serif' },
@@ -28,8 +87,6 @@ export const FONTS: { key: string; label: string; stack: string }[] = [
 
 export const fontStack = (key: string): string => FONTS.find((f) => f.key === key)?.stack || FONTS[0].stack;
 
-// Cores-base (dark) das superfícies do Harness — só a opacidade/blur variam.
-const BASE = { header: "11,15,25", left: "13,18,32", right: "13,18,32", bottom: "8,12,22", app: "11,15,25" };
 
 export const DEFAULT_THEME: Theme = {
   id: "default",
@@ -44,6 +101,7 @@ export const DEFAULT_THEME: Theme = {
   },
   colors: { primary: "#6366f1", secondary: "#22d3ee", tertiary: "#e879f9", highlight: "#6366f1", title: "#f1f5f9", subtitle: "#94a3b8" },
   font: { family: "default", scale: 1 },
+  tone: "azul",
 };
 
 const preset = (id: string, name: string, p: Partial<Theme>): Theme => ({
@@ -61,6 +119,7 @@ const preset = (id: string, name: string, p: Partial<Theme>): Theme => ({
 export const PRESETS: Theme[] = [
   DEFAULT_THEME,
   preset("escuro-roxo", "Escuro Roxo", {
+    tone: "ametista",
     colors: { primary: "#a78bfa", secondary: "#c084fc", tertiary: "#8b5cf6", highlight: "#7c3aed", title: "#ede9fe", subtitle: "#a78bfa" },
     surfaces: {
       header: { opacity: 0.82, blur: 12, noBlur: false },
@@ -90,6 +149,7 @@ export const PRESETS: Theme[] = [
     bg: { desktop: null, mobile: null, overlay: 30 },
   }),
   preset("ambar", "Âmbar Terminal", {
+    tone: "quente",
     colors: { primary: "#f59e0b", secondary: "#fbbf24", tertiary: "#f97316", highlight: "#f59e0b", title: "#fed7aa", subtitle: "#b45309" },
     surfaces: {
       header: { opacity: 0.92, blur: 4, noBlur: false },
@@ -100,6 +160,7 @@ export const PRESETS: Theme[] = [
     font: { family: "mono", scale: 1 },
   }),
   preset("neon", "Neon", {
+    tone: "ametista",
     colors: { primary: "#22d3ee", secondary: "#a855f7", tertiary: "#ec4899", highlight: "#22d3ee", title: "#f0abfc", subtitle: "#94a3b8" },
     surfaces: {
       header: { opacity: 0.5, blur: 16, noBlur: false },
@@ -119,7 +180,8 @@ export function loadThemes(): Theme[] {
     const raw = localStorage.getItem(THEMES_KEY);
     if (raw) {
       const arr = JSON.parse(raw) as Theme[];
-      if (Array.isArray(arr) && arr.length) return arr;
+      // Presets saved before tones existed get their tone.
+      if (Array.isArray(arr) && arr.length) return arr.map((t) => (t.builtin && !t.tone ? { ...t, tone: PRESETS.find((p) => p.id === t.id)?.tone } : t));
     }
   } catch {}
   const seed = structuredClone(PRESETS);
@@ -176,7 +238,26 @@ const surfaceCss = (sel: string, base: string, s: Surface, allowNoBlur = false) 
   return `${sel}{background-color:rgba(${base},${s.opacity})!important;${b}}`;
 };
 
+// Default title/subtitle colors follow the tone's greys; custom ones are kept.
+const toneText = (value: string, fallback: string, slateVar: string) => (value.toLowerCase() === fallback ? `rgb(var(${slateVar}))` : value);
+
 export function applyTheme(t: Theme) {
+  const pal = tonePalette(toneOf(t.tone));
+  const c = (k: string) => pal.bg[k].join(",");
+  const BASE = { header: c("app"), left: c("side"), right: c("side"), bottom: c("bottom"), app: c("app") };
+  const sl = pal.slate;
+  const vars = [
+    ...Object.entries(sl).map(([n, v]) => `--slate-${n}:${v.join(" ")};`),
+    ...Object.entries(pal.bg).map(([k, v]) => `--tone-${k}:${v.join(" ")};`),
+    // shadcn/ui tokens (dialogs, menus, inputs) from the same tone.
+    `--background:${hsl(pal.bg.app)};--card:${hsl(pal.bg.panel)};--popover:${hsl(pal.bg.panel)};`,
+    `--foreground:${hsl(sl[200])};--card-foreground:${hsl(sl[200])};--popover-foreground:${hsl(sl[200])};--secondary-foreground:${hsl(sl[200])};--accent-foreground:${hsl(sl[200])};`,
+    `--secondary:${hsl(sl[800])};--accent:${hsl(sl[800])};--muted:${hsl(sl[900])};--muted-foreground:${hsl(sl[400])};--border:${hsl(sl[800])};--input:${hsl(sl[800])};`,
+  ].join("");
+  try {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", rgbHex(pal.bg.app));
+  } catch {}
+  notifyNativeBackground(rgbHex(pal.bg.app));
   const el = bgEl();
   const desktop = t.bg.desktop || t.bg.mobile;
   const mobile = t.bg.mobile || t.bg.desktop;
@@ -191,7 +272,8 @@ export function applyTheme(t: Theme) {
   styleEl().textContent = `
 :root{
 --hns-primary:${t.colors.primary};--hns-secondary:${t.colors.secondary};--hns-tertiary:${t.colors.tertiary};
---hns-highlight:${t.colors.highlight};--hns-title:${t.colors.title};--hns-subtitle:${t.colors.subtitle};
+--hns-highlight:${t.colors.highlight};--hns-title:${toneText(t.colors.title, "#f1f5f9", "--slate-100")};--hns-subtitle:${toneText(t.colors.subtitle, "#94a3b8", "--slate-400")};
+${vars}
 --hns-app-bg:${hasImg ? "transparent" : `rgb(${BASE.app})`};
 }
 html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
@@ -218,9 +300,24 @@ body{font-family:${bodyFF}!important;}
 .border-indigo-500,.border-indigo-400,.border-indigo-500\\/40{border-color:var(--hns-primary)!important;}
 .text-cyan-400,.text-cyan-300{color:var(--hns-secondary)!important;}
 .text-fuchsia-300,.text-fuchsia-400{color:var(--hns-tertiary)!important;}
+.hover\\:bg-indigo-500:hover,.hover\\:bg-indigo-600:hover{background-color:color-mix(in srgb,var(--hns-primary) 88%,white)!important;}
+.bg-indigo-500\\/10{background-color:color-mix(in srgb,var(--hns-primary) 10%,transparent)!important;}
+.bg-indigo-500\\/15,.bg-indigo-500\\/20{background-color:color-mix(in srgb,var(--hns-primary) 18%,transparent)!important;}
+.border-indigo-500\\/30,.border-indigo-500\\/60,.focus\\:border-indigo-500\\/60:focus{border-color:color-mix(in srgb,var(--hns-primary) 55%,transparent)!important;}
+.ring-indigo-500,.focus-visible\\:ring-indigo-500:focus-visible{--tw-ring-color:var(--hns-primary)!important;}
+.accent-indigo-500{accent-color:var(--hns-primary)!important;}
+.bg-cyan-600{background-color:var(--hns-secondary)!important;}
 .text-slate-400{color:var(--hns-subtitle)!important;}
 ::selection{background:${withAlpha(t.colors.highlight, 0.35)}!important;}
 `;
+}
+
+// Inside the Android app, the native screens (startup, system bar) take the same background.
+let lastNative = "";
+function notifyNativeBackground(hex: string) {
+  if (hex === lastNative || !/\bHarnessAndroid\//.test(navigator.userAgent)) return;
+  lastNative = hex;
+  import("./nativeApp").then((m) => m.runNativeAction(`bg:${hex}` as `bg:#${string}`));
 }
 
 export function compressImage(file: File, maxW: number): Promise<string> {

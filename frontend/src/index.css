@@ -5,6 +5,14 @@
 @tailwind utilities;
 
 @layer base {
+  /* Default base tone ("Azul"): Tailwind's slate + the original panel backgrounds. lib/theme.ts
+     overrides these for other tones. */
+  :root {
+    --slate-50: 248 250 252; --slate-100: 241 245 249; --slate-200: 226 232 240; --slate-300: 203 213 225;
+    --slate-400: 148 163 184; --slate-500: 100 116 139; --slate-600: 71 85 105; --slate-700: 51 65 85;
+    --slate-800: 30 41 59; --slate-900: 15 23 42; --slate-950: 2 6 23;
+    --tone-app: 11 15 25; --tone-panel: 15 21 36; --tone-side: 13 18 32; --tone-rail: 12 17 29; --tone-deep: 7 11 20; --tone-bottom: 8 12 22;
+  }
   :root,
   .dark {
     --background: 224 39% 7%;
@@ -63,29 +71,29 @@
 }
 
 .thin-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.thin-scroll::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 8px; }
+.thin-scroll::-webkit-scrollbar-thumb { background: rgb(var(--slate-800)); border-radius: 8px; }
 .thin-scroll::-webkit-scrollbar-track { background: transparent; }
 
 .md p { margin: 0.4rem 0; line-height: 1.65; }
 .md ul { list-style: disc; padding-left: 1.25rem; margin: 0.4rem 0; }
 .md ol { list-style: decimal; padding-left: 1.25rem; margin: 0.4rem 0; }
 .md li { margin: 0.15rem 0; }
-.md h1, .md h2, .md h3 { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; margin: 0.9rem 0 0.35rem; color: #e2e8f0; }
+.md h1, .md h2, .md h3 { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; margin: 0.9rem 0 0.35rem; color: rgb(var(--slate-200)); }
 .md h1 { font-size: 1.15rem; } .md h2 { font-size: 1.05rem; } .md h3 { font-size: 0.95rem; }
-.md strong { color: #f1f5f9; }
-.md a { color: #818cf8; text-decoration: underline; text-underline-offset: 2px; }
-.md code { background: #0b1220; border: 1px solid #1f2937; padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.8em; }
-.md pre { background: #070b14; border: 1px solid #1f2937; border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0.5rem 0; }
+.md strong { color: rgb(var(--slate-100)); }
+.md a { color: var(--hns-primary, #818cf8); text-decoration: underline; text-underline-offset: 2px; }
+.md code { background: rgb(var(--tone-deep)); border: 1px solid rgb(var(--slate-800)); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.8em; }
+.md pre { background: rgb(var(--tone-deep)); border: 1px solid rgb(var(--slate-800)); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0.5rem 0; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 0.78rem; }
 .md table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.8rem; }
-.md th, .md td { border: 1px solid #1f2937; padding: 0.3rem 0.5rem; }
-.md blockquote { border-left: 2px solid #334155; padding-left: 0.75rem; color: #94a3b8; }
+.md th, .md td { border: 1px solid rgb(var(--slate-800)); padding: 0.3rem 0.5rem; }
+.md blockquote { border-left: 2px solid rgb(var(--slate-700)); padding-left: 0.75rem; color: rgb(var(--slate-400)); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
 @keyframes caret { 50% { opacity: 0; } }
-.caret::after { content: "▍"; animation: caret 1s steps(1) infinite; color: #818cf8; margin-left: 2px; }
+.caret::after { content: "▍"; animation: caret 1s steps(1) infinite; color: var(--hns-primary, #818cf8); margin-left: 2px; }
 
 [data-debug-wrapper="true"] { display: contents !important; }
 
@@ -93,5 +101,5 @@
   .group-hover\:opacity-100 { opacity: 1 !important; }
 }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-.glass { background: rgba(15, 21, 36, 0.72); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.glass { background: rgb(var(--tone-panel) / 0.72); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .mobile-touch section button { min-height: 40px; }

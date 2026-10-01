@@ -19,7 +19,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <div className="min-h-screen bg-[#0b0f19] text-slate-200 p-6 flex flex-col gap-4" data-testid="error-boundary">
+      <div className="min-h-screen bg-tone-app text-slate-200 p-6 flex flex-col gap-4" data-testid="error-boundary">
         <h1 className="text-lg font-semibold">Algo quebrou nesta tela</h1>
         <pre className="text-xs text-rose-300 whitespace-pre-wrap break-words bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-[50vh] overflow-auto">
           {error.message}

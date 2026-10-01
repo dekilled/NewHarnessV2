@@ -272,7 +272,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
                 <Sparkles className="w-3 h-3" /> Skills
               </button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-72 p-1 bg-[#0f1524] border-slate-800" data-testid="composer-skills-popover">
+            <PopoverContent align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
               {skills.map((s) => (
                 <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
                   <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
@@ -300,7 +300,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
       <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="bg-[#0f1524] border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+        <SheetContent side="bottom" className="bg-tone-panel border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
           <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
           <div className="mt-2">
             {skills.map((s) => (

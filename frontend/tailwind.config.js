@@ -15,6 +15,9 @@ module.exports = {
         sm: 'calc(var(--radius) - 4px)'
       },
       colors: {
+        // The neutral scale and the panel backgrounds follow the chosen base tone (lib/theme.ts → TONES).
+        slate: Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, `rgb(var(--slate-${n}) / <alpha-value>)`])),
+        tone: Object.fromEntries(["app", "panel", "side", "rail", "deep", "bottom"].map((k) => [k, `rgb(var(--tone-${k}) / <alpha-value>)`])),
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

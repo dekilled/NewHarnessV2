@@ -27,7 +27,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="grain min-h-screen bg-[#0b0f19] text-slate-200 flex items-center" data-testid="login-page">
+    <div className="grain min-h-screen bg-tone-app text-slate-200 flex items-center" data-testid="login-page">
       <div className="relative z-10 w-full max-w-5xl mx-auto px-8 grid md:grid-cols-2 gap-16 items-center">
         <div className="rise">
           <div className="flex items-center gap-2.5">
@@ -43,7 +43,7 @@ export default function LoginPage() {
             Acesso de usuário único. A AI planeja e propõe; nada é aplicado sem sua aprovação.
           </p>
         </div>
-        <form onSubmit={submit} className="rise border border-slate-800 bg-[#0f1524]/80 backdrop-blur rounded-xl p-8 space-y-4" style={{ animationDelay: "80ms" }} data-testid="login-form">
+        <form onSubmit={submit} className="rise border border-slate-800 bg-tone-panel/80 backdrop-blur rounded-xl p-8 space-y-4" style={{ animationDelay: "80ms" }} data-testid="login-form">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
             <LockKeyhole className="w-3.5 h-3.5" /> Entrar
           </div>

@@ -56,6 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildViews()
         drawBehindSystemBars()
+        getSharedPreferences(UI_PREFS, MODE_PRIVATE).getString(UI_BG, null)?.let { applyBackground(it, save = false) }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -244,12 +245,22 @@ class MainActivity : Activity() {
     }
 
     private fun runNativeAction(action: String) {
+        if (action.startsWith("bg:")) return applyBackground(action.removePrefix("bg:"), save = true)
         when (action) {
             "login" -> showCredentials()
             "logs" -> showLogs()
             "reload" -> web.reload()
             "restart" -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
         }
+    }
+
+    // The base tone chosen in the Harness appearance settings also paints the native screens.
+    private fun applyBackground(hex: String, save: Boolean) {
+        if (!Regex("#[0-9a-fA-F]{6}").matches(hex)) return
+        val color = Color.parseColor(hex)
+        root.setBackgroundColor(color)
+        window.navigationBarColor = color
+        if (save) getSharedPreferences(UI_PREFS, MODE_PRIVATE).edit().putString(UI_BG, hex).apply()
     }
 
     /**
@@ -400,5 +411,7 @@ class MainActivity : Activity() {
         const val REQUEST_SAVE = 44
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
+        const val UI_PREFS = "harness_ui"
+        const val UI_BG = "background"
     }
 }

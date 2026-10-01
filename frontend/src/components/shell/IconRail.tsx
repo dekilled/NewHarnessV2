@@ -15,7 +15,7 @@ export const IconRail = () => {
     </Tooltip>
   );
   return (
-    <aside className="w-14 shrink-0 border-r border-slate-800 bg-[#0d1220] flex flex-col items-center py-2 gap-1" data-testid="icon-rail">
+    <aside className="w-14 shrink-0 border-r border-slate-800 bg-tone-side flex flex-col items-center py-2 gap-1" data-testid="icon-rail">
       <Btn icon={PanelLeftOpen} label="Expandir barra lateral" id="expand" />
       <div className="w-6 h-px bg-slate-800 my-1" />
       <button data-testid="icon-rail-free-chat" onClick={() => setActiveProjectId(null)} title="Chat livre" className={`w-10 h-10 grid place-items-center rounded-lg transition-colors ${!activeProject ? "bg-indigo-500/15 text-indigo-300" : "text-slate-400 hover:bg-slate-800/70"}`}>

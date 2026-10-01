@@ -38,7 +38,7 @@ const AndroidAppMenu = () => (
     <DropdownMenuTrigger asChild>
       <button data-testid="mobile-app-menu-btn" aria-label="Menu do app" className="w-11 h-11 grid place-items-center text-slate-400"><MoreVertical className="w-4 h-4" /></button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-56 bg-[#0f1524] border-slate-800 text-slate-200" data-testid="mobile-app-menu">
+    <DropdownMenuContent align="end" className="w-56 bg-tone-panel border-slate-800 text-slate-200" data-testid="mobile-app-menu">
       {APP_MENU.map(({ action, label, icon: Icon }, i) => (
         <div key={action}>
           {i === 2 && <DropdownMenuSeparator className="bg-slate-800" />}
@@ -79,7 +79,7 @@ export const MobileShell = () => {
 
   return (
     <MobileChromeContext.Provider value={{ navHidden: hideNav, setNavHidden }}>
-    <div className="h-[100dvh] flex flex-col bg-[#0b0f19] text-slate-200 overflow-hidden" data-testid="mobile-shell">
+    <div className="h-[100dvh] flex flex-col bg-tone-app text-slate-200 overflow-hidden" data-testid="mobile-shell">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
       <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-slate-800/80 glass">
         <div className="flex items-center gap-2 h-10">
