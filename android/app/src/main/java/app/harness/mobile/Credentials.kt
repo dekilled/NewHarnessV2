@@ -20,6 +20,11 @@ class Credentials(context: Context) {
         get() = prefs.getBoolean("password_shown", false)
         set(v) = prefs.edit().putBoolean("password_shown", v).apply()
 
+    /** The user changed the password inside the Harness: the generated one no longer works. */
+    var passwordChanged: Boolean
+        get() = prefs.getBoolean("password_changed", false)
+        set(v) = prefs.edit().putBoolean("password_changed", v).apply()
+
     fun environment(): Map<String, String> = mapOf(
         "ADMIN_EMAIL" to adminEmail,
         "ADMIN_PASSWORD" to adminPassword,

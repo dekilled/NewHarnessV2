@@ -1,5 +1,5 @@
 import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Database, ImagePlus, Loader2, Mic, Paperclip, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -134,6 +134,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
     input.current?.focus();
   });
   const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<Pending[]>([]);
   const uploading = images.some((i) => !i.id && !i.failed);
 
@@ -246,6 +247,16 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2.5 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          {TOUCH && (
+            <>
+              <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
+                onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+              <button data-testid="composer-camera-btn" onClick={() => camera.current?.click()} aria-label="Tirar foto" title="Tirar foto"
+                className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+                <Camera className="w-4 h-4" />
+              </button>
+            </>
+          )}
           <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
             <Paperclip className="w-4 h-4" />
           </button>

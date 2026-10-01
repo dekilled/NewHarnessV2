@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
     private var pendingDownload: String? = null
+    private var pendingPhoto: Pair<java.io.File, Uri>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +97,14 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQUEST_SAVE) return saveDownload(data?.data.takeIf { resultCode == RESULT_OK })
+        if (requestCode == REQUEST_CAMERA) {
+            val photo = pendingPhoto
+            pendingPhoto = null
+            val ok = resultCode == RESULT_OK && photo != null && photo.first.length() > 0
+            fileCallback?.onReceiveValue(if (ok) arrayOf(photo!!.second) else null)
+            fileCallback = null
+            return
+        }
         if (requestCode != REQUEST_FILE) return super.onActivityResult(requestCode, resultCode, data)
         // Always answer the page, also on cancel: otherwise the input stops opening pickers.
         val uris = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
@@ -202,6 +211,12 @@ class MainActivity : Activity() {
 
     private fun showCredentials() {
         val creds = Credentials(this)
+        if (creds.passwordChanged) {
+            AlertDialog.Builder(this).setTitle(R.string.login_title)
+                .setMessage(getString(R.string.login_message_changed, creds.adminEmail))
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.login_title)
             .setMessage(getString(R.string.login_message, creds.adminEmail, creds.adminPassword))
@@ -246,6 +261,7 @@ class MainActivity : Activity() {
 
     private fun runNativeAction(action: String) {
         if (action.startsWith("bg:")) return applyBackground(action.removePrefix("bg:"), save = true)
+        if (action == "password-changed") return Credentials(this).let { it.passwordChanged = true }
         when (action) {
             "login" -> showCredentials()
             "logs" -> showLogs()
@@ -329,6 +345,22 @@ class MainActivity : Activity() {
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     fileCallback?.onReceiveValue(null)
                     fileCallback = callback
+                    // <input capture>: straight to the camera app.
+                    if (params.isCaptureEnabled && params.acceptTypes.any { it.isBlank() || it.startsWith("image") }) {
+                        val photo = CaptureProvider.newPhoto(this@MainActivity)
+                        val camera = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, photo.second)
+                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try {
+                            pendingPhoto = photo
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(camera, REQUEST_CAMERA)
+                            return true
+                        } catch (e: ActivityNotFoundException) {
+                            pendingPhoto = null
+                            Toast.makeText(this@MainActivity, R.string.no_camera, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     val intent = params.createIntent().addCategory(Intent.CATEGORY_OPENABLE)
                     if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     return try {
@@ -409,6 +441,7 @@ class MainActivity : Activity() {
         const val REQUEST_FILE = 42
         const val REQUEST_MIC = 43
         const val REQUEST_SAVE = 44
+        const val REQUEST_CAMERA = 45
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
         const val UI_PREFS = "harness_ui"

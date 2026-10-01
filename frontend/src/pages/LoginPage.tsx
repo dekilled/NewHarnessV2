@@ -1,12 +1,15 @@
 import { FormEvent, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Loader2, LockKeyhole } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
+import { LAST_EMAIL, useAuth } from "@/context/AuthContext";
+import { IN_ANDROID_APP } from "@/lib/nativeApp";
 import { errMsg } from "@/lib/api";
 
 export default function LoginPage() {
   const { user, login } = useAuth();
-  const [email, setEmail] = useState("");
+  // The last email used (or the app's admin account inside the Android app) comes prefilled.
+  const [email, setEmail] = useState(() => { try { return localStorage.getItem(LAST_EMAIL) || (IN_ANDROID_APP ? "admin@harness.app" : ""); } catch { return ""; } });
+  const [remember, setRemember] = useState(true);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,7 +21,7 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await login(email, password);
+      await login(email.trim(), password, remember);
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -47,10 +50,14 @@ export default function LoginPage() {
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
             <LockKeyhole className="w-3.5 h-3.5" /> Entrar
           </div>
-          <input data-testid="login-email-input" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email"
+          <input data-testid="login-email-input" type="email" name="username" autoComplete="username" required autoFocus={!email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email"
             className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition-colors" />
-          <input data-testid="login-password-input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="senha"
+          <input data-testid="login-password-input" type="password" name="password" autoComplete="current-password" required autoFocus={!!email} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="senha"
             className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition-colors" />
+          <label className="flex items-center gap-2 text-xs text-slate-400 select-none cursor-pointer">
+            <input data-testid="login-remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
+            Manter conectado neste aparelho (180 dias)
+          </label>
           {error && <div className="text-xs text-rose-300" data-testid="login-error">{error}</div>}
           <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Entrar

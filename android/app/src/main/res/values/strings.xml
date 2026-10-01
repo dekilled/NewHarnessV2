@@ -17,6 +17,8 @@
     <string name="restart">Reiniciar backend</string>
     <string name="logs">Logs do backend</string>
     <string name="no_file_picker">Nenhum app para escolher arquivos encontrado</string>
+    <string name="login_message_changed">E-mail: %1$s\n\nVocê trocou a senha dentro do Harness, então a senha gerada na instalação não vale mais. Use a sua senha nova.</string>
+    <string name="no_camera">Nenhum app de câmera encontrado</string>
     <string name="download_done">Arquivo salvo</string>
     <string name="download_failed">Não consegui salvar o arquivo (o link expira em 5 min — tente de novo)</string>
     <string name="no_mic_permission">Sem permissão de microfone: libere em Configurações do Android → Apps → Harness → Permissões</string>

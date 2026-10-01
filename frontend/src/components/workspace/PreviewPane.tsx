@@ -102,10 +102,13 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
 const LOCAL_HARNESS = ["127.0.0.1", "localhost"].includes(window.location.hostname);
 
 export const PreviewPane = () => {
-  const { activeProject, actionsVersion, liveProcess } = useApp();
+  const { activeProject, actionsVersion, liveProcess, activeFile } = useApp();
   const [source, setSource] = useState<"static" | "live">("static");
   const [appHealth, setAppHealth] = useState<Health | null>(null);
-  const [path, setPath] = useState("index.html");
+  // Static preview follows the file open in the editor: an .html file shows itself, anything
+  // else the nearest index.html of its folder (or above). The address bar still accepts any path.
+  const [staticPath, setStaticPath] = useState("index.html");
+  const [livePathInput, setLivePathInput] = useState("");
   const [key, setKey] = useState(0);
 
   const [token, setToken] = useState("");
@@ -122,15 +125,37 @@ export const PreviewPane = () => {
     return () => clearInterval(t);
   }, [activeProject]);
 
+  useEffect(() => {
+    if (!activeProject) return;
+    let cancelled = false;
+    const pick = async () => {
+      if (!activeFile) return "index.html";
+      if (/\.html?$/i.test(activeFile)) return activeFile;
+      const parts = activeFile.split("/").slice(0, -1);
+      for (let i = parts.length; i >= 0; i--) {
+        const candidate = [...parts.slice(0, i), "index.html"].join("/");
+        try {
+          await api.get(`/projects/${activeProject.id}/file`, { params: { path: candidate } });
+          return candidate;
+        } catch {}
+      }
+      return "index.html";
+    };
+    pick().then((p) => !cancelled && setStaticPath(p));
+    return () => { cancelled = true; };
+  }, [activeProject, activeFile]);
+
   if (!activeProject || !token) return null;
   const live = source === "live" && liveProcess;
   const appReady = !!appHealth?.ok;
   const appPort = appHealth?.port ?? liveProcess?.port;
-  const livePath = path === "index.html" ? "" : path.replace(/^\/+/, "");
+  const path = source === "live" ? livePathInput : staticPath;
+  const setPath = source === "live" ? setLivePathInput : setStaticPath;
+  const livePath = livePathInput.replace(/^\/+/, "");
   const direct = !!live && LOCAL_HARNESS && String(appPort) !== window.location.port;
   const src = live
     ? direct ? `http://127.0.0.1:${appPort}/${livePath}` : `${API}/px/${token}/${livePath}`
-    : `${API}/pv/${token}/${path}?v=${key}-${actionsVersion}`;
+    : `${API}/pv/${token}/${staticPath.replace(/^\/+/, "")}?v=${key}-${actionsVersion}`;
 
   return (
     <div className="h-full flex flex-col" data-testid="preview-pane">
@@ -144,7 +169,7 @@ export const PreviewPane = () => {
           ))}
         </div>
         <span className="text-[11px] text-slate-500 font-mono">/</span>
-        <input data-testid="preview-path-input" value={path} onChange={(e) => setPath(e.target.value)} className="flex-1 bg-transparent font-mono text-xs text-slate-200 focus:outline-none" />
+        <input data-testid="preview-path-input" value={path} placeholder={source === "live" ? "(raiz do app)" : "index.html"} onChange={(e) => setPath(e.target.value)} className="flex-1 bg-transparent font-mono text-xs text-slate-200 focus:outline-none" />
         <button data-testid="preview-reload-btn" onClick={() => setKey((k) => k + 1)} className="text-slate-400 hover:text-slate-100"><RefreshCw className="w-3.5 h-3.5" /></button>
         <a data-testid="preview-open-external" href={src} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-slate-100"><ExternalLink className="w-3.5 h-3.5" /></a>
       </div>

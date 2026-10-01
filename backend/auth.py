@@ -18,6 +18,8 @@ router = APIRouter(prefix="/api/auth")
 ALG = "HS256"
 ACCESS_MIN = 60
 REFRESH_DAYS = 7
+REMEMBER_DAYS = 180  # "Manter conectado"
+MIN_PASSWORD = 8
 MAX_FAILS = 5
 LOCK_MIN = 15
 PUBLIC_PATHS = {"/api/", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout"}
@@ -38,8 +40,13 @@ def verify_password(pw: str, hashed: str) -> bool:
     return bool(hashed) and bcrypt.checkpw(pw.encode(), hashed.encode())
 
 
-def _token(user_id: str, kind: str, delta: timedelta) -> str:
-    return jwt.encode({"sub": user_id, "type": kind, "exp": datetime.now(timezone.utc) + delta}, _secret(), algorithm=ALG)
+def _token(user_id: str, kind: str, delta: timedelta, pwv: int = 0) -> str:
+    # pwv = the user's password version: changing the password invalidates every older token.
+    return jwt.encode({"sub": user_id, "type": kind, "pwv": pwv, "exp": datetime.now(timezone.utc) + delta}, _secret(), algorithm=ALG)
+
+
+def _current(payload: dict, user: Optional[dict]) -> Optional[dict]:
+    return user if user and payload.get("pwv", 0) == user.get("pw_version", 0) else None
 
 
 def _is_https(request: Request) -> bool:
@@ -91,7 +98,7 @@ async def current_user(request: Request) -> Optional[dict]:
         try:
             payload = jwt.decode(token, _secret(), algorithms=[ALG])
             if payload.get("type") == "access":
-                return await db.users.find_one({"user_id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+                return _current(payload, await db.users.find_one({"user_id": payload["sub"]}, {"_id": 0, "password_hash": 0}))
         except jwt.InvalidTokenError:
             pass
     return None
@@ -114,6 +121,7 @@ def origin_ok(request: Request) -> bool:
 class LoginIn(BaseModel):
     email: str
     password: str
+    remember: bool = True
 
 
 def _ip(request: Request) -> str:
@@ -141,12 +149,18 @@ async def login(body: LoginIn, request: Request, response: Response):
         await audit("auth", f"Login falhou: {email}", ip=_ip(request))
         raise HTTPException(401, "Email ou senha inválidos")
     await db.login_attempts.delete_many({"identifier": ident})
-    access = _token(user["user_id"], "access", timedelta(minutes=ACCESS_MIN))
-    refresh_tok = _token(user["user_id"], "refresh", timedelta(days=REFRESH_DAYS))
-    _set_cookie(request, response, "access_token", access, ACCESS_MIN * 60)
-    _set_cookie(request, response, "refresh_token", refresh_tok, REFRESH_DAYS * 86400)
     await audit("auth", f"Login: {email}", ip=_ip(request))
-    return {**public_user(user), "access_token": access, "refresh_token": refresh_tok}
+    return {**public_user(user), **_issue(request, response, user, body.remember)}
+
+
+def _issue(request: Request, response: Response, user: dict, remember: bool) -> dict:
+    pwv = user.get("pw_version", 0)
+    days = REMEMBER_DAYS if remember else REFRESH_DAYS
+    access = _token(user["user_id"], "access", timedelta(minutes=ACCESS_MIN), pwv)
+    refresh_tok = _token(user["user_id"], "refresh", timedelta(days=days), pwv)
+    _set_cookie(request, response, "access_token", access, ACCESS_MIN * 60)
+    _set_cookie(request, response, "refresh_token", refresh_tok, days * 86400)
+    return {"access_token": access, "refresh_token": refresh_tok}
 
 
 class RefreshIn(BaseModel):
@@ -162,9 +176,10 @@ async def refresh(body: RefreshIn, request: Request, response: Response):
         payload = jwt.decode(token, _secret(), algorithms=[ALG])
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Refresh token inválido")
-    if payload.get("type") != "refresh" or not await db.users.find_one({"user_id": payload["sub"]}):
-        raise HTTPException(401, "Refresh token inválido")
-    access = _token(payload["sub"], "access", timedelta(minutes=ACCESS_MIN))
+    user = await db.users.find_one({"user_id": payload["sub"]}) if payload.get("type") == "refresh" else None
+    if not _current(payload, user):
+        raise HTTPException(401, "Sessão encerrada: entre de novo")
+    access = _token(payload["sub"], "access", timedelta(minutes=ACCESS_MIN), user.get("pw_version", 0))
     _set_cookie(request, response, "access_token", access, ACCESS_MIN * 60)
     return {"ok": True, "access_token": access}
 
@@ -182,6 +197,29 @@ async def me(request: Request):
     return public_user(request.state.user)
 
 
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+    remember: bool = True
+
+
+@router.post("/change-password")
+async def change_password(body: PasswordIn, request: Request, response: Response):
+    user = await db.users.find_one({"user_id": request.state.user["user_id"]})
+    if not verify_password(body.current, user.get("password_hash", "")):
+        await audit("auth", "Troca de senha recusada: senha atual errada", ip=_ip(request))
+        raise HTTPException(400, "Senha atual incorreta")
+    if len(body.new) < MIN_PASSWORD:
+        raise HTTPException(400, f"A nova senha precisa de pelo menos {MIN_PASSWORD} caracteres")
+    if body.new == body.current:
+        raise HTTPException(400, "A nova senha é igual à atual")
+    pwv = user.get("pw_version", 0) + 1
+    # password_changed: the startup seed no longer resets it to ADMIN_PASSWORD.
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"password_hash": hash_password(body.new), "pw_version": pwv, "password_changed": True}})
+    await audit("auth", "Senha alterada (outras sessões encerradas)", ip=_ip(request))
+    return {"ok": True, **_issue(request, response, {**user, "pw_version": pwv}, body.remember)}
+
+
 async def seed_admin():
     email = os.environ["ADMIN_EMAIL"].strip().lower()
     pw = os.environ["ADMIN_PASSWORD"]
@@ -189,7 +227,7 @@ async def seed_admin():
     if not existing:
         await db.users.insert_one({"user_id": f"user_{uuid.uuid4().hex[:12]}", "email": email, "name": "Admin", "role": "admin",
                                    "password_hash": hash_password(pw), "created_at": datetime.now(timezone.utc)})
-    elif not verify_password(pw, existing.get("password_hash", "")):
+    elif not existing.get("password_changed") and not verify_password(pw, existing.get("password_hash", "")):
         await db.users.update_one({"email": email}, {"$set": {"password_hash": hash_password(pw)}})
     await db.users.create_index("email", unique=True)
     await db.users.create_index("user_id", unique=True)
