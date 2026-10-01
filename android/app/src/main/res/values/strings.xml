@@ -17,5 +17,7 @@
     <string name="restart">Reiniciar backend</string>
     <string name="logs">Logs do backend</string>
     <string name="no_file_picker">Nenhum app para escolher arquivos encontrado</string>
+    <string name="download_done">Arquivo salvo</string>
+    <string name="download_failed">Não consegui salvar o arquivo (o link expira em 5 min — tente de novo)</string>
     <string name="no_mic_permission">Sem permissão de microfone: libere em Configurações do Android → Apps → Harness → Permissões</string>
 </resources>

@@ -12,7 +12,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
 from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
 
-TOKEN_PATHS = ("/api/pv/", "/api/px/")
+TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
 from core import Provider, Settings, db  # noqa: E402
 from github import router as github_router  # noqa: E402

@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from typing import Optional
 
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 import processes as pm
 import workspace_runtime as wr
-from auth import preview_token, verify_preview
+from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
 
@@ -198,6 +199,86 @@ async def file_save(pid: str, body: SaveIn):
     wr.write_file(p.folder, body.path, body.content)
     await audit("file", f"Edição manual aprovada: {body.path}", pid, origin="user")
     return {"ok": True, "hash": wr.sha(body.content)}
+
+
+class PathIn(BaseModel):
+    path: str
+
+
+class MoveIn(BaseModel):
+    src: str
+    dst: str
+
+
+@router.post("/projects/{pid}/fs/file")
+async def fs_new_file(pid: str, body: PathIn):
+    p = await get_project(pid)
+    wr.create_entry(p.folder, body.path, is_dir=False)
+    await audit("file", f"Arquivo criado: {body.path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.post("/projects/{pid}/fs/dir")
+async def fs_new_dir(pid: str, body: PathIn):
+    p = await get_project(pid)
+    wr.create_entry(p.folder, body.path, is_dir=True)
+    await audit("file", f"Pasta criada: {body.path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.post("/projects/{pid}/fs/move")
+async def fs_move(pid: str, body: MoveIn):
+    p = await get_project(pid)
+    wr.move_entry(p.folder, body.src, body.dst)
+    await audit("file", f"Movido: {body.src} → {body.dst}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.delete("/projects/{pid}/fs")
+async def fs_delete(pid: str, path: str):
+    p = await get_project(pid)
+    wr.remove_entry(p.folder, path)
+    await audit("file", f"Excluído: {path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.get("/projects/{pid}/download-token")
+async def get_download_token(pid: str, path: str):
+    p = await get_project(pid)
+    wr._entry(p.folder, path)
+    return {"url": f"/api/dl/{download_token({'pid': pid, 'path': path})}"}
+
+
+@router.get("/attachments/{aid}/download-token")
+async def get_attachment_download_token(aid: str):
+    from media import load_attachment
+    await load_attachment(aid)
+    return {"url": f"/api/dl/{download_token({'att': aid})}"}
+
+
+@router.get("/dl/{token}")
+async def download(token: str, bg: BackgroundTasks):
+    t = verify_download(token)
+    if not t:
+        raise HTTPException(401, "Link de download inválido ou expirado")
+    if "att" in t:
+        from media import ATTACH_DIR, load_attachment
+        doc = await load_attachment(t["att"])
+        name = doc.get("name") or "arquivo"
+        if doc.get("type", "image") == "image" and "." not in name:
+            name += "." + doc["mime"].split("/")[-1]
+        return FileResponse(ATTACH_DIR / t["att"], media_type="application/octet-stream", filename=name, headers=SANDBOX_HEADERS)
+    p = await get_project(t["pid"])
+    target = wr._entry(p.folder, t["path"])
+    if target.is_dir():
+        import tempfile
+        from pathlib import Path
+        fd, tmp = tempfile.mkstemp(suffix=".zip")
+        os.close(fd)
+        wr.zip_dir(p.folder, t["path"], Path(tmp))
+        bg.add_task(os.unlink, tmp)
+        return FileResponse(tmp, media_type="application/zip", filename=f"{target.name}.zip", headers=SANDBOX_HEADERS)
+    return FileResponse(target, media_type="application/octet-stream", filename=target.name, headers=SANDBOX_HEADERS)
 
 
 @router.get("/projects/{pid}/preview-token")

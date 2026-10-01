@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import shutil
 import re
 import resource
 import shlex
@@ -318,3 +319,64 @@ async def run_command(folder: str, command: str, profile: str) -> dict:
         "stderr": err.decode("utf-8", "replace")[:MAX_OUTPUT],
         "duration_ms": dur,
     }
+
+
+def _entry(folder: str, rel: str) -> Path:
+    """An existing file/folder inside the project, never the project root itself."""
+    p = safe_path(folder, rel)
+    if p == project_root(folder):
+        raise HTTPException(400, "Operação não permitida na raiz do projeto")
+    if not p.exists() and not p.is_symlink():
+        raise HTTPException(404, "Arquivo ou pasta não encontrado")
+    return p
+
+
+def create_entry(folder: str, rel: str, is_dir: bool):
+    p = safe_path(folder, rel)
+    if p == project_root(folder) or not Path(rel.strip().strip("/")).name:
+        raise HTTPException(400, "Nome inválido")
+    if p.exists():
+        raise HTTPException(409, "Já existe um arquivo ou pasta com esse nome")
+    if is_dir:
+        base = project_root(folder)
+        missing = [d for d in [p, *p.parents] if base in d.parents and not d.exists()]
+        p.mkdir(parents=True)
+        for d in missing:
+            own(d)
+    else:
+        write_bytes(folder, rel, b"")
+
+
+def move_entry(folder: str, src: str, dst: str):
+    a = _entry(folder, src)
+    b = safe_path(folder, dst)
+    if b == project_root(folder):
+        raise HTTPException(400, "Destino inválido")
+    if a.is_dir() and (b == a or a in b.parents):
+        raise HTTPException(400, "Não dá para mover uma pasta para dentro dela mesma")
+    if b.exists():
+        raise HTTPException(409, "Já existe um arquivo ou pasta no destino")
+    if not b.parent.is_dir():
+        raise HTTPException(400, "A pasta de destino não existe")
+    a.rename(b)
+
+
+def remove_entry(folder: str, rel: str):
+    p = _entry(folder, rel)
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p)
+    else:
+        p.unlink()
+
+
+def zip_dir(folder: str, rel: str, out: Path):
+    """Zips a project folder (symlinks and ignored dirs like node_modules left out)."""
+    import zipfile
+
+    d = _entry(folder, rel)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(d.rglob("*")):
+            parts = f.relative_to(d).parts
+            if f.is_symlink() or any(x in IGNORED_DIRS for x in parts) or not f.is_file():
+                continue
+            z.write(f, str(Path(d.name, *parts)))

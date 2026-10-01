@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, FolderInput, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
-import { api, authBlobUrl, errMsg } from "@/lib/api";
+import { api, authBlobUrl, downloadAttachment, errMsg } from "@/lib/api";
 import { IN_ANDROID_APP } from "@/lib/nativeApp";
 import { useApp } from "@/context/AppContext";
 
@@ -47,7 +47,9 @@ export const ImageLightbox = ({ path, name, attachmentId, onClose }: { path: str
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderInput className="w-4 h-4" />} Salvar no projeto
           </button>
         )}
-        {url && !IN_ANDROID_APP && <a className={btn} href={url} download={name || "imagem"} aria-label="Baixar"><Download className="w-4 h-4" /></a>}
+        {attachmentId ? (
+          <button className={btn} onClick={() => downloadAttachment(attachmentId, name || "imagem").catch((e) => toast.error(errMsg(e)))} aria-label="Baixar" data-testid="lightbox-download"><Download className="w-4 h-4" /></button>
+        ) : url && !IN_ANDROID_APP && <a className={btn} href={url} download={name || "imagem"} aria-label="Baixar"><Download className="w-4 h-4" /></a>}
         <button className={btn} onClick={onClose} aria-label="Fechar" data-testid="lightbox-close"><X className="w-4 h-4" /></button>
       </div>
       <div className={`flex-1 min-h-0 ${zoom ? "overflow-auto" : "grid place-items-center overflow-hidden"} p-2`}>

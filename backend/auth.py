@@ -64,6 +64,20 @@ def verify_preview(token: str) -> Optional[str]:
         return None
 
 
+def download_token(target: dict) -> str:
+    """Short-lived link for one download (project file/folder or attachment): opened by the Android
+    downloader, which has no access to the page's login token."""
+    return jwt.encode({**target, "type": "download", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}, _secret(), algorithm=ALG)
+
+
+def verify_download(token: str) -> Optional[dict]:
+    try:
+        p = jwt.decode(token, _secret(), algorithms=[ALG])
+        return p if p.get("type") == "download" else None
+    except jwt.InvalidTokenError:
+        return None
+
+
 def public_user(u: dict) -> dict:
     return {"user_id": u["user_id"], "email": u["email"], "name": u.get("name", ""), "role": u.get("role", "admin"), "picture": u.get("picture", "")}
 

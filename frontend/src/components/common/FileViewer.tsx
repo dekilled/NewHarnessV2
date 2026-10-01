@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, FileText, FolderInput, Loader2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
-import { api, authBlobUrl, errMsg, fmtSize } from "@/lib/api";
-import { IN_ANDROID_APP } from "@/lib/nativeApp";
+import { api, downloadAttachment, errMsg, fmtSize } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 
 type Doc = { id: string; name: string; size: number; type: string; text: string };
@@ -12,13 +11,11 @@ type Doc = { id: string; name: string; size: number; type: string; text: string 
 export const FileViewer = ({ id, onClose }: { id: string; onClose: () => void }) => {
   const { activeProject } = useApp();
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api.get(`/attachments/${id}/text`).then(({ data }) => setDoc(data), (e) => toast.error(errMsg(e)));
-    if (!IN_ANDROID_APP) authBlobUrl(`/attachments/${id}`).then(setUrl, () => {});
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -55,7 +52,7 @@ export const FileViewer = ({ id, onClose }: { id: string; onClose: () => void })
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderInput className="w-4 h-4" />}<span className="hidden sm:inline">Salvar no projeto</span>
           </button>
         )}
-        {url && <a className={btn} href={url} download={doc?.name || "arquivo"} aria-label="Baixar"><Download className="w-4 h-4" /></a>}
+        <button className={btn} onClick={() => downloadAttachment(id, doc?.name || "arquivo").catch((e) => toast.error(errMsg(e)))} aria-label="Baixar" data-testid="file-viewer-download"><Download className="w-4 h-4" /></button>
         <button className={btn} onClick={onClose} aria-label="Fechar" data-testid="file-viewer-close"><X className="w-4 h-4" /></button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto px-3 pb-6">

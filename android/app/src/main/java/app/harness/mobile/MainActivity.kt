@@ -22,6 +22,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebMessage
 import android.webkit.WebMessagePort
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
     private var nativePort: WebMessagePort? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
+    private var pendingDownload: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,12 +94,50 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_SAVE) return saveDownload(data?.data.takeIf { resultCode == RESULT_OK })
         if (requestCode != REQUEST_FILE) return super.onActivityResult(requestCode, resultCode, data)
         // Always answer the page, also on cancel: otherwise the input stops opening pickers.
         val uris = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
             ?: data?.clipData?.takeIf { resultCode == RESULT_OK }?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
         fileCallback?.onReceiveValue(uris)
         fileCallback = null
+    }
+
+    // Downloads (files, folders as .zip, attachments) come from short-lived /api/dl/ links of the local
+    // backend. The user picks where to save with the system picker: no storage permission needed.
+    private fun startDownload(url: String, contentDisposition: String?, mimeType: String?) {
+        val uri = Uri.parse(url)
+        if (uri.host != "127.0.0.1" || uri.port != HarnessService.PORT || uri.path?.startsWith("/api/dl/") != true) return
+        pendingDownload = url
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream")
+            .putExtra(Intent.EXTRA_TITLE, URLUtil.guessFileName(url, contentDisposition, mimeType))
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_SAVE)
+        } catch (e: ActivityNotFoundException) {
+            pendingDownload = null
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveDownload(target: Uri?) {
+        val url = pendingDownload ?: return
+        pendingDownload = null
+        if (target == null) return
+        Thread {
+            val ok = runCatching {
+                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                try {
+                    if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+                    conn.inputStream.use { input -> contentResolver.openOutputStream(target)!!.use { input.copyTo(it) } }
+                } finally {
+                    conn.disconnect()
+                }
+            }.onFailure { RuntimeLayout(this).appendWebLog("download falhou: $it") }.isSuccess
+            runOnUiThread { Toast.makeText(this, if (ok) R.string.download_done else R.string.download_failed, Toast.LENGTH_SHORT).show() }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -246,6 +286,7 @@ class MainActivity : Activity() {
             settings.allowFileAccess = false
             settings.mediaPlaybackRequiresUserGesture = false // "read answers aloud" starts after the reply arrives
             settings.userAgentString = "${settings.userAgentString} $USER_AGENT_TAG"
+            setDownloadListener { url, _, contentDisposition, mimeType, _ -> startDownload(url, contentDisposition, mimeType) }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url.host == "127.0.0.1") return false
@@ -356,6 +397,7 @@ class MainActivity : Activity() {
         const val CHANNEL_HELLO = "harness-app-port"
         const val REQUEST_FILE = 42
         const val REQUEST_MIC = 43
+        const val REQUEST_SAVE = 44
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
     }

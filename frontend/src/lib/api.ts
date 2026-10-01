@@ -135,3 +135,19 @@ export const extractVars = (template: string): string[] =>
 
 export const renderTemplate = (template: string, vals: Record<string, string>) =>
   template.replace(/\{\{\s*([\w\u00C0-\u017F]+)\s*\}\}/g, (_, k) => vals[k] ?? "");
+
+/** Starts a download from a short-lived /api/dl/... link (works in browsers and, through the native
+ * download handler, in the Android app). */
+export const startDownload = (url: string, name: string) => {
+  const a = document.createElement("a");
+  a.href = `${BACKEND_URL}${url}`;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+export const downloadAttachment = async (id: string, name: string) => {
+  const { data } = await api.get(`/attachments/${id}/download-token`);
+  startDownload(data.url, name);
+};
