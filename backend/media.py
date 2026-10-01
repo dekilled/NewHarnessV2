@@ -48,8 +48,81 @@ async def read_upload(upload: UploadFile) -> bytes:
     return data
 
 
+MAX_TEXT_BYTES = 1 << 20
+MAX_EXTRACT_CHARS = 400_000
+
+
 def public(doc: dict) -> dict:
-    return {"id": doc["_id"], "mime": doc["mime"], "name": doc.get("name", ""), "size": doc["size"], "kind": doc.get("kind", "upload")}
+    return {"id": doc["_id"], "mime": doc["mime"], "name": doc.get("name", ""), "size": doc["size"], "kind": doc.get("kind", "upload"),
+            "type": doc.get("type", "image")}
+
+
+def as_text(data: bytes) -> Optional[str]:
+    """The bytes as text when they are UTF-8 text (code, markdown, csv, logs…), else None."""
+    if b"\x00" in data[:8192]:
+        return None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+
+
+def pdf_text(data: bytes) -> str:
+    import io
+
+    from pypdf import PdfReader
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        pages = []
+        for i, page in enumerate(reader.pages):
+            pages.append(f"--- página {i + 1} ---\n{page.extract_text() or ''}")
+            if sum(len(p) for p in pages) > MAX_EXTRACT_CHARS:
+                break
+    except Exception as e:
+        raise HTTPException(415, f"Não consegui ler o PDF: {str(e)[:120]}")
+    text = "\n".join(pages).strip()
+    if not text.replace("-", "").replace("página", "").strip(" \n0123456789"):
+        raise HTTPException(415, "O PDF não tem texto extraível (provavelmente é escaneado)")
+    return text[:MAX_EXTRACT_CHARS]
+
+
+async def store_file(data: bytes, name: str) -> dict:
+    """Any chat attachment: images (for vision), PDFs and text/code files (their text goes to the model)."""
+    if sniff_image(data):
+        return await store_image(data, name)
+    if data.startswith(b"%PDF-"):
+        typ, mime, text = "pdf", "application/pdf", pdf_text(data)
+    else:
+        text = as_text(data)
+        if text is None:
+            raise HTTPException(415, "Tipo não suportado: envie imagens, PDFs ou arquivos de texto/código")
+        if len(data) > MAX_TEXT_BYTES:
+            raise HTTPException(413, f"Arquivo de texto maior que {MAX_TEXT_BYTES >> 20} MB")
+        typ, mime = "text", "text/plain; charset=utf-8"
+    ATTACH_DIR.mkdir(parents=True, exist_ok=True)
+    aid = uuid.uuid4().hex
+    (ATTACH_DIR / aid).write_bytes(data)
+    (ATTACH_DIR / f"{aid}.txt").write_text(text, encoding="utf-8")
+    doc = {"_id": aid, "mime": mime, "type": typ, "name": (name or ("documento.pdf" if typ == "pdf" else "arquivo.txt"))[:120], "size": len(data),
+           "kind": "upload", "chars": len(text), "created_at": now_iso()}
+    await db.attachments.insert_one(doc)
+    return public(doc)
+
+
+async def load_attachment(aid: str) -> dict:
+    if not ID_RE.match(aid or ""):
+        raise HTTPException(404, "Anexo não encontrado")
+    doc = await db.attachments.find_one({"_id": aid})
+    if not doc or not (ATTACH_DIR / aid).is_file():
+        raise HTTPException(404, "Anexo não encontrado")
+    return doc
+
+
+def attachment_text(aid: str) -> str:
+    path = ATTACH_DIR / f"{aid}.txt"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
 async def store_image(data: bytes, name: str, kind: str = "upload") -> dict:
@@ -91,13 +164,27 @@ def free_path(folder: str, rel: str) -> str:
 
 @router.post("/attachments")
 async def upload_attachment(file: UploadFile = File(...)):
-    return await store_image(await read_upload(file), safe_name(file.filename or "", "imagem"))
+    return await store_file(await read_upload(file), safe_name(file.filename or "", "arquivo"))
 
 
 @router.get("/attachments/{aid}")
 async def get_attachment(aid: str):
-    _, doc = await load_image(aid)
-    return FileResponse(ATTACH_DIR / aid, media_type=doc["mime"], headers=SAFE_HEADERS)
+    doc = await load_attachment(aid)
+    if doc.get("type", "image") == "image":
+        return FileResponse(ATTACH_DIR / aid, media_type=doc["mime"], headers=SAFE_HEADERS)
+    # Documents are only ever downloaded, never rendered by the app's origin.
+    return FileResponse(ATTACH_DIR / aid, media_type="application/octet-stream", filename=doc.get("name") or "arquivo", headers=SAFE_HEADERS)
+
+
+@router.get("/attachments/{aid}/meta")
+async def attachment_meta(aid: str):
+    return public(await load_attachment(aid))
+
+
+@router.get("/attachments/{aid}/text")
+async def get_attachment_text(aid: str):
+    doc = await load_attachment(aid)
+    return {**public(doc), "text": attachment_text(aid)}
 
 
 class SaveIn(BaseModel):
@@ -107,9 +194,11 @@ class SaveIn(BaseModel):
 
 @router.post("/attachments/{aid}/save-to-project")
 async def save_to_project(aid: str, body: SaveIn):
-    data, doc = await load_image(aid)
+    doc = await load_attachment(aid)
+    data = (ATTACH_DIR / aid).read_bytes()
     p = await get_project(body.project_id)
-    rel = (body.path or f"assets/{safe_name(doc.get('name', ''), 'imagem.' + EXT[doc['mime']])}").strip().lstrip("/")
+    fallback = "imagem." + EXT[doc["mime"]] if doc["mime"] in EXT else "arquivo"
+    rel = (body.path or f"{'assets' if doc.get('type', 'image') == 'image' else 'docs'}/{safe_name(doc.get('name', ''), fallback)}").strip().lstrip("/")
     rel = free_path(p.folder, rel)
     wr.write_bytes(p.folder, rel, data)
     await audit("file", f"Imagem salva no projeto: {rel}", p.id, origin="user")

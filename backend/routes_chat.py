@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import MODE_TASK, complete, resolve, stream_chat
-from media import load_image
+from media import ATTACH_DIR, attachment_text, load_attachment
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
@@ -85,6 +85,22 @@ class ChatIn(BaseModel):
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
 
 
+MAX_FILE_CONTEXT = 120_000
+
+
+def file_blocks(files: list[dict]) -> str:
+    """Attached documents as delimited blocks after the message, within a total character budget."""
+    out, left = [], MAX_FILE_CONTEXT
+    for d in files:
+        name = re.sub(r'["<>\n]', "", d.get("name", "arquivo"))[:100]
+        text = attachment_text(d["_id"])
+        cut = text[:max(left, 0)]
+        note = "" if len(cut) == len(text) else f"\n[... cortado: {len(text) - len(cut)} caracteres não enviados]"
+        out.append(f'\n\n<<<ARQUIVO nome="{name}">>>\n{cut}{note}\n<<<FIM>>>')
+        left -= len(cut)
+    return "".join(out)
+
+
 def sse(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
@@ -130,7 +146,9 @@ async def chat(sid: str, body: ChatIn):
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
     task = "rag" if (mode == "chat" and body.use_rag and project) else MODE_TASK[mode]
-    images = [await load_image(a) for a in body.attachments]
+    docs = [await load_attachment(a) for a in body.attachments]
+    images = [((ATTACH_DIR / d["_id"]).read_bytes(), d) for d in docs if d.get("type", "image") == "image"]
+    files = [d for d in docs if d.get("type", "image") != "image"]
     # Turns with images go to the "vision" route when one is configured (the chat model may not see).
     vision = settings.routing.get("vision")
     if images and vision and vision.provider_id:
@@ -157,17 +175,28 @@ async def chat(sid: str, body: ChatIn):
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
-    note = {"user": "[imagem anexada]", "assistant": "[imagem gerada]"}
-    past = [{"role": m["role"], "content": (m["content"] + "\n" + note[m["role"]]).strip() if m.get("attachments") else m["content"]} for m in history]
-    current: str | list = body.content
+    past = [{"role": m["role"], "content": m["content"]} for m in history]
+    ids = [a for m in history for a in m.get("attachments") or []]
+    if ids:
+        kinds = {d["_id"]: d for d in await db.attachments.find({"_id": {"$in": ids}}).to_list(500)}
+        for item, m in zip(past, history):
+            notes = []
+            for a in m.get("attachments") or []:
+                d = kinds.get(a, {})
+                if d.get("type", "image") != "image":
+                    notes.append(f"[arquivo anexado: {d.get('name', 'arquivo')}]")
+                else:
+                    notes.append("[imagem gerada]" if m["role"] == "assistant" else "[imagem anexada]")
+            item["content"] = (item["content"] + "\n" + " ".join(notes)).strip()
+    current: str | list = (body.content or ("Veja o(s) arquivo(s) anexado(s)." if files else "")) + file_blocks(files)
     if images:
-        current = [{"type": "text", "text": body.content or "Descreva a imagem."}] + [
+        current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
     msgs = [{"role": "system", "content": system}] + past + [{"role": "user", "content": current}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
     if session.title == "Nova sessão":
-        upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or "Imagem"
+        upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or (docs[0].get("name") if docs else "") or "Anexo"
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():

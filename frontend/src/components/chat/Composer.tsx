@@ -12,6 +12,7 @@ import type { Skill } from "@/lib/types";
 import { toast } from "@/components/ui/sonner";
 import { errMsg, uploadAttachment } from "@/lib/api";
 import { transcribe } from "@/lib/voice";
+import { FileChip } from "@/components/common/FileViewer";
 
 const SWIPE_MIN = 24;
 // Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
@@ -72,8 +73,13 @@ const ComposerHandle = () => {
   );
 };
 
-type Pending = { key: string; preview: string; id?: string; failed?: boolean };
+// An attachment being uploaded: images show a preview, documents a chip.
+type Pending = { key: string; preview?: string; name: string; size: number; type?: string; id?: string; failed?: boolean };
 const MAX_IMAGES = 6;
+const DOC_ACCEPT = "image/*,.pdf,.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.yml,.yaml,.toml,.ini,.env,.sh,.sql,.py,.js,.jsx,.ts,.tsx,.html,.css,.scss,.java,.kt,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.swift,.dart,.lua,text/*";
+// Pasting more than this becomes a "colado-N.txt" attachment instead of flooding the composer.
+const BIG_PASTE_CHARS = 4000;
+const BIG_PASTE_LINES = 80;
 export const IMAGE_CMD = /^\/imagem(\s+|$)/i;
 const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 const RECORD_TYPE = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => CAN_RECORD && MediaRecorder.isTypeSupported(t));
@@ -131,17 +137,19 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   const [images, setImages] = useState<Pending[]>([]);
   const uploading = images.some((i) => !i.id && !i.failed);
 
-  // Images upload as soon as they are picked/pasted; the message only carries their ids.
-  const addImages = (files: File[]) => {
+  // Files upload as soon as they are picked/pasted; the message only carries their ids.
+  const pasteSeq = useRef(0);
+  const addFiles = (files: File[]) => {
     const room = MAX_IMAGES - images.length;
-    if (files.length > room) toast.warning(`Até ${MAX_IMAGES} imagens por mensagem`);
-    files.filter((f) => f.type.startsWith("image/")).slice(0, Math.max(0, room)).forEach((file) => {
+    if (files.length > room) toast.warning(`Até ${MAX_IMAGES} anexos por mensagem`);
+    files.slice(0, Math.max(0, room)).forEach((file) => {
       const key = `${Date.now()}-${Math.random()}`;
-      setImages((prev) => [...prev, { key, preview: URL.createObjectURL(file) }]);
+      const isImage = file.type.startsWith("image/");
+      setImages((prev) => [...prev, { key, preview: isImage ? URL.createObjectURL(file) : undefined, name: file.name, size: file.size, type: isImage ? "image" : file.name.toLowerCase().endsWith(".pdf") ? "pdf" : "text" }]);
       uploadAttachment(file).then(
-        (a) => setImages((prev) => prev.map((i) => (i.key === key ? { ...i, id: a.id } : i))),
+        (a) => setImages((prev) => prev.map((i) => (i.key === key ? { ...i, id: a.id, type: a.type } : i))),
         (e) => {
-          toast.error(errMsg(e));
+          toast.error(`${file.name}: ${errMsg(e)}`);
           setImages((prev) => prev.map((i) => (i.key === key ? { ...i, failed: true } : i)));
         },
       );
@@ -149,14 +157,29 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   };
   const removeImage = (key: string) =>
     setImages((prev) => prev.filter((i) => {
-      if (i.key === key) URL.revokeObjectURL(i.preview);
+      if (i.key === key && i.preview) URL.revokeObjectURL(i.preview);
       return i.key !== key;
     }));
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+    const files = Array.from(e.clipboardData.files);
     if (files.length) {
       e.preventDefault();
-      addImages(files);
+      return addFiles(files);
+    }
+    const pasted = e.clipboardData.getData("text/plain");
+    if (pasted.length > BIG_PASTE_CHARS || pasted.split("\n").length > BIG_PASTE_LINES) {
+      e.preventDefault();
+      const name = `colado-${++pasteSeq.current}.txt`;
+      addFiles([new File([pasted], name, { type: "text/plain" })]);
+      toast.message(`Texto grande colado como anexo (${name})`, {
+        action: {
+          label: "Colar no texto",
+          onClick: () => {
+            setImages((prev) => prev.filter((i) => i.name !== name));
+            setText((prev) => prev + pasted);
+          },
+        },
+      });
     }
   };
 
@@ -181,7 +204,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
     setText("");
     if (generating) return onSend(`/imagem ${text.replace(IMAGE_CMD, "").trim()}`, []);
     onSend(text.trim(), ready);
-    images.forEach((i) => URL.revokeObjectURL(i.preview));
+    images.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
     setImages([]);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -197,7 +220,9 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
       <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
         {images.length > 0 && (
           <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
-            {images.map((i) => (
+            {images.map((i) => !i.preview ? (
+              <FileChip key={i.key} name={i.name} size={i.size} type={i.type} busy={!i.id && !i.failed} failed={i.failed} onRemove={() => removeImage(i.key)} testId="composer-file-chip" />
+            ) : (
               <div key={i.key} className="relative shrink-0">
                 <img src={i.preview} alt="" className={`w-14 h-14 rounded-md object-cover border ${i.failed ? "border-rose-500 opacity-50" : "border-slate-700"}`} />
                 {!i.id && !i.failed && <div className="absolute inset-0 grid place-items-center bg-black/50 rounded-md"><Loader2 className="w-4 h-4 animate-spin text-white" /></div>}
@@ -219,9 +244,9 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
         <div className="flex items-center gap-2 px-2.5 pb-2">
-          <input ref={picker} type="file" accept="image/*" multiple className="hidden" data-testid="composer-file-input"
-            onChange={(e) => { addImages(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar imagem" title="Anexar imagem" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+          <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
             <Paperclip className="w-4 h-4" />
           </button>
           {canGenerate && (

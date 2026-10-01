@@ -58,12 +58,28 @@ export const authBlobUrl = (path: string) => {
 };
 export const forgetBlobUrl = (path: string) => blobUrls.delete(path);
 
+export type AttachmentMeta = { id: string; mime: string; name: string; size: number; type: "image" | "text" | "pdf" };
+
+// Attachment metadata (is it an image or a document?), cached for the page's lifetime.
+const metas = new Map<string, Promise<AttachmentMeta>>();
+export const attachmentMeta = (id: string) => {
+  if (!metas.has(id)) {
+    const p = api.get(`/attachments/${id}/meta`).then(({ data }) => data as AttachmentMeta);
+    p.catch(() => metas.delete(id));
+    metas.set(id, p);
+  }
+  return metas.get(id)!;
+};
+
 export const uploadAttachment = async (file: File) => {
   const form = new FormData();
   form.append("file", file);
   const { data } = await api.post("/attachments", form);
-  return data as { id: string; mime: string; name: string; size: number };
+  metas.set(data.id, Promise.resolve(data));
+  return data as AttachmentMeta;
 };
+
+export const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
 export const errMsg = (e: any): string => {
   const d = e?.response?.data?.detail;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2 } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
@@ -9,6 +9,8 @@ import { CitationSheet } from "./CitationSheet";
 import type { Action, Message } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
+import { FileChip, FileViewer } from "@/components/common/FileViewer";
+import { attachmentMeta, type AttachmentMeta } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
@@ -108,16 +110,26 @@ const SpeakButton = ({ msg }: { msg: Message }) => {
 };
 
 /** Thumbnails of a message's images; tapping one opens it full screen. */
+const AttachmentItem = ({ id, single, onOpen }: { id: string; single: boolean; onOpen: (m: AttachmentMeta) => void }) => {
+  const [meta, setMeta] = useState<AttachmentMeta | null>(null);
+  useEffect(() => {
+    attachmentMeta(id).then(setMeta, () => setMeta({ id, mime: "", name: "anexo indisponível", size: 0, type: "text" }));
+  }, [id]);
+  if (!meta) return <div className="w-28 h-14 rounded-lg border border-slate-800 bg-slate-900/50 animate-pulse" />;
+  if (meta.type === "image")
+    return <AuthImage path={`/attachments/${id}`} onClick={() => onOpen(meta)} testId={`message-image-${id}`}
+      className={`${single ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-slate-800`} />;
+  return <FileChip name={meta.name} size={meta.size || undefined} type={meta.type} onClick={meta.mime ? () => onOpen(meta) : undefined} testId={`message-file-${id}`} />;
+};
+
 const Attachments = ({ ids }: { ids?: string[] }) => {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<AttachmentMeta | null>(null);
   if (!ids?.length) return null;
   return (
     <div className="flex flex-wrap gap-2 mb-2" data-testid="message-attachments">
-      {ids.map((id) => (
-        <AuthImage key={id} path={`/attachments/${id}`} onClick={() => setOpen(id)} testId={`message-image-${id}`}
-          className={`${ids.length === 1 ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-slate-800`} />
-      ))}
-      {open && <ImageLightbox path={`/attachments/${open}`} attachmentId={open} onClose={() => setOpen(null)} />}
+      {ids.map((id) => <AttachmentItem key={id} id={id} single={ids.length === 1} onOpen={setOpen} />)}
+      {open?.type === "image" && <ImageLightbox path={`/attachments/${open.id}`} name={open.name} attachmentId={open.id} onClose={() => setOpen(null)} />}
+      {open && open.type !== "image" && <FileViewer id={open.id} onClose={() => setOpen(null)} />}
     </div>
   );
 };
