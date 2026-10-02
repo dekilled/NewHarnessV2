@@ -7,6 +7,7 @@ import { EmbeddingSection } from "@/components/settings/EmbeddingSection";
 import { ImageGenSection } from "@/components/settings/ImageGenSection";
 import { VoiceSection } from "@/components/settings/VoiceSection";
 import { AccountSection } from "@/components/settings/AccountSection";
+import { BackupSection } from "@/components/settings/BackupSection";
 import { PersonaSection } from "@/components/settings/PersonaSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
@@ -23,6 +24,7 @@ const TABS = [
   { key: "sandbox", label: "Sandbox", el: <SandboxSection /> },
   { key: "github", label: "GitHub", el: <GitHubSection /> },
   { key: "account", label: "Conta", el: <AccountSection /> },
+  { key: "backup", label: "Backup", el: <BackupSection /> },
 ];
 
 export default function SettingsPage() {

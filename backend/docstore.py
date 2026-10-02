@@ -371,6 +371,21 @@ class DocStore:
             raise AttributeError(name)
         return self[name]
 
+    # ---- raw table access, for backups (rows are kept exactly as stored) ----
+    def collection_names(self) -> list[str]:
+        return sorted(r[0][2:] for r in self._query("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'c\\_%' ESCAPE '\\'"))
+
+    def dump_rows(self, name: str) -> list[tuple[str, str]]:
+        return self._query(f'SELECT id, doc FROM "{self[name].table}"')
+
+    def replace_rows(self, rows_by_collection: dict[str, list[tuple[str, str]]]):
+        """Replaces whole collections atomically: either all of them are restored or none."""
+        tables = {name: self[name].table for name in rows_by_collection}
+        with self._transaction():
+            for name, rows in rows_by_collection.items():
+                self._conn.execute(f'DELETE FROM "{tables[name]}"')
+                self._conn.executemany(f'INSERT INTO "{tables[name]}" (id, doc) VALUES (?, ?)', rows)
+
     def close(self):
         self._conn.close()
 

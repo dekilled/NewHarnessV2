@@ -14,6 +14,7 @@ from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed
 
 TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
+from backup import router as backup_router  # noqa: E402
 from core import Provider, Settings, db  # noqa: E402
 from github import router as github_router  # noqa: E402
 from media import router as media_router  # noqa: E402
@@ -42,6 +43,7 @@ app.include_router(chat_router)
 app.include_router(github_router)
 app.include_router(media_router)
 app.include_router(voice_router)
+app.include_router(backup_router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
 # there is no dev server. Registered after the API routers, so /api/* keeps precedence.

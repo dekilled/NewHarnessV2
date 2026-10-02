@@ -261,6 +261,11 @@ async def download(token: str, bg: BackgroundTasks):
     t = verify_download(token)
     if not t:
         raise HTTPException(401, "Link de download inválido ou expirado")
+    if "backup" in t:
+        from backup import backup_file
+        path, name = await backup_file(bool(t["backup"]))
+        bg.add_task(path.unlink, missing_ok=True)
+        return FileResponse(path, media_type="application/zip", filename=name, headers=SANDBOX_HEADERS)
     if "att" in t:
         from media import ATTACH_DIR, load_attachment
         doc = await load_attachment(t["att"])
