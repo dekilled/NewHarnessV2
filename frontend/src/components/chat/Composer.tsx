@@ -1,6 +1,6 @@
 import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Sparkles, Square, X } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
@@ -121,7 +121,7 @@ const useDictation = (onText: (t: string) => void) => {
 };
 
 export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
-  const { mode, activeProject, skills, routeFor, activeFile, settings } = useApp();
+  const { mode, activeProject, skills, activeFile, settings } = useApp();
   const canGenerate = !!settings?.image_gen.enabled;
   const [imageMode, setImageMode] = useState(false);
   const [text, setText] = useState("");
@@ -195,7 +195,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
   }, [text]);
   const isMobile = useIsMobile();
   const m = MODES[mode];
-  const r = routeFor(mode, useRag);
+  const icon = "w-9 h-9 shrink-0 grid place-items-center rounded-lg";
 
   const ready = images.filter((i) => i.id).map((i) => i.id!);
   const canSend = !busy && (generating ? !!text.replace(IMAGE_CMD, "").trim() : !uploading && (!!text.trim() || ready.length > 0));
@@ -244,74 +244,61 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
           placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2.5 pb-2">
+        <div className="flex items-center gap-1 px-2 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          {TOUCH && (
-            <>
-              <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
-                onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-              <button data-testid="composer-camera-btn" onClick={() => camera.current?.click()} aria-label="Tirar foto" title="Tirar foto"
-                className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
-                <Camera className="w-4 h-4" />
+          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          {/* + : camera (touch screens only), attachments and skills */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-slate-300 hover:text-slate-100 hover:bg-slate-800 data-[state=open]:bg-slate-800`}>
+                <Plus className="w-5 h-5" />
               </button>
-            </>
-          )}
-          <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo" className="w-7 h-7 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800">
-            <Paperclip className="w-4 h-4" />
-          </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-slate-800" data-testid="composer-plus-menu">
+              {TOUCH && (
+                <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className="gap-3 py-2.5">
+                  <Camera className="w-4 h-4 text-slate-400" /> Câmera
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className="gap-3 py-2.5">
+                <Paperclip className="w-4 h-4 text-slate-400" /> Anexo
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className="gap-3 py-2.5">
+                <Sparkles className="w-4 h-4 text-fuchsia-300" /> Skills
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {canGenerate && (
             <button data-testid="composer-image-mode-btn" onClick={() => setImageMode(!imageMode)} aria-pressed={imageMode} aria-label="Gerar imagem" title="Gerar imagem (ou comece com /imagem)"
-              className={`w-7 h-7 grid place-items-center rounded-md transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
-              <ImagePlus className="w-4 h-4" />
+              className={`${icon} transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              <ImagePlus className="w-[18px] h-[18px]" />
             </button>
           )}
-          <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
           {activeProject && (
-            <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
-              <Database className="w-3 h-3" /> RAG {useRag ? "on" : "off"}
+            <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} aria-pressed={useRag} title={useRag ? "RAG ligado: usa o índice do projeto" : "RAG desligado"}
+              className={`h-9 inline-flex items-center gap-1 px-2 rounded-lg text-[11px] border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
+              <Database className="w-3.5 h-3.5" /> RAG
             </button>
           )}
-          {isMobile ? (
-            <button data-testid="composer-skills-btn" onClick={() => setSheet(true)} className="inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded border border-slate-700 text-slate-400">
-              <Sparkles className="w-3.5 h-3.5" /> Skills
-            </button>
-          ) : (
-          <Popover>
-            <PopoverTrigger asChild>
-              <button data-testid="composer-skills-btn" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
-                <Sparkles className="w-3 h-3" /> Skills
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
-              {skills.map((s) => (
-                <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
-                  <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
-                  <span className="truncate">{s.name}</span>
-                  <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-          )}
-          {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
+          {mode === "workspace" && activeFile && <span className="ml-1 min-w-0 text-[11px] font-mono text-cyan-300/80 truncate max-w-[140px]" data-testid="composer-active-file" title={activeFile}>@{activeFile.split("/").pop()}</span>}
           <span className="flex-1" />
           {CAN_RECORD && settings?.voice.has_key && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
               aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
-              className={`w-7 h-7 grid place-items-center rounded-md transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
-              {rec.state === "transcribing" ? <Loader2 className="w-4 h-4 animate-spin" /> : rec.state === "recording" ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
+              className={`${icon} transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              {rec.state === "transcribing" ? <Loader2 className="w-4 h-4 animate-spin" /> : rec.state === "recording" ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-[18px] h-[18px]" />}
             </button>
           )}
-          {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
-          <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
-            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900" /> : <ArrowUp className="w-4 h-4 text-slate-900" />}
+          <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} aria-label="Enviar" className={`${icon} text-white disabled:opacity-40 transition-transform active:scale-95`} style={{ background: m.hex }}>
+            {busy ? <Loader2 className="w-4 h-4 animate-spin text-slate-900" /> : <ArrowUp className="w-[18px] h-[18px] text-slate-900" />}
           </button>
         </div>
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
       <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="bg-tone-panel border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+        <SheetContent side={isMobile ? "bottom" : "right"} className={`bg-tone-panel border-slate-800 overflow-y-auto ${isMobile ? "rounded-t-2xl max-h-[70dvh]" : "w-80"}`} data-testid="composer-skills-sheet">
           <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
           <div className="mt-2">
             {skills.map((s) => (
