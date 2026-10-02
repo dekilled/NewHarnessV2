@@ -261,7 +261,11 @@ export const AppearanceSection = () => {
             {FONTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
           </select>
         </label>
-        <Range testid="font-scale" label="Tamanho / escala da interface" value={draft.font.scale} min={0.85} max={1.3} step={0.05} unit="x" onChange={(v) => patch({ font: { ...draft.font, scale: v } })} />
+        <Range testid="font-chat" label="Tamanho do texto do chat (mensagens e campo de digitação)" value={draft.font.chat ?? 1} min={0.85} max={1.6} step={0.05} unit="x" onChange={(v) => patch({ font: { ...draft.font, chat: v } })} />
+        <div className="rounded-md border border-slate-800 bg-slate-950/50 px-3 py-2 text-slate-300 leading-relaxed" style={{ fontSize: `calc(13.5px * ${draft.font.chat ?? 1})` }} data-testid="font-chat-sample">
+          Assim fica o texto das conversas com a Lumna.
+        </div>
+        <Range testid="font-scale" label="Escala da interface inteira (zoom)" value={draft.font.scale} min={0.85} max={1.3} step={0.05} unit="x" onChange={(v) => patch({ font: { ...draft.font, scale: v } })} />
       </Group>
 
       <Dialog open={dlg} onOpenChange={setDlg}>

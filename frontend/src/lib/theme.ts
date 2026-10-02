@@ -10,7 +10,8 @@ export type Theme = {
   bg: { desktop: string | null; mobile: string | null; overlay: number };
   surfaces: { header: HeaderSurface; left: Surface; right: Surface; bottom: Surface };
   colors: { primary: string; secondary: string; tertiary: string; highlight: string; title: string; subtitle: string };
-  font: { family: string; scale: number };
+  /** scale: zoom of the whole UI; chat: size of the chat text only (messages + composer), 1 = default */
+  font: { family: string; scale: number; chat?: number };
   /** Base tone: tints backgrounds, borders and the neutral greys (see TONES). */
   tone?: string;
 };
@@ -100,7 +101,7 @@ export const DEFAULT_THEME: Theme = {
     bottom: { opacity: 1, blur: 0 },
   },
   colors: { primary: "#6366f1", secondary: "#22d3ee", tertiary: "#e879f9", highlight: "#6366f1", title: "#f1f5f9", subtitle: "#94a3b8" },
-  font: { family: "default", scale: 1 },
+  font: { family: "default", scale: 1, chat: 1 },
   tone: "azul",
 };
 
@@ -283,6 +284,9 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 #harness-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,${t.bg.overlay / 100});}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};}
+[data-testid="chat-messages"] .md{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
+[data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
+@media(max-width:767px){[data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(16px * ${t.font.chat ?? 1})!important;}}
 ${surfaceCss('[data-testid="top-bar"]', BASE.header, t.surfaces.header, true)}
 ${surfaceCss('[data-testid="project-sidebar"]', BASE.left, t.surfaces.left)}
 ${surfaceCss('[data-testid="rag-context-panel"]', BASE.right, t.surfaces.right)}

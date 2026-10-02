@@ -79,7 +79,7 @@
 .md ol { list-style: decimal; padding-left: 1.25rem; margin: 0.4rem 0; }
 .md li { margin: 0.15rem 0; }
 .md h1, .md h2, .md h3 { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; margin: 0.9rem 0 0.35rem; color: rgb(var(--slate-200)); }
-.md h1 { font-size: 1.15rem; } .md h2 { font-size: 1.05rem; } .md h3 { font-size: 0.95rem; }
+.md h1 { font-size: 1.35em; } .md h2 { font-size: 1.22em; } .md h3 { font-size: 1.1em; }
 .md strong { color: rgb(var(--slate-100)); }
 .md a { color: var(--hns-primary, #818cf8); text-decoration: underline; text-underline-offset: 2px; }
 .md code { background: rgb(var(--tone-deep)); border: 1px solid rgb(var(--slate-800)); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.8em; }
