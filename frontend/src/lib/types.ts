@@ -133,6 +133,7 @@ export interface LastRun {
   task: string;
   mode: Mode;
   memories_used: number;
+  summary?: boolean;
 }
 
 export interface QueuedPrompt {

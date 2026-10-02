@@ -171,6 +171,9 @@ class Session(BaseDocument):
     title: str = "Nova sessão"
     mode: str = "chat"
     system_prompt: str = ""
+    # Long conversations: running summary of the messages that left the history window
+    summary: str = ""
+    summary_upto: str = ""  # created_at of the last message folded into the summary
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 

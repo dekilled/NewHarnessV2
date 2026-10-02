@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 import re
 from typing import Optional
 
@@ -102,6 +103,49 @@ def file_blocks(files: list[dict]) -> str:
     return "".join(out)
 
 
+HISTORY_WINDOW = 16   # recent messages sent verbatim
+SUMMARY_BATCH = 10    # older messages that trigger a summary update
+SUMMARY_PROMPT = """Você mantém o resumo de uma conversa longa entre um usuário e a assistente Lumna.
+Atualize o resumo existente incorporando as mensagens novas abaixo. Guarde o que importa para continuar a
+conversa: fatos e dados citados, decisões, nomes, preferências do usuário, tarefas e perguntas em aberto,
+trechos de código ou valores que foram combinados. Descarte saudações e repetições. Escreva em português,
+em tópicos curtos, no máximo ~300 palavras. Responda só com o resumo."""
+_summarizing: set = set()
+
+
+async def update_summary(sid: str):
+    """Folds the messages that left the history window into the session's running summary (after an
+    answer, in the background; one at a time per session)."""
+    if sid in _summarizing:
+        return
+    _summarizing.add(sid)
+    try:
+        session = await _session(sid)
+        recent = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
+        if len(recent) < HISTORY_WINDOW:
+            return
+        window_start = recent[-1]["created_at"]
+        flt = {"session_id": sid, "created_at": {"$lt": window_start}}
+        if session.summary_upto:
+            flt["created_at"]["$gt"] = session.summary_upto
+        older = await db.messages.find(flt).sort("created_at", 1).to_list(400)
+        if len(older) < SUMMARY_BATCH:
+            return
+        who = {"user": "Usuário", "assistant": "Lumna"}
+        convo = "\n\n".join(f"{who.get(m['role'], m['role'])}: {m['content'][:2500]}" for m in older if m.get("content"))
+        provider, model = await resolve("chat")
+        text = await complete(provider, model, [
+            {"role": "system", "content": SUMMARY_PROMPT},
+            {"role": "user", "content": f"Resumo atual:\n{session.summary or '(vazio)'}\n\nMensagens novas:\n{convo}"},
+        ])
+        if text.strip():
+            await db.sessions.update_one({"_id": oid(sid)}, {"$set": {"summary": text.strip()[:6000], "summary_upto": older[-1]["created_at"]}})
+    except Exception as e:  # a failed summary just waits for the next answer
+        logging.getLogger("summary").warning("resumo da sessão %s falhou: %s", sid, e)
+    finally:
+        _summarizing.discard(sid)
+
+
 _tasks: set = set()
 
 
@@ -168,7 +212,7 @@ async def chat(sid: str, body: ChatIn):
 
     if body.replace_from:
         await cut_session(sid, body.replace_from)
-    history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(20)
+    history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
     history.reverse()
     user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=body.attachments)
     res = await db.messages.insert_one(user_msg.to_mongo())
@@ -203,7 +247,10 @@ async def chat(sid: str, body: ChatIn):
     if images:
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
-    msgs = [{"role": "system", "content": system}] + past + [{"role": "user", "content": current}]
+    msgs = [{"role": "system", "content": system}]
+    if session.summary:
+        msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
+    msgs += past + [{"role": "user", "content": current}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
     if session.title == "Nova sessão":
@@ -211,7 +258,7 @@ async def chat(sid: str, body: ChatIn):
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
-        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories)})
+        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary)})
         text = ""
         try:
             async for piece in stream_chat(provider, model, msgs):
@@ -248,6 +295,7 @@ async def chat(sid: str, body: ChatIn):
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})
+        _background(update_summary(sid))
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

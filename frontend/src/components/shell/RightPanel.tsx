@@ -111,7 +111,7 @@ export const RightPanel = () => {
         <Head>{results ? "Resultado da busca" : "Contexto da última resposta"}</Head>
         {lastRun && !results && (
           <div className="text-[11px] font-mono text-slate-500 mb-2" data-testid="rag-last-run-info">
-            <span className={MODES[lastRun.mode]?.text}>{lastRun.task}</span> · {lastRun.model} · {lastRun.memories_used} memórias
+            <span className={MODES[lastRun.mode]?.text}>{lastRun.task}</span> · {lastRun.model} · {lastRun.memories_used} memórias{lastRun.summary && <span title="As mensagens antigas desta conversa foram resumidas e vão junto como contexto"> · resumo da conversa</span>}
           </div>
         )}
         <div className="space-y-2">
