@@ -46,6 +46,7 @@ export interface Message {
   citations?: Citation[];
   action_ids?: string[];
   attachments?: string[];
+  interrupted?: boolean;
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;

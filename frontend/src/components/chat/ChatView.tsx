@@ -56,6 +56,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // Placeholder ids are unique per send: a failed turn stays on screen with its own ids, so the
   // next turn's updates don't also land on it (which used to repeat the answer).
   const tmpSeq = useRef(0);
+  // "Parar": aborts the request in flight; the server then stops the model and keeps the partial answer.
+  const abortRef = useRef<AbortController | null>(null);
+  const stop = () => abortRef.current?.abort();
   const patch = (id: string, fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
 
   // Reading stops when leaving the session.
@@ -86,12 +89,16 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     });
     setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, streaming: true }]);
     setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const stopped = (e: any) => ctrl.signal.aborted || e?.name === "AbortError" || e?.name === "CanceledError";
     if (IMAGE_CMD.test(content) && !opts.attachments?.length) {
       try {
-        const { data } = await api.post(`/sessions/${sid}/image`, { prompt: content.replace(IMAGE_CMD, ""), mode: m, replace_from });
+        const { data } = await api.post(`/sessions/${sid}/image`, { prompt: content.replace(IMAGE_CMD, ""), mode: m, replace_from }, { signal: ctrl.signal });
         setMessages((prev) => prev.map((x) => (x.id === uId ? data.user_message : x.id === aId ? data.message : x)));
       } catch (e) {
-        patchTmp((x) => ({ ...x, error: errMsg(e) }));
+        if (stopped(e)) patchTmp((x) => ({ ...x, interrupted: true }));
+        else patchTmp((x) => ({ ...x, error: errMsg(e) }));
       } finally {
         setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
         setBusy(false);
@@ -117,10 +124,12 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
           }
         }
-      });
+      }, ctrl.signal);
     } catch (e) {
-      patchTmp((x) => ({ ...x, error: errMsg(e) }));
+      if (stopped(e)) patchTmp((x) => ({ ...x, interrupted: true }));
+      else patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
       setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
       setBusy(false);
       refreshSessions();
@@ -174,7 +183,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-          <Composer onSend={(t, attachments) => send(t, { attachments })} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+          <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

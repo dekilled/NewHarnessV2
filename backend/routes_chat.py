@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import re
@@ -99,6 +100,16 @@ def file_blocks(files: list[dict]) -> str:
         out.append(f'\n\n<<<ARQUIVO nome="{name}">>>\n{cut}{note}\n<<<FIM>>>')
         left -= len(cut)
     return "".join(out)
+
+
+_tasks: set = set()
+
+
+def _background(coro):
+    """Runs coro on its own (kept referenced until done)."""
+    t = asyncio.get_running_loop().create_task(coro)
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
 
 
 def sse(obj: dict) -> str:
@@ -206,6 +217,19 @@ async def chat(sid: str, body: ChatIn):
             async for piece in stream_chat(provider, model, msgs):
                 text += piece
                 yield sse({"type": "delta", "content": piece})
+        except (asyncio.CancelledError, GeneratorExit):
+            # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
+            # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
+            # generator cannot await, so the save runs as its own task.
+            part = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
+                           skill_id=body.skill_id, interrupted=True)
+
+            async def keep():
+                if text.strip():
+                    await db.messages.insert_one(part.to_mongo())
+                await audit("chat", f"[{mode}] {model}: interrompida pelo usuário", session.project_id, session_id=sid, task=task)
+            _background(keep())
+            raise
         except Exception as e:
             err = str(e)[:400]
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)

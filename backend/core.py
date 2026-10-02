@@ -187,6 +187,7 @@ class Message(BaseDocument):
     action_ids: list[str] = []
     attachments: list[str] = []
     skill_id: Optional[str] = None
+    interrupted: bool = False  # the user stopped the generation; content is what had arrived
     created_at: str = Field(default_factory=now_iso)
 
 

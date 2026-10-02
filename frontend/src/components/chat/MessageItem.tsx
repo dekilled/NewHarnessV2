@@ -199,6 +199,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
         <span className={m.text}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
         {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
+        {msg.interrupted && <span className="normal-case tracking-normal text-amber-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
         <SpeakButton msg={msg} />
         {!msg.streaming && msg.mode === "plan" && projectId && (
           <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:text-emerald-200">

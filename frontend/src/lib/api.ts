@@ -90,9 +90,10 @@ export const errMsg = (e: any): string => {
 
 export type StreamEvent = { type: "meta" | "delta" | "error" | "done"; [k: string]: any };
 
-export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void) {
+export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void, signal?: AbortSignal) {
   const send = () => fetch(`${API}/sessions/${sid}/chat`, {
     method: "POST",
+    signal,
     credentials: "include",
     headers: { "Content-Type": "application/json", ...authHeader() },
     body: JSON.stringify(body),
