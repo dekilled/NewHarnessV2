@@ -52,9 +52,11 @@ class HarnessService : Service() {
             val layout = RuntimeLayout(this)
             installRootfsIfNeeded(layout)
             HarnessStatus.set(HarnessState.Starting)
-            val proc = launchBackend(layout)
+            clearLeftovers(layout)
+            val boot = java.util.UUID.randomUUID().toString()
+            val proc = launchBackend(layout, boot)
             process = proc
-            if (waitUntilHealthy(proc)) {
+            if (waitUntilHealthy(proc, boot)) {
                 // Healthy = the startup seed already ran, so a requested password reset is done.
                 Credentials(this).resetPending = false
                 HarnessStatus.set(HarnessState.Ready)
@@ -91,7 +93,7 @@ class HarnessService : Service() {
         layout.installedVersion.writeText(bundled)
     }
 
-    private fun launchBackend(layout: RuntimeLayout): Process {
+    private fun launchBackend(layout: RuntimeLayout, boot: String): Process {
         val nativeDir = applicationInfo.nativeLibraryDir
         layout.prepareDirectories()
         // proot is linked against "libtalloc.so.2"; the APK can only ship it as libtalloc.so.
@@ -123,20 +125,48 @@ class HarnessService : Service() {
             put("PATH", "/usr/local/bin:/usr/bin:/bin")
             put("LANG", "C.UTF-8")
             put("HARNESS_PORT", PORT.toString())
+            put("HARNESS_BOOT_ID", boot) // echoed by GET /api/, so the health check knows it is this process
             putAll(Credentials(this@HarnessService).environment())
         }
         layout.log.appendText("\n==== ${java.util.Date()} iniciando backend ====\n")
         return builder.start()
     }
 
-    private fun waitUntilHealthy(proc: Process): Boolean {
+    private fun waitUntilHealthy(proc: Process, boot: String): Boolean {
         val deadline = System.currentTimeMillis() + STARTUP_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline && proc.isAlive) {
-            if (isHealthy()) return true
+            if (bootId() == boot) return true
             Thread.sleep(500)
         }
         return false
     }
+
+    /**
+     * A previous backend can outlive its PRoot (app killed by the system, a restart): it keeps port
+     * 8001, the new one fails to bind, and the old one answered the health check. Before each start,
+     * every other process of this app's user (the runtime: proot, python, dev servers) is killed —
+     * the app itself and the WebView renderers (separate users) are not touched — and the port must
+     * be free.
+     */
+    private fun clearLeftovers(layout: RuntimeLayout) {
+        val me = android.os.Process.myPid()
+        val uid = android.os.Process.myUid()
+        val killed = File("/proc").listFiles { f -> f.name.all(Char::isDigit) }.orEmpty().mapNotNull { dir ->
+            val pid = dir.name.toInt()
+            if (pid == me) return@mapNotNull null
+            val owner = runCatching { File(dir, "status").readLines().first { it.startsWith("Uid:") }.split(Regex("\\s+"))[1].toInt() }.getOrNull()
+            if (owner != uid) return@mapNotNull null
+            val cmd = runCatching { File(dir, "cmdline").readText().replace('\u0000', ' ').trim() }.getOrDefault("")
+            if (cmd.startsWith(packageName)) return@mapNotNull null // the app's own process(es)
+            android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL)
+            "$pid ${cmd.take(60)}"
+        }
+        if (killed.isNotEmpty()) layout.log.appendText("\n==== processos antigos encerrados: ${killed.joinToString("; ")} ====\n")
+        val deadline = System.currentTimeMillis() + 8_000
+        while (portInUse() && System.currentTimeMillis() < deadline) Thread.sleep(250)
+    }
+
+    private fun portInUse(): Boolean = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", PORT), 300) }; true }.getOrDefault(false)
 
     private fun stopRuntime() {
         val proc = process
@@ -178,6 +208,18 @@ class HarnessService : Service() {
         private const val ROOTFS_ASSET = "rootfs.bin" // gzip'd tar; not ".gz": the packager would gunzip and rename it
         private const val ROOTFS_VERSION_ASSET = "rootfs.version"
         private const val STARTUP_TIMEOUT_MS = 180_000L
+
+        /** The boot id reported by the backend on the port, or null if nothing answers. */
+        fun bootId(): String? = runCatching {
+            (URL("${BASE_URL}api/").openConnection() as HttpURLConnection).run {
+                connectTimeout = 1000
+                readTimeout = 2000
+                try {
+                    if (responseCode != 200) null
+                    else Regex("\"boot\"\\s*:\\s*\"([^\"]*)\"").find(inputStream.bufferedReader().readText())?.groupValues?.get(1)
+                } finally { disconnect() }
+            }
+        }.getOrNull()
 
         fun isHealthy(): Boolean = runCatching {
             (URL("${BASE_URL}api/").openConnection() as HttpURLConnection).run {

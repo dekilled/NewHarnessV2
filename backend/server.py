@@ -31,7 +31,8 @@ app = FastAPI(title="AI Harness", docs_url=None, redoc_url=None, openapi_url=Non
 
 @app.get("/api/")
 async def root():
-    return {"message": "AI Harness online"}
+    # boot: set per start by the Android app, which checks it is talking to the process it launched.
+    return {"message": "LUMNA online", "boot": os.environ.get("HARNESS_BOOT_ID", "")}
 
 
 app.include_router(auth_router)
