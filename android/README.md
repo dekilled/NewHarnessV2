@@ -1,4 +1,4 @@
-# Harness para Android
+# LUMNA para Android
 
 App Android que roda o Harness inteiro **no próprio celular, sem root e sem PC**: um Ubuntu 24.04
 ARM64 dentro do [PRoot](https://github.com/termux/proot), com o backend Python servindo a

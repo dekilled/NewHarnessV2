@@ -34,7 +34,7 @@ export const VoiceSection = () => {
     try {
       await api.put("/settings", { voice: f });
       refreshConfig();
-      await speak("voice-test", "Olá! Este é um teste de voz do Harness.");
+      await speak("voice-test", "Olá! Este é um teste de voz da Lumna.");
     } catch (e: any) {
       toast.error(e?.message || errMsg(e));
     } finally {

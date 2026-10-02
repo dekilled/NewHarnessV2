@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
+import { Crystal, Wordmark } from "@/components/common/Brand";
 import { ModeSwitcher } from "./ModeSwitcher";
 
 const PanelToggle = ({ k, icon: Icon, label }: { k: "left" | "right" | "bottom"; icon: any; label: string }) => {
@@ -32,11 +33,9 @@ export const TopBar = () => {
   return (
     <header className="relative z-20 h-14 shrink-0 flex items-center gap-4 px-4 border-b border-slate-800 bg-tone-app/95 backdrop-blur" data-testid="top-bar">
       <div className="flex items-center gap-2.5 w-56 shrink-0">
-        <div className="w-7 h-7 rounded-md grid place-items-center border border-slate-700 bg-slate-900" style={{ boxShadow: `0 0 18px ${m.hex}33` }}>
-          <div className="w-2.5 h-2.5 rotate-45" style={{ background: m.hex }} />
-        </div>
+        <Crystal size={30} glow={m.hex} />
         <div className="leading-tight">
-          <div className="font-display font-bold text-[15px] tracking-tight text-slate-100">harness</div>
+          <Wordmark className="block text-[14px] text-slate-100" />
           <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 truncate max-w-[120px]" data-testid="topbar-project-name">
             {activeProject ? activeProject.name : "chat livre"}
           </div>

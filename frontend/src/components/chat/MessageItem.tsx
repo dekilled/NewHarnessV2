@@ -196,7 +196,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
   return (
     <div className="group rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
-        <span className={m.text}>Harness</span>
+        <span className={m.text}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
         {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
         <SpeakButton msg={msg} />

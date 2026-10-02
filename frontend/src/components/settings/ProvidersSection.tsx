@@ -83,7 +83,7 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
           <Cap ok={report.json_mode} label="JSON mode" />
           {report.latency_ms && <span className="font-mono text-slate-500">{report.latency_ms}ms</span>}
           {report.error && <span className="text-rose-300 w-full">{report.error}</span>}
-          {report.chat && !report.json_mode && <span className="text-amber-300 w-full text-[11px]">Compatibilidade parcial: o Harness usa blocos de texto (não tool calling), então Build continua funcionando.</span>}
+          {report.chat && !report.json_mode && <span className="text-amber-300 w-full text-[11px]">Compatibilidade parcial: o LUMNA usa blocos de texto (não tool calling), então Build continua funcionando.</span>}
         </div>
       )}
     </div>

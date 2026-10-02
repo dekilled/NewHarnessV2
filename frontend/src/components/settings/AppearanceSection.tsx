@@ -62,7 +62,7 @@ const PreviewMock = ({ t }: { t: Theme }) => {
       <div className="relative h-full flex flex-col">
         <div className="h-8 flex items-center gap-2 px-3 border-b border-white/5" style={surf(t.surfaces.header, pb.app.join(","), true)}>
           <span className="w-2 h-2 rotate-45" style={{ background: t.colors.primary }} />
-          <span className="text-[11px] font-semibold" style={{ color: t.colors.title }}>harness</span>
+          <span className="text-[10px] font-light tracking-[0.3em]" style={{ color: t.colors.title }}>LUMNA</span>
           <span className="ml-auto text-[9px]" style={{ color: t.colors.subtitle }}>prévia</span>
         </div>
         <div className="flex-1 flex min-h-0">

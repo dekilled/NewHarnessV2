@@ -15,6 +15,7 @@ import { SessionsSection } from "@/components/sidebar/SessionsSection";
 import { MemorySection } from "@/components/sidebar/MemorySection";
 import { SkillsSection } from "@/components/sidebar/SkillsSection";
 import { MobileWorkspace } from "./MobileWorkspace";
+import { Crystal, Wordmark } from "@/components/common/Brand";
 import { MobileTerminal } from "./MobileTerminal";
 
 const TABS = [
@@ -83,9 +84,9 @@ export const MobileShell = () => {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
       <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-slate-800/80 glass">
         <div className="flex items-center gap-2 h-10">
-          <div className="w-2.5 h-2.5 rotate-45 shrink-0" style={{ background: m.hex }} />
+          <Crystal size={24} glow={m.hex} />
           <button onClick={() => setTab("projects")} className="min-w-0 text-left" data-testid="mobile-project-name">
-            <div className="font-display font-bold text-sm leading-tight">harness</div>
+            <Wordmark className="block text-[13px] leading-tight text-slate-100" />
             <div className="text-[11px] text-slate-500 truncate">{activeProject ? activeProject.name : "chat livre"}</div>
           </button>
           <div className="ml-auto flex items-center">

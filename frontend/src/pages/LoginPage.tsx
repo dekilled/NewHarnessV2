@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { Loader2, LockKeyhole } from "lucide-react";
 import { LAST_EMAIL, useAuth } from "@/context/AuthContext";
 import { IN_ANDROID_APP } from "@/lib/nativeApp";
+import { Crystal, Wordmark } from "@/components/common/Brand";
 import { errMsg } from "@/lib/api";
 
 export default function LoginPage() {
@@ -34,10 +35,8 @@ export default function LoginPage() {
       <div className="relative z-10 w-full max-w-5xl mx-auto px-8 grid md:grid-cols-2 gap-16 items-center">
         <div className="rise">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-md grid place-items-center border border-slate-700 bg-slate-900" style={{ boxShadow: "0 0 24px #818cf833" }}>
-              <div className="w-3 h-3 rotate-45 bg-indigo-400" />
-            </div>
-            <span className="font-display font-bold text-lg tracking-tight">harness</span>
+            <Crystal size={40} />
+            <Wordmark className="text-lg text-slate-100" />
           </div>
           <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight mt-10 leading-[1.05]">
             Seu cockpit<br />de AI<span className="text-indigo-400">.</span>

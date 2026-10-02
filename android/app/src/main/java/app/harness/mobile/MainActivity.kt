@@ -19,6 +19,7 @@ import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
@@ -48,6 +49,9 @@ class MainActivity : Activity() {
     private var unobserve: (() -> Unit)? = null
     private var loaded = false
     private var nativePort: WebMessagePort? = null
+    private var splash: WebView? = null
+    private var splashReady = false
+    private var splashCommand: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
     private var pendingDownload: String? = null
@@ -168,6 +172,7 @@ class MainActivity : Activity() {
     }
 
     private fun render(state: HarnessState) {
+        if (splash != null) return renderSplash(state)
         when (state) {
             is HarnessState.Ready -> {
                 statusPanel.visibility = View.GONE
@@ -188,6 +193,71 @@ class MainActivity : Activity() {
                 logsButton.visibility = View.VISIBLE
             }
         }
+    }
+
+    // ---- LUMNA startup screen (assets/splash): shown on launch until the app page has loaded ----
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun createSplash(): WebView = WebView(this).apply {
+        setBackgroundColor(Color.parseColor(SPLASH_BG))
+        settings.javaScriptEnabled = true
+        settings.allowFileAccess = false // android_asset is still readable; nothing else on disk is
+        settings.mediaPlaybackRequiresUserGesture = true
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        // The page only ever calls splashDone(); it is our own bundled file, never remote content.
+        addJavascriptInterface(object {
+            @JavascriptInterface
+            fun splashDone() = runOnUiThread { removeSplash() }
+        }, "LumnaNative")
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            override fun onPageFinished(view: WebView, url: String) {
+                splashReady = true
+                splashCommand?.let { view.evaluateJavascript(it, null) }
+            }
+        }
+        loadUrl("file:///android_asset/splash/index.html")
+    }
+
+    private fun splashJs(js: String) {
+        splashCommand = js
+        if (splashReady) splash?.evaluateJavascript(js, null)
+    }
+
+    private fun renderSplash(state: HarnessState) {
+        when (state) {
+            is HarnessState.Installing -> splashJs("lumna.status('Instalando Ubuntu…');lumna.progress(${state.percent / 100.0})")
+            HarnessState.Starting, HarnessState.Idle -> splashJs("lumna.progress(null);lumna.status('Iniciando backend…')")
+            HarnessState.Ready -> {
+                splashJs("lumna.progress(null);lumna.status('Conectando serviços…')")
+                // The app page loads underneath; the splash leaves once it has finished (or after 20 s).
+                statusPanel.visibility = View.GONE
+                web.visibility = View.VISIBLE
+                if (!loaded) {
+                    loaded = true
+                    web.loadUrl(HarnessService.BASE_URL)
+                }
+                root.postDelayed({ finishSplash() }, 20_000)
+            }
+            is HarnessState.Failed -> { removeSplash(); render(state) }
+        }
+    }
+
+    /** The app page is ready: play the splash exit (it waits for its intro to complete). */
+    private fun finishSplash() {
+        if (splash == null) return
+        splashCommand = "lumna.done()"
+        if (splashReady) splash?.evaluateJavascript("lumna.done()", null) else removeSplash()
+    }
+
+    private fun removeSplash() {
+        val view = splash ?: return
+        splash = null
+        view.animate().alpha(0f).setDuration(220).withEndAction {
+            root.removeView(view)
+            view.destroy()
+        }.start()
+        render(HarnessStatus.current)
     }
 
     private fun status(text: String, indeterminate: Boolean = true, value: Int = 0, busy: Boolean = true) {
@@ -323,7 +393,10 @@ class MainActivity : Activity() {
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (Uri.parse(url).let { it.host == "127.0.0.1" && it.port == HarnessService.PORT }) connectNativeChannel(view)
+                    if (Uri.parse(url).let { it.host == "127.0.0.1" && it.port == HarnessService.PORT }) {
+                        connectNativeChannel(view)
+                        finishSplash()
+                    }
                 }
 
                 // The system may kill the WebView renderer (memory): rebuild it instead of showing a blank page.
@@ -433,6 +506,7 @@ class MainActivity : Activity() {
             addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(statusPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
+        splash = createSplash().also { root.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         setContentView(root)
     }
 
@@ -444,6 +518,7 @@ class MainActivity : Activity() {
         const val REQUEST_CAMERA = 45
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
+        const val SPLASH_BG = "#07060d"
         const val UI_PREFS = "harness_ui"
         const val UI_BG = "background"
     }
