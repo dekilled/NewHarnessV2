@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
@@ -100,6 +101,10 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_UNLOCK) {
+            if (resultCode == RESULT_OK) resetPassword()
+            return
+        }
         if (requestCode == REQUEST_SAVE) return saveDownload(data?.data.takeIf { resultCode == RESULT_OK })
         if (requestCode == REQUEST_CAMERA) {
             val photo = pendingPhoto
@@ -271,6 +276,33 @@ class MainActivity : Activity() {
         progress.progress = value
     }
 
+    // ---- Forgot password: only the phone's owner (screen lock) can reset it; data is kept ----
+    private fun confirmPasswordReset() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.reset_title)
+            .setMessage(R.string.reset_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.reset_confirm) { _, _ ->
+                val keyguard = getSystemService(KeyguardManager::class.java)
+                if (keyguard.isDeviceSecure) {
+                    @Suppress("DEPRECATION")
+                    val intent = keyguard.createConfirmDeviceCredentialIntent(getString(R.string.reset_title), getString(R.string.reset_lock_prompt))
+                    @Suppress("DEPRECATION")
+                    if (intent != null) startActivityForResult(intent, REQUEST_UNLOCK) else resetPassword()
+                } else {
+                    resetPassword()
+                }
+            }
+            .show()
+    }
+
+    private fun resetPassword() {
+        Credentials(this).resetPassword()
+        loaded = false
+        HarnessService.start(this, HarnessService.ACTION_RESTART)
+        Toast.makeText(this, R.string.reset_started, Toast.LENGTH_LONG).show()
+    }
+
     private fun showCredentialsOnce() {
         val creds = Credentials(this)
         if (!creds.passwordShown) {
@@ -334,6 +366,7 @@ class MainActivity : Activity() {
         if (action == "password-changed") return Credentials(this).let { it.passwordChanged = true }
         when (action) {
             "login" -> showCredentials()
+            "reset-password" -> confirmPasswordReset()
             "logs" -> showLogs()
             "reload" -> web.reload()
             "restart" -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
@@ -516,6 +549,7 @@ class MainActivity : Activity() {
         const val REQUEST_MIC = 43
         const val REQUEST_SAVE = 44
         const val REQUEST_CAMERA = 45
+        const val REQUEST_UNLOCK = 46
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
         const val SPLASH_BG = "#07060d"

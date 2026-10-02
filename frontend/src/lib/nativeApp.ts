@@ -3,7 +3,7 @@
 // actions are sent through it. Messages from iframes (e.g. the app in the preview) are ignored.
 export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 
-export type NativeAction = "login" | "logs" | "restart" | "reload" | "password-changed" | `bg:#${string}`;
+export type NativeAction = "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`;
 
 const HELLO = "harness-app-port";
 let port: MessagePort | null = null;

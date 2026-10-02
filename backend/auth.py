@@ -227,6 +227,13 @@ async def seed_admin():
     if not existing:
         await db.users.insert_one({"user_id": f"user_{uuid.uuid4().hex[:12]}", "email": email, "name": "Admin", "role": "admin",
                                    "password_hash": hash_password(pw), "created_at": datetime.now(timezone.utc)})
+    elif os.environ.get("ADMIN_PASSWORD_RESET") == "1":
+        # "Esqueci a senha" (Android app, confirmed with the phone's screen lock): back to the
+        # newly generated password; every session is signed out and login lockouts are cleared.
+        await db.users.update_one({"email": email}, {"$set": {"password_hash": hash_password(pw), "password_changed": False,
+                                                              "pw_version": existing.get("pw_version", 0) + 1}})
+        await db.login_attempts.delete_many({})
+        await audit("auth", "Senha redefinida (Esqueci a senha)")
     elif not existing.get("password_changed") and not verify_password(pw, existing.get("password_hash", "")):
         await db.users.update_one({"email": email}, {"$set": {"password_hash": hash_password(pw)}})
     await db.users.create_index("email", unique=True)

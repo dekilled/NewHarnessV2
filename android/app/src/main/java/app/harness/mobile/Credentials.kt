@@ -25,12 +25,27 @@ class Credentials(context: Context) {
         get() = prefs.getBoolean("password_changed", false)
         set(v) = prefs.edit().putBoolean("password_changed", v).apply()
 
+    /** Set by "Esqueci a senha": the next backend start resets the admin password to the new one. */
+    var resetPending: Boolean
+        get() = prefs.getBoolean("password_reset_pending", false)
+        set(v) = prefs.edit().putBoolean("password_reset_pending", v).commit().let {}
+
+    /** Forgot password: a fresh generated password, applied by the backend on its next start. */
+    fun resetPassword() {
+        prefs.edit()
+            .putString("admin_password", token(8))
+            .putBoolean("password_changed", false)
+            .putBoolean("password_shown", false)
+            .putBoolean("password_reset_pending", true)
+            .commit()
+    }
+
     fun environment(): Map<String, String> = mapOf(
         "ADMIN_EMAIL" to adminEmail,
         "ADMIN_PASSWORD" to adminPassword,
         "JWT_SECRET" to jwtSecret,
         "SECRETS_KEY" to secretsKey,
-    )
+    ) + (if (resetPending) mapOf("ADMIN_PASSWORD_RESET" to "1") else emptyMap())
 
     @Synchronized
     private fun value(key: String, create: () -> String): String =

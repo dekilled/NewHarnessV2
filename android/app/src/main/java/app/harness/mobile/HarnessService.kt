@@ -55,6 +55,8 @@ class HarnessService : Service() {
             val proc = launchBackend(layout)
             process = proc
             if (waitUntilHealthy(proc)) {
+                // Healthy = the startup seed already ran, so a requested password reset is done.
+                Credentials(this).resetPending = false
                 HarnessStatus.set(HarnessState.Ready)
                 val code = proc.waitFor()
                 if (process === proc) HarnessStatus.set(HarnessState.Failed("O backend parou (código $code).\n\n${layout.logTail()}"))

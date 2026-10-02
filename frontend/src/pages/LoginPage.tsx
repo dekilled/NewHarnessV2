@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Loader2, LockKeyhole } from "lucide-react";
 import { LAST_EMAIL, useAuth } from "@/context/AuthContext";
-import { IN_ANDROID_APP } from "@/lib/nativeApp";
+import { IN_ANDROID_APP, runNativeAction } from "@/lib/nativeApp";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { errMsg } from "@/lib/api";
 
@@ -61,6 +61,13 @@ export default function LoginPage() {
           <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Entrar
           </button>
+          {IN_ANDROID_APP && (
+            <button type="button" data-testid="login-forgot-btn" onClick={() => runNativeAction("reset-password")}
+              className="w-full text-center text-xs text-slate-400 hover:text-slate-200 py-1">
+              Esqueci a senha
+            </button>
+          )}
+          {!IN_ANDROID_APP && <p className="text-[11px] text-slate-500 text-center">Esqueceu a senha? No servidor: <code className="font-mono">python backend/reset_password.py</code></p>}
         </form>
       </div>
     </div>
