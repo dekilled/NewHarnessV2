@@ -1,5 +1,6 @@
 import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -249,27 +250,53 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          {/* + : camera (touch screens only), attachments and skills */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-slate-300 hover:text-slate-100 hover:bg-slate-800 data-[state=open]:bg-slate-800`}>
-                <Plus className="w-5 h-5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-slate-800" data-testid="composer-plus-menu">
-              {TOUCH && (
-                <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className="gap-3 py-2.5">
-                  <Camera className="w-4 h-4 text-slate-400" /> Câmera
+          {isMobile ? (
+            // Small screens: one + menu for camera, attachments and skills
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-slate-300 hover:text-slate-100 hover:bg-slate-800 data-[state=open]:bg-slate-800`}>
+                  <Plus className="w-5 h-5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-slate-800" data-testid="composer-plus-menu">
+                {TOUCH && (
+                  <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className="gap-3 py-2.5">
+                    <Camera className="w-4 h-4 text-slate-400" /> Câmera
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className="gap-3 py-2.5">
+                  <Paperclip className="w-4 h-4 text-slate-400" /> Anexo
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className="gap-3 py-2.5">
-                <Paperclip className="w-4 h-4 text-slate-400" /> Anexo
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className="gap-3 py-2.5">
-                <Sparkles className="w-4 h-4 text-fuchsia-300" /> Skills
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className="gap-3 py-2.5">
+                  <Sparkles className="w-4 h-4 text-fuchsia-300" /> Skills
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            // Desktop: attachments and skills stay one click away
+            <>
+              <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo"
+                className={`${icon} text-slate-400 hover:text-slate-100 hover:bg-slate-800`}>
+                <Paperclip className="w-[18px] h-[18px]" />
+              </button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button data-testid="composer-skills-btn" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
+                    <Sparkles className="w-3.5 h-3.5" /> Skills
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
+                  {skills.map((s) => (
+                    <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
+                      <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
+                      <span className="truncate">{s.name}</span>
+                      <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
           {canGenerate && (
             <button data-testid="composer-image-mode-btn" onClick={() => setImageMode(!imageMode)} aria-pressed={imageMode} aria-label="Gerar imagem" title="Gerar imagem (ou comece com /imagem)"
               className={`${icon} transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
@@ -298,7 +325,7 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
       <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side={isMobile ? "bottom" : "right"} className={`bg-tone-panel border-slate-800 overflow-y-auto ${isMobile ? "rounded-t-2xl max-h-[70dvh]" : "w-80"}`} data-testid="composer-skills-sheet">
+        <SheetContent side="bottom" className="bg-tone-panel border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
           <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
           <div className="mt-2">
             {skills.map((s) => (
