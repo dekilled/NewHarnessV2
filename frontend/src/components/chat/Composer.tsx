@@ -1,4 +1,4 @@
-import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { PointerEvent, useRef, useState } from "react";
 import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,11 +14,9 @@ import { toast } from "@/components/ui/sonner";
 import { errMsg, uploadAttachment } from "@/lib/api";
 import { transcribe } from "@/lib/voice";
 import { FileChip } from "@/components/common/FileViewer";
+import { ComposerInput, ComposerInputHandle, TOUCH } from "./ComposerInput";
 
 const SWIPE_MIN = 24;
-// Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
-// with a mouse/keyboard, Enter sends and Shift+Enter adds a line.
-const TOUCH = window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Mobile-only grip on the composer's top edge: tap or swipe down/up hides/shows the tab bar,
@@ -129,7 +127,7 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
   const generating = canGenerate && (imageMode || IMAGE_CMD.test(text));
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<ComposerInputHandle | null>(null);
   const { rec, toggle: toggleMic } = useDictation((t) => {
     setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
     input.current?.focus();
@@ -162,7 +160,8 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
       if (i.key === key && i.preview) URL.revokeObjectURL(i.preview);
       return i.key !== key;
     }));
-  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+  const onPaste = (e: ClipboardEvent) => {
+    if (!e.clipboardData) return;
     const files = Array.from(e.clipboardData.files);
     if (files.length) {
       e.preventDefault();
@@ -185,15 +184,6 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
     }
   };
 
-  // Grows with the text (line breaks, wrapping) up to 40% of the screen, then scrolls.
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const max = Math.round(window.innerHeight * 0.4);
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
-  }, [text]);
   const isMobile = useIsMobile();
   const m = MODES[mode];
   const icon = "w-9 h-9 shrink-0 grid place-items-center rounded-lg";
@@ -208,12 +198,6 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
     onSend(text.trim(), ready);
     images.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
     setImages([]);
-  };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && e.shiftKey === TOUCH && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
-    }
   };
 
   return (
@@ -233,17 +217,13 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
             ))}
           </div>
         )}
-        <textarea
-          ref={input}
-          onPaste={onPaste}
-          data-testid="chat-input"
+        <ComposerInput
+          inputRef={input}
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKey}
-          enterKeyHint={TOUCH ? "enter" : "send"}
-          rows={2}
+          onChange={setText}
+          onSubmit={submit}
+          onPaste={onPaste}
           placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
-          className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
         <div className="flex items-center gap-1 px-2 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
