@@ -13,6 +13,7 @@ import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 import { RemindersSection } from "@/components/settings/RemindersSection";
+import { DevicesSection } from "@/components/settings/DevicesSection";
 
 const TABS = [
   { key: "appearance", label: "Aparência", el: <AppearanceSection /> },
@@ -24,6 +25,7 @@ const TABS = [
   { key: "persona", label: "Personalidade", el: <PersonaSection /> },
   { key: "sandbox", label: "Sandbox", el: <SandboxSection /> },
   { key: "reminders", label: "Lembretes", el: <RemindersSection /> },
+  { key: "devices", label: "Dispositivos", el: <DevicesSection /> },
   { key: "github", label: "GitHub", el: <GitHubSection /> },
   { key: "account", label: "Conta", el: <AccountSection /> },
   { key: "backup", label: "Backup", el: <BackupSection /> },

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import quick
 import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
+import yeelight  # noqa: F401  registers the lamp tools
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid

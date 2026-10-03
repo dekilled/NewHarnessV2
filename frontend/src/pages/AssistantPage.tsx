@@ -19,6 +19,8 @@ type Phase = "listening" | "thinking" | "speaking" | "idle";
 type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
 
 const close = () => runNativeAction("assist-close");
+// Actions run by the backend that count as "done" for closing the panel (like the phone's own).
+const SERVER_ACTIONS = new Set(["create_reminder", "cancel_reminder", "light_power", "light_schedule", "light_cancel"]);
 // Shared with the app's own page (same storage): the session to open there (useOpenFromAssistant).
 const OPEN_KEY = "lumna.open-session";
 
@@ -196,7 +198,7 @@ const Assistant = () => {
           continue; // listen again to fix it
         }
         const phone = new Set(clientTools());
-        const acted = res.tools.filter((t) => phone.has(t.name) || t.name === "create_reminder" || t.name === "cancel_reminder");
+        const acted = res.tools.filter((t) => phone.has(t.name) || SERVER_ACTIONS.has(t.name));
         if (acted.length && acted.every((t) => t.status === "ok")) {
           close();
           break;

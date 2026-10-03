@@ -24,8 +24,8 @@ PC = r"(?:o )?(?:pc|computador|notebook)"
 UNITS = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "minuto": 60, "minutos": 60, "h": 3600, "hora": 3600, "horas": 3600}
 
 
-FOLLOW_OFF = r"(?:pode )?(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: (?:ela|ele|isso|essa|a luz|de novo|agora|ja))*"
-FOLLOW_ON = r"(?:pode )?(?:liga|ligar|acende|acender|ativa|ativar)(?: (?:ela|ele|isso|essa|a luz|de novo|outra vez|agora|ja))*"
+FOLLOW_OFF = r"(?:pode )?(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: (?:ela|ele|isso|essa|de novo|agora|ja))*"
+FOLLOW_ON = r"(?:pode )?(?:liga|ligar|acende|acender|ativa|ativar)(?: (?:ela|ele|isso|essa|de novo|outra vez|agora|ja))*"
 
 
 def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Optional[tuple[str, dict]]:
@@ -37,6 +37,14 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
     t = re.sub(rf"^{POLITE}", "", t)
     t = re.sub(r"^(?:voce )?(?:pode|consegue|poderia) ", "", t)
     t = re.sub(r"[, ]+(?:por favor|pfv|pf)$", "", t)
+
+    last_light = next((x for x in last_tools if x.get("name") in ("light_power", "light_schedule")), None)
+    if "light_power" in available and last_light:
+        device = str((last_light.get("args") or {}).get("device") or "")
+        if re.fullmatch(FOLLOW_OFF, t):
+            return "light_power", {"on": False, "device": device}
+        if re.fullmatch(FOLLOW_ON, t):
+            return "light_power", {"on": True, "device": device}
 
     if "flashlight" in available and any(x.get("name") == "flashlight" for x in last_tools):
         if re.fullmatch(FOLLOW_OFF, t):
@@ -63,6 +71,19 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
             hour += 12
         if hour < 24 and minute < 60:
             return "set_alarm", {"hour": hour, "minute": minute}
+
+    # Yeelight lamps: "acende a luz", "apaga a luz do quarto", "apaga as luzes daqui a 30 minutos".
+    if "light_power" in available and (m := re.fullmatch(
+            r"(acende|acender|liga|ligar|apaga|apagar|desliga|desligar) (?:a |as |o |os )?(luz|luzes|lampada|lampadas|luminaria)"
+            r"(?: (?:do|da|de|dos|das) ([a-z ]+?))?(?: (?:em|daqui a|daqui|dentro de) (\d{1,4}) ?(m|min|minutos?|h|horas?))?", t)):
+        on = m.group(1).startswith(("acend", "lig"))
+        device = (m.group(3) or "").strip() or ("todas" if m.group(2).endswith("s") else "")
+        if m.group(4):
+            minutes = int(m.group(4)) * (60 if m.group(5).startswith("h") else 1)
+            if "light_schedule" in available and 1 <= minutes <= 10080:
+                return "light_schedule", {"on": on, "minutes": minutes, "device": device}
+        else:
+            return "light_power", {"on": on, "device": device}
 
     if "pc_power" in available:
         if re.fullmatch(r"cancela(?:r)? (?:o )?(?:desligamento|reinicio|desligar)(?: do pc| do computador)?", t):

@@ -48,6 +48,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
+  | `yeelight.py` | lâmpadas Yeelight (G8): busca na rede, acender/apagar, agendamentos e a tela Dispositivos |
   | `pc_actions.py` | ações no computador (G7): desligar/reiniciar, bloquear, volume, abrir programas/links, notificar |
   | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
   | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
@@ -127,6 +128,18 @@ confirmação** (Permitir/Negar), o que dá para afrouxar em Configurações →
 
 Não aparecem no celular (lá o backend está no Android) nem num container Docker (agiriam no servidor).
 `LUMNA_PC_ACTIONS=1` ou `0` força ligar/desligar.
+
+## Lâmpadas Yeelight
+
+O backend fala direto com as lâmpadas na rede Wi-Fi, pelo "Controle LAN" da Yeelight (precisa ser
+ligado no app Yeelight, em cada lâmpada). Funciona no celular e no PC.
+- **Achar:** Configurações → Dispositivos → "Procurar lâmpadas" (ou cadastrar pelo IP). Dê nomes
+  ("luz do quarto") para chamar cada uma.
+- **Usar:** "acende a luz do quarto", "apaga as luzes", "apaga a luz daqui a 30 minutos", "acende a sala
+  às 18h", "quais luzes estão acesas?".
+- **Agendamentos** ficam no backend (a lâmpada só sabe apagar sozinha, não acender num horário): o
+  LUMNA precisa estar rodando na hora. No celular, ligue "Manter a LUMNA ativa".
+- Só endereços da rede local são contatados.
 
 ## Lembretes
 
