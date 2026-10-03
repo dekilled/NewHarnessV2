@@ -1,0 +1,76 @@
+"""Direct commands: short, unambiguous requests ("abre o Spotify", "liga a lanterna", "timer de 5
+minutos") run their tool right away, without waiting for the model to decide to call it. The model
+then only confirms what happened. Anything longer or less clear goes to the model as usual."""
+import re
+import unicodedata
+from typing import Optional
+
+MAX_WORDS = 9  # longer messages are probably more than a plain command
+
+
+def _norm(text: str) -> str:
+    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", re.sub(r"[!?.,;:]+$", "", t.strip())).strip()
+
+
+POLITE = r"(?:(?:por favor|pfv|pf|lumna|emma|ei|oi|ok|amor|querida)[, ]+)*"
+OPEN_VERB = r"(?:abr[ae]|abrir|abre ai|abra ai|inicia|iniciar|executa|executar|roda|rodar|bota|liga|ligar)"
+SETTINGS = {
+    "wifi": "wifi", "wi-fi": "wifi", "wi fi": "wifi", "bluetooth": "bluetooth", "bateria": "bateria", "som": "som",
+    "tela": "tela", "localizacao": "localizacao", "gps": "localizacao", "modo aviao": "modo aviao", "dados moveis": "dados",
+    "armazenamento": "armazenamento", "aplicativos": "apps", "apps": "apps",
+}
+UNITS = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "minuto": 60, "minutos": 60, "h": 3600, "hora": 3600, "horas": 3600}
+
+
+def match(text: str, available: set[str]) -> Optional[tuple[str, dict]]:
+    """(tool name, arguments) when the message is a plain command for an available tool."""
+    t = _norm(text)
+    if not t or len(t.split()) > MAX_WORDS or "http" in t:
+        return None
+    t = re.sub(rf"^{POLITE}", "", t)
+    t = re.sub(r"^(?:voce )?(?:pode|consegue|poderia) ", "", t)
+    t = re.sub(r"[, ]+(?:por favor|pfv|pf)$", "", t)
+
+    if "flashlight" in available:
+        if re.fullmatch(r"(?:liga|ligar|acende|acender|ativa|ativar)(?: a)? lanterna", t):
+            return "flashlight", {"on": True}
+        if re.fullmatch(r"(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: a)? lanterna", t):
+            return "flashlight", {"on": False}
+
+    if "set_timer" in available and (m := re.fullmatch(
+            r"(?:(?:coloca|poe|bota|cria|inicia|liga|faz)(?: um)? )?(?:timer|temporizador|cronometro|contagem)(?: de| por| pra)? (\d{1,3}) ?(s|seg|segundos?|m|min|minutos?|h|horas?)", t)):
+        return "set_timer", {"seconds": int(m.group(1)) * UNITS[m.group(2)]}
+
+    if "set_alarm" in available and (m := re.fullmatch(
+            r"(?:(?:me )?(?:acorda|desperta)|(?:coloca|poe|bota|cria|marca|liga)(?: um)? (?:despertador|alarme)|(?:despertador|alarme))"
+            r"(?: (?:amanha|hoje))?(?: (?:as|a|para as|pras|pra))? (\d{1,2})(?:[:h ](\d{2}))?(?: ?h| horas?)?"
+            r"(?: (?:da|de) (manha|tarde|noite))?(?: (?:amanha|hoje))?", t)):
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        if m.group(3) in ("tarde", "noite") and hour < 12:
+            hour += 12
+        if hour < 24 and minute < 60:
+            return "set_alarm", {"hour": hour, "minute": minute}
+
+    if "set_volume" in available and (m := re.fullmatch(
+            r"(?:(?:coloca|poe|bota|deixa|muda|ajusta)(?: o)? )?volume(?: (?:em|pra|para|no|a))? (\d{1,3}) ?(?:%|por ?cento)?", t)):
+        if int(m.group(1)) <= 100:
+            return "set_volume", {"percent": int(m.group(1))}
+
+    if "set_brightness" in available and (m := re.fullmatch(
+            r"(?:(?:coloca|poe|bota|deixa|muda|ajusta)(?: o)? )?brilho(?: (?:em|pra|para|no|a))? (\d{1,3}) ?(?:%|por ?cento)?", t)):
+        if int(m.group(1)) <= 100:
+            return "set_brightness", {"percent": int(m.group(1))}
+
+    if "open_settings" in available and (m := re.fullmatch(
+            rf"{OPEN_VERB}(?: as| a| o)? (?:configuracoes|configuracao|config|ajustes)(?: (?:do|da|de))? ?(.*)", t)):
+        screen = SETTINGS.get(m.group(1).strip(), "")
+        return "open_settings", {"screen": screen}
+
+    if "open_app" in available and (m := re.fullmatch(
+            rf"{OPEN_VERB}(?: (?:o|a|os|as))?(?: (?:app|aplicativo))?(?: (?:do|da|de))? (.+)", t)):
+        name = m.group(1).strip()
+        # "liga a lanterna"/"abre o link…" were handled above or aren't apps; long names are sentences.
+        if name and len(name.split()) <= 3 and not re.search(r"\b(lanterna|volume|brilho|link|site|pagina|e|pra|para|que)\b", name):
+            return "open_app", {"name": name}
+    return None

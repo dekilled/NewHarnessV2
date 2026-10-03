@@ -77,6 +77,9 @@ const Assistant = () => {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
+  const [offered, setOffered] = useState<string[] | null>(null);
+  const offeredRef = useRef<string[] | null>(null);
+  offeredRef.current = offered;
   const sid = useRef<string | null>(null);
   const current = useRef<Listening | null>(null);
   const running = useRef(false);
@@ -97,7 +100,8 @@ const Assistant = () => {
     const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
     try {
       await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: clientTools(), client_now: localNow() }, (ev) => {
-        if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
+        if (ev.type === "meta") setOffered((offeredRef.current = ev.tools ?? []));
+        else if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
         else if (ev.type === "rewrite") patch((a) => ({ ...a, content: ev.content }));
         else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
         else if (ev.type === "tool_client") {
@@ -160,7 +164,8 @@ const Assistant = () => {
           setPhase("speaking");
           await speakReply(res.id, res.content, fishKey).catch(() => {});
         }
-        if (typingRef.current) break;
+        // Typing, or the tools-off notice on screen: stay open instead of listening (and closing on silence).
+        if (typingRef.current || !offeredRef.current?.includes("open_app")) break;
       }
     } catch (e) {
       setError(errMsg(e));
@@ -237,6 +242,15 @@ const Assistant = () => {
               <ToolTrail tools={answer.tools} sessionId={sid.current} />
               {answer.content ? <Markdown>{answer.content}</Markdown> : answer.streaming && !answer.tools.length ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : null}
               {answer.error && <p className="text-sm text-rose-300 mt-1">{answer.error}</p>}
+              {offered && !offered.includes("open_app") && !answer.streaming && (
+                // Without the phone tools the Lumna can only talk: say why, so it isn't mistaken for a refusal.
+                <button onClick={() => runNativeAction("assist-open-app")} data-testid="assist-tools-off"
+                  className="mt-2 w-full text-left text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 px-3 py-2 leading-snug">
+                  {offered.length
+                    ? "As ações do celular estão desligadas em Configurações → Sandbox → Ferramentas da Lumna. Toque para abrir o LUMNA."
+                    : "Ferramentas desligadas: ative o perfil Full em Configurações → Sandbox do LUMNA (neste celular) para a Lumna abrir apps, criar alarmes e mais. Toque para abrir."}
+                </button>
+              )}
             </div>
           )}
         </div>

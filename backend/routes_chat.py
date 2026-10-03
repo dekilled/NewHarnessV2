@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import quick
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
@@ -309,6 +310,8 @@ async def chat(sid: str, body: ChatIn):
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
     names = {x.name for x in tool_list}
+    # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
+    direct = quick.match(body.content, names) if names and not body.attachments else None
     proto = settings.tools.protocol
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
@@ -350,6 +353,9 @@ async def chat(sid: str, body: ChatIn):
                 calls: list[lumna_tools.Call] = []
                 native_round = written = False
                 st = {"raw": "", "sent": 0}
+                forced = rnd == 0 and direct is not None
+                if forced:
+                    calls, written = [lumna_tools.Call("direct", direct[0], direct[1])], True
 
                 def scan(final: bool = False):
                     """Shows what can be shown of this round's text; a tool call written in it (any
@@ -372,7 +378,7 @@ async def chat(sid: str, body: ChatIn):
                     st["sent"] = max(sent, stop)
                     return events, None
 
-                if offer and state["native"]:
+                if offer and state["native"] and not forced:
                     try:
                         async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
                             async for kind, val in it:
@@ -399,7 +405,7 @@ async def chat(sid: str, body: ChatIn):
                         _text_only.add(route_key)
                         state["native"] = False
                         msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
-                if not native_round:
+                if not native_round and not forced:
                     async with aclosing(stream_chat(provider, model, msgs)) as it:
                         async for piece in it:
                             st["raw"] += piece
@@ -409,7 +415,7 @@ async def chat(sid: str, body: ChatIn):
                             if wc:
                                 calls, written = [wc], True
                                 break
-                if not written:
+                if not written and not forced:
                     events, wc = scan(final=True)  # what was held back (or a call on the last line)
                     for out in events:
                         yield out
@@ -423,7 +429,7 @@ async def chat(sid: str, body: ChatIn):
                 if native_round and not written:
                     msgs.append({"role": "assistant", "content": raw, "tool_calls": [
                         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
-                else:
+                elif not forced:
                     msgs.append({"role": "assistant", "content": raw})
                 for c in calls:
                     tool = lumna_tools.REGISTRY.get(c.name)
@@ -474,7 +480,12 @@ async def chat(sid: str, body: ChatIn):
                     trail.append(rec)
                     yield sse({"type": "tool_end", "tool": rec})
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
-                    if native_round and not written:
+                    if forced:
+                        args = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in c.args.items())
+                        msgs.append({"role": "user", "content": f"(O LUMNA já executou o pedido acima: {c.name}({args}) → {result}\n"
+                                                                "Responda numa frase curta, com sua personalidade, confirmando o que aconteceu "
+                                                                "(ou explicando o problema). Não chame essa ferramenta de novo.)"})
+                    elif native_round and not written:
                         msgs.append({"role": "tool", "tool_call_id": c.id, "content": result})
                     else:
                         msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'
