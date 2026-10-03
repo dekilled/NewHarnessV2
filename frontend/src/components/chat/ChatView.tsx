@@ -7,6 +7,8 @@ import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { MessageItem } from "./MessageItem";
+import { VoiceMode } from "./VoiceMode";
+import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
@@ -20,6 +22,12 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const [useRag, setUseRag] = useState(true);
   const [extracting, setExtracting] = useState(false);
   const skipLoad = useRef(false);
+  // Voice mode: the last finished answer (read aloud by VoiceMode instead of auto-read).
+  const [voiceOn, setVoiceOn] = useState(false);
+  const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
+  const lastAnswer = useRef<{ id: string; text: string } | null>(null);
+  const voiceRef = useRef(false);
+  voiceRef.current = voiceOn;
   const endRef = useRef<HTMLDivElement>(null);
   const session = sessions.find((s) => s.id === activeSessionId);
 
@@ -145,7 +153,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
-          if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
+          lastAnswer.current = { id: ev.message.id, text: ev.message.content };
+          if (!voiceRef.current && settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
@@ -212,7 +221,16 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-          <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+          {voiceOn && voiceEngine ? (
+            <VoiceMode engine={voiceEngine} fishKey={!!settings?.voice.has_key} onClose={() => setVoiceOn(false)}
+              ask={async (t) => {
+                lastAnswer.current = null;
+                await send(t);
+                return lastAnswer.current;
+              }} />
+          ) : (
+            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} onVoice={voiceEngine ? () => setVoiceOn(true) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+          )}
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

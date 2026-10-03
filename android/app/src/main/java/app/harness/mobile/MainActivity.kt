@@ -60,6 +60,9 @@ class MainActivity : Activity() {
     private var pendingPhoto: Pair<java.io.File, Uri>? = null
     private val biometric by lazy { BiometricLogin(this) }
     private val deviceTools by lazy { DeviceTools(this) }
+    private var voiceBridge: VoiceBridge? = null
+    // Speech/TTS callbacks may come from other threads; the channel is used from the UI thread.
+    private fun voice() = voiceBridge ?: VoiceBridge(this) { m -> runOnUiThread { sendToPage(m) } }.also { voiceBridge = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +79,11 @@ class MainActivity : Activity() {
     // The WebView must follow the activity's lifecycle; otherwise, after locking the screen or
     // switching apps, it may come back blank until the next touch forces a redraw.
     override fun onPause() {
+        // Leaving the app stops listening (the page's voice mode goes idle); speech already playing goes on.
+        if (voiceBridge != null) {
+            voiceBridge?.cancel()
+            sendToPage(JSONObject().put("type", "stt-cancelled"))
+        }
         web.onPause()
         super.onPause()
     }
@@ -98,6 +106,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        voiceBridge?.destroy()
         unobserve?.invoke()
         super.onDestroy()
     }
@@ -163,6 +172,11 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == REQUEST_VOICE) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) voice().listen(VOICE_LANGUAGE)
+            else sendToPage(JSONObject().put("type", "stt-error").put("message", getString(R.string.no_mic_permission)))
+            return
+        }
         if (requestCode != REQUEST_MIC) return super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val request = pendingMic ?: return
         pendingMic = null
@@ -370,6 +384,10 @@ class MainActivity : Activity() {
         if (action.startsWith("bio-offer:")) return offerBiometric(action.removePrefix("bio-offer:"))
         if (action.startsWith("bio-enroll:")) return enrollBiometric(action.removePrefix("bio-enroll:"))
         if (action.startsWith("tool:")) return runDeviceTool(action.removePrefix("tool:"))
+        if (action.startsWith("tts:")) {
+            val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
+            return voice().speak(json.optString("id"), json.optString("text"))
+        }
         if (action == "password-changed") {
             Credentials(this).passwordChanged = true
             biometric.clear()
@@ -377,6 +395,11 @@ class MainActivity : Activity() {
         }
         when (action) {
             "bio-query" -> sendBiometricStatus()
+            "voice-query" -> sendToPage(JSONObject().put("type", "voice").put("stt", voice().sttAvailable))
+            "stt-start" -> if (!voice().listen(VOICE_LANGUAGE)) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_VOICE)
+            "stt-stop" -> voiceBridge?.finish()
+            "stt-cancel" -> voiceBridge?.cancel()
+            "tts-stop" -> voiceBridge?.stopSpeaking()
             "tools-query" -> sendToPage(JSONObject().put("type", "tools").put("names", org.json.JSONArray(DeviceTools.NAMES)))
             "bio-login" -> loginWithBiometric()
             "bio-clear" -> { biometric.clear(); sendBiometricStatus() }
@@ -622,6 +645,8 @@ class MainActivity : Activity() {
         const val REQUEST_SAVE = 44
         const val REQUEST_CAMERA = 45
         const val REQUEST_UNLOCK = 46
+        const val REQUEST_VOICE = 47
+        const val VOICE_LANGUAGE = "pt-BR"
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
         const val SPLASH_BG = "#07060d"

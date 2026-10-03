@@ -44,6 +44,18 @@ export const speak = async (id: string, text: string) => {
   }
 };
 
+/** Resolves once answer `id` is no longer being read (finished, stopped or failed). */
+export const untilQuiet = (id: string) =>
+  new Promise<void>((resolve) => {
+    const check = (s: State) => {
+      if (s.id === id) return;
+      listeners.delete(check);
+      resolve();
+    };
+    listeners.add(check);
+    check(state);
+  });
+
 export const useSpeaking = () => {
   const [s, setS] = useState(state);
   useEffect(() => {

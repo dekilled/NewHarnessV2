@@ -1,5 +1,5 @@
 import { PointerEvent, useRef, useState } from "react";
-import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -119,7 +119,7 @@ const useDictation = (onText: (t: string) => void) => {
   return { rec, toggle };
 };
 
-export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; onStop?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
+export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; onStop?: () => void; onVoice?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
   const { mode, activeProject, skills, activeFile, settings } = useApp();
   const canGenerate = !!settings?.image_gen.enabled;
   const [imageMode, setImageMode] = useState(false);
@@ -302,6 +302,12 @@ export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: 
             <button data-testid="chat-stop-btn" onClick={onStop} aria-label="Parar resposta" title="Parar resposta"
               className={`${icon} border-2 transition-transform active:scale-95`} style={{ borderColor: m.hex, color: m.hex }}>
               <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          ) : onVoice && !text.trim() && !images.length && !imageMode ? (
+            // Empty box: the send button becomes "talk by voice".
+            <button data-testid="voice-mode-btn" onClick={onVoice} aria-label="Conversar por voz" title="Conversar por voz"
+              className={`${icon} text-white transition-transform active:scale-95`} style={{ background: m.hex }}>
+              <AudioLines className="w-[18px] h-[18px] text-slate-900" />
             </button>
           ) : (
             <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} aria-label="Enviar" className={`${icon} text-white disabled:opacity-40 transition-transform active:scale-95`} style={{ background: m.hex }}>
