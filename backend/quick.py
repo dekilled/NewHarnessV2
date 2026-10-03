@@ -23,8 +23,13 @@ SETTINGS = {
 UNITS = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "minuto": 60, "minutos": 60, "h": 3600, "hora": 3600, "horas": 3600}
 
 
-def match(text: str, available: set[str]) -> Optional[tuple[str, dict]]:
-    """(tool name, arguments) when the message is a plain command for an available tool."""
+FOLLOW_OFF = r"(?:pode )?(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: (?:ela|ele|isso|essa|a luz|de novo|agora|ja))*"
+FOLLOW_ON = r"(?:pode )?(?:liga|ligar|acende|acender|ativa|ativar)(?: (?:ela|ele|isso|essa|a luz|de novo|outra vez|agora|ja))*"
+
+
+def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Optional[tuple[str, dict]]:
+    """(tool name, arguments) when the message is a plain command for an available tool. last_tools
+    (the previous answer's) gives meaning to follow-ups like a bare "desliga" after the flashlight."""
     t = _norm(text)
     if not t or len(t.split()) > MAX_WORDS or "http" in t:
         return None
@@ -32,10 +37,16 @@ def match(text: str, available: set[str]) -> Optional[tuple[str, dict]]:
     t = re.sub(r"^(?:voce )?(?:pode|consegue|poderia) ", "", t)
     t = re.sub(r"[, ]+(?:por favor|pfv|pf)$", "", t)
 
-    if "flashlight" in available:
-        if re.fullmatch(r"(?:liga|ligar|acende|acender|ativa|ativar)(?: a)? lanterna", t):
+    if "flashlight" in available and any(x.get("name") == "flashlight" for x in last_tools):
+        if re.fullmatch(FOLLOW_OFF, t):
+            return "flashlight", {"on": False}
+        if re.fullmatch(FOLLOW_ON, t):
             return "flashlight", {"on": True}
-        if re.fullmatch(r"(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: a)? lanterna", t):
+
+    if "flashlight" in available:
+        if re.fullmatch(r"(?:liga|ligar|acende|acender|ativa|ativar)(?: (?:a|o))? (?:lanterna|luz do celular|flash)", t):
+            return "flashlight", {"on": True}
+        if re.fullmatch(r"(?:desliga|desligar|apaga|apagar|desativa|desativar)(?: (?:a|o))? (?:lanterna|luz do celular|flash)", t):
             return "flashlight", {"on": False}
 
     if "set_timer" in available and (m := re.fullmatch(
@@ -71,6 +82,6 @@ def match(text: str, available: set[str]) -> Optional[tuple[str, dict]]:
             rf"{OPEN_VERB}(?: (?:o|a|os|as))?(?: (?:app|aplicativo))?(?: (?:do|da|de))? (.+)", t)):
         name = m.group(1).strip()
         # "liga a lanterna"/"abre o link…" were handled above or aren't apps; long names are sentences.
-        if name and len(name.split()) <= 3 and not re.search(r"\b(lanterna|volume|brilho|link|site|pagina|e|pra|para|que)\b", name):
+        if name and len(name.split()) <= 3 and not re.search(r"\b(lanterna|flash|volume|brilho|link|site|pagina|e|pra|para|que|novo|ela|ele|isso|essa)\b", name):
             return "open_app", {"name": name}
     return None

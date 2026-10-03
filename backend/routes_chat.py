@@ -220,9 +220,13 @@ async def _wait(fut: asyncio.Future, timeout: int):
 
 
 def _tool_note(m: dict) -> str:
-    """How earlier tool use shows up in the history (results are not resent)."""
-    used = [f"{t['name']}({json.dumps(t.get('args') or {}, ensure_ascii=False)[:120]})" for t in m.get("tools") or []]
-    return f"[ferramentas usadas nesta resposta: {', '.join(used)}]" if used else ""
+    """Earlier tool use in the history, written as the calls themselves (```tool_code) plus their short
+    result. A loose note ("[ferramentas usadas…]") taught the model that writing a note was acting."""
+    out = []
+    for t in m.get("tools") or []:
+        args = ", ".join(f"{k}={v!r}" for k, v in (t.get("args") or {}).items())
+        out.append(f"```tool_code\n{t['name']}({args[:200]})\n```\n→ {t.get('summary') or t.get('status', '')}")
+    return "\n".join(out)
 
 
 async def _create_actions(project: Project, session_id: str, message_id: str, content: str) -> list[dict]:
@@ -295,7 +299,7 @@ async def chat(sid: str, body: ChatIn):
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
-    past = [{"role": m["role"], "content": (m["content"] + ("\n" + _tool_note(m) if m.get("tools") else "")).strip()} for m in history]
+    past = [{"role": m["role"], "content": ((_tool_note(m) + "\n\n" if m.get("tools") else "") + m["content"]).strip()} for m in history]
     ids = [a for m in history for a in m.get("attachments") or []]
     if ids:
         kinds = {d["_id"]: d for d in await db.attachments.find({"_id": {"$in": ids}}).to_list(500)}
@@ -315,7 +319,8 @@ async def chat(sid: str, body: ChatIn):
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
-    direct = quick.match(body.content, names) if names and not body.attachments else None
+    last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
+    direct = quick.match(body.content, names, last_tools) if names and not body.attachments else None
     proto = settings.tools.protocol
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
