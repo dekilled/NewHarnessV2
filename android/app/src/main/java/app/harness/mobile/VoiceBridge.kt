@@ -49,6 +49,8 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            // On-device when the language pack is downloaded (free, private, no network); online otherwise.
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         recognizer?.startListening(intent)
         return true
     }
