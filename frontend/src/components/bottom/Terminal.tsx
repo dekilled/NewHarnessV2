@@ -16,8 +16,12 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setEntries([]), [activeProject?.id]);
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [entries]);
+  useEffect(() => {
+    setEntries([]);
+  }, [activeProject?.id]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [entries]);
 
   const run = async () => {
     if (!cmd.trim() || !activeProject) return;

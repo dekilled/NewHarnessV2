@@ -30,7 +30,7 @@ export const SaveDecisionDialog = ({ content, projectId, onClose }: { content: s
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800" data-testid="save-decision-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800" data-testid="save-decision-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Registrar decisões</DialogTitle>
           <DialogDescription className="text-xs text-slate-400">Uma decisão por linha. Ficam na memória do projeto e entram no contexto das próximas conversas.</DialogDescription>

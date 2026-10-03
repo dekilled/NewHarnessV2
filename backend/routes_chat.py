@@ -1,14 +1,18 @@
+import asyncio
+import base64
 import json
+import logging
 import re
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
-from core import Action, Memory, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
+from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import MODE_TASK, complete, resolve, stream_chat
+from media import ATTACH_DIR, attachment_text, load_attachment
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
@@ -74,11 +78,82 @@ async def list_messages(sid: str):
 
 # ---- Chat ----
 class ChatIn(BaseModel):
-    content: str
+    content: str = ""
+    attachments: list[str] = Field(default=[], max_length=6)
     mode: str = "chat"
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
+    replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
+
+
+MAX_FILE_CONTEXT = 120_000
+
+
+def file_blocks(files: list[dict]) -> str:
+    """Attached documents as delimited blocks after the message, within a total character budget."""
+    out, left = [], MAX_FILE_CONTEXT
+    for d in files:
+        name = re.sub(r'["<>\n]', "", d.get("name", "arquivo"))[:100]
+        text = attachment_text(d["_id"])
+        cut = text[:max(left, 0)]
+        note = "" if len(cut) == len(text) else f"\n[... cortado: {len(text) - len(cut)} caracteres não enviados]"
+        out.append(f'\n\n<<<ARQUIVO nome="{name}">>>\n{cut}{note}\n<<<FIM>>>')
+        left -= len(cut)
+    return "".join(out)
+
+
+HISTORY_WINDOW = 16   # recent messages sent verbatim
+SUMMARY_BATCH = 10    # older messages that trigger a summary update
+SUMMARY_PROMPT = """Você mantém o resumo de uma conversa longa entre um usuário e a assistente Lumna.
+Atualize o resumo existente incorporando as mensagens novas abaixo. Guarde o que importa para continuar a
+conversa: fatos e dados citados, decisões, nomes, preferências do usuário, tarefas e perguntas em aberto,
+trechos de código ou valores que foram combinados. Descarte saudações e repetições. Escreva em português,
+em tópicos curtos, no máximo ~300 palavras. Responda só com o resumo."""
+_summarizing: set = set()
+
+
+async def update_summary(sid: str):
+    """Folds the messages that left the history window into the session's running summary (after an
+    answer, in the background; one at a time per session)."""
+    if sid in _summarizing:
+        return
+    _summarizing.add(sid)
+    try:
+        session = await _session(sid)
+        recent = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
+        if len(recent) < HISTORY_WINDOW:
+            return
+        window_start = recent[-1]["created_at"]
+        flt = {"session_id": sid, "created_at": {"$lt": window_start}}
+        if session.summary_upto:
+            flt["created_at"]["$gt"] = session.summary_upto
+        older = await db.messages.find(flt).sort("created_at", 1).to_list(400)
+        if len(older) < SUMMARY_BATCH:
+            return
+        who = {"user": "Usuário", "assistant": "Lumna"}
+        convo = "\n\n".join(f"{who.get(m['role'], m['role'])}: {m['content'][:2500]}" for m in older if m.get("content"))
+        provider, model = await resolve("chat")
+        text = await complete(provider, model, [
+            {"role": "system", "content": SUMMARY_PROMPT},
+            {"role": "user", "content": f"Resumo atual:\n{session.summary or '(vazio)'}\n\nMensagens novas:\n{convo}"},
+        ])
+        if text.strip():
+            await db.sessions.update_one({"_id": oid(sid)}, {"$set": {"summary": text.strip()[:6000], "summary_upto": older[-1]["created_at"]}})
+    except Exception as e:  # a failed summary just waits for the next answer
+        logging.getLogger("summary").warning("resumo da sessão %s falhou: %s", sid, e)
+    finally:
+        _summarizing.discard(sid)
+
+
+_tasks: set = set()
+
+
+def _background(coro):
+    """Runs coro on its own (kept referenced until done)."""
+    t = asyncio.get_running_loop().create_task(coro)
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
 
 
 def sse(obj: dict) -> str:
@@ -120,22 +195,33 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
 @router.post("/sessions/{sid}/chat")
 async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
+    if not body.content.strip() and not body.attachments:
+        raise HTTPException(400, "Mensagem vazia")
     mode = body.mode if body.mode in MODES else "chat"
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
     task = "rag" if (mode == "chat" and body.use_rag and project) else MODE_TASK[mode]
+    docs = [await load_attachment(a) for a in body.attachments]
+    images = [((ATTACH_DIR / d["_id"]).read_bytes(), d) for d in docs if d.get("type", "image") == "image"]
+    files = [d for d in docs if d.get("type", "image") != "image"]
+    # Turns with images go to the "vision" route when one is configured (the chat model may not see).
+    vision = settings.routing.get("vision")
+    if images and vision and vision.provider_id:
+        task = "vision"
     provider, model = await resolve(task)
 
-    history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(20)
+    if body.replace_from:
+        await cut_session(sid, body.replace_from)
+    history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
     history.reverse()
-    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id)
+    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=body.attachments)
     res = await db.messages.insert_one(user_msg.to_mongo())
     user_msg.id = str(res.inserted_id)
 
     memories, citations, active = [], [], None
     if project:
         memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
-        if body.use_rag:
+        if body.use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
         if body.active_file and mode == "workspace":
             try:
@@ -143,20 +229,54 @@ async def chat(sid: str, body: ChatIn):
             except HTTPException:
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
-    msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in history] + [{"role": "user", "content": body.content}]
+    # Only this turn's images go to the model; earlier ones are mentioned, not resent.
+    past = [{"role": m["role"], "content": m["content"]} for m in history]
+    ids = [a for m in history for a in m.get("attachments") or []]
+    if ids:
+        kinds = {d["_id"]: d for d in await db.attachments.find({"_id": {"$in": ids}}).to_list(500)}
+        for item, m in zip(past, history):
+            notes = []
+            for a in m.get("attachments") or []:
+                d = kinds.get(a, {})
+                if d.get("type", "image") != "image":
+                    notes.append(f"[arquivo anexado: {d.get('name', 'arquivo')}]")
+                else:
+                    notes.append("[imagem gerada]" if m["role"] == "assistant" else "[imagem anexada]")
+            item["content"] = (item["content"] + "\n" + " ".join(notes)).strip()
+    current: str | list = (body.content or ("Veja o(s) arquivo(s) anexado(s)." if files else "")) + file_blocks(files)
+    if images:
+        current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
+            {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
+    msgs = [{"role": "system", "content": system}]
+    if session.summary:
+        msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
+    msgs += past + [{"role": "user", "content": current}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
     if session.title == "Nova sessão":
-        upd["title"] = re.sub(r"\s+", " ", body.content)[:60]
+        upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or (docs[0].get("name") if docs else "") or "Anexo"
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
-        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories)})
+        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary)})
         text = ""
         try:
             async for piece in stream_chat(provider, model, msgs):
                 text += piece
                 yield sse({"type": "delta", "content": piece})
+        except (asyncio.CancelledError, GeneratorExit):
+            # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
+            # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
+            # generator cannot await, so the save runs as its own task.
+            part = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
+                           skill_id=body.skill_id, interrupted=True)
+
+            async def keep():
+                if text.strip():
+                    await db.messages.insert_one(part.to_mongo())
+                await audit("chat", f"[{mode}] {model}: interrompida pelo usuário", session.project_id, session_id=sid, task=task)
+            _background(keep())
+            raise
         except Exception as e:
             err = str(e)[:400]
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
@@ -175,6 +295,7 @@ async def chat(sid: str, body: ChatIn):
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})
+        _background(update_summary(sid))
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

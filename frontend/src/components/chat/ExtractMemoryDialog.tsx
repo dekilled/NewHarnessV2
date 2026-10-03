@@ -33,7 +33,7 @@ export const ExtractMemoryDialog = ({ sessionId, projectId, onClose }: { session
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800 max-w-lg" data-testid="extract-memory-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800 max-w-lg" data-testid="extract-memory-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Memórias sugeridas</DialogTitle>
           <DialogDescription className="text-xs text-slate-400">A AI sugere; você decide o que vira memória persistente do projeto.</DialogDescription>

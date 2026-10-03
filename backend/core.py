@@ -7,11 +7,12 @@ from typing import Annotated, Any, Optional
 from bson import ObjectId
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+from docstore import AsyncDocStore
+
+DB_PATH = os.environ.get("SQLITE_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "harness.db")
+db = AsyncDocStore(DB_PATH)
 
 _fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(os.environ["SECRETS_KEY"].encode()).digest()))
 
@@ -102,10 +103,34 @@ class EmbeddingConfig(BaseModel):
     model: str = "gemini-embedding-001"
 
 
+class ImageGenConfig(BaseModel):
+    """OpenAI-compatible /images/generations endpoint."""
+    enabled: bool = False
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "gpt-image-1"
+    size: str = "1024x1024"
+
+
+class VoiceConfig(BaseModel):
+    """Fish Audio: text to speech and speech to text."""
+    api_key: str = ""
+    voice_id: str = ""
+    tts_model: str = "s2.1-pro"
+    asr_model: str = ""
+    language: str = "pt"
+    auto_read: bool = False
+
+
+SECRET_CONFIGS = ("embedding", "image_gen", "voice")
+
+
 class Settings(BaseDocument):
     key: str = "global"
     routing: dict[str, RouteTarget] = {}
     embedding: EmbeddingConfig = EmbeddingConfig()
+    image_gen: ImageGenConfig = ImageGenConfig()
+    voice: VoiceConfig = VoiceConfig()
     personality: str = ""
     system_prompt: str = ""
     sandbox_profile: str = "safe"
@@ -114,12 +139,15 @@ class Settings(BaseDocument):
     def from_mongo(cls, doc):
         s = super().from_mongo(doc)
         if s:
-            s.embedding.api_key = dec(s.embedding.api_key)
+            for name in SECRET_CONFIGS:
+                cfg = getattr(s, name)
+                cfg.api_key = dec(cfg.api_key)
         return s
 
     def to_mongo(self) -> dict:
         d = super().to_mongo()
-        d["embedding"]["api_key"] = enc(d["embedding"]["api_key"])
+        for name in SECRET_CONFIGS:
+            d[name]["api_key"] = enc(d[name]["api_key"])
         return d
 
 
@@ -143,6 +171,9 @@ class Session(BaseDocument):
     title: str = "Nova sessão"
     mode: str = "chat"
     system_prompt: str = ""
+    # Long conversations: running summary of the messages that left the history window
+    summary: str = ""
+    summary_upto: str = ""  # created_at of the last message folded into the summary
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -157,7 +188,9 @@ class Message(BaseDocument):
     task: str = ""
     citations: list[dict] = []
     action_ids: list[str] = []
+    attachments: list[str] = []
     skill_id: Optional[str] = None
+    interrupted: bool = False  # the user stopped the generation; content is what had arrived
     created_at: str = Field(default_factory=now_iso)
 
 
@@ -229,3 +262,16 @@ async def get_project(pid: str) -> Project:
     if not p:
         raise HTTPException(404, "Projeto não encontrado")
     return p
+
+
+async def cut_session(sid: str, mid: str):
+    """Removes the session's last user message (mid) and everything after it, so the turn can be
+    sent again (edit / retry / regenerate). Pending actions proposed by removed answers are dropped."""
+    last = await db.messages.find({"session_id": sid, "role": "user"}).sort("created_at", -1).to_list(1)
+    if not last or str(last[0]["_id"]) != mid:
+        raise HTTPException(400, "Só a última mensagem sua pode ser reenviada")
+    gone = await db.messages.find({"session_id": sid, "created_at": {"$gte": last[0]["created_at"]}}).to_list(1000)
+    ids = [str(m["_id"]) for m in gone]
+    for a in await db.actions.find({"message_id": {"$in": ids}, "status": "pending"}).to_list(500):
+        await db.actions.update_one({"_id": a["_id"]}, {"$set": {"status": "rejected", "result": "Mensagem substituída", "resolved_at": now_iso()}})
+    await db.messages.delete_many({"session_id": sid, "created_at": {"$gte": last[0]["created_at"]}})

@@ -3,9 +3,9 @@
 Single-user app. Two login methods: (1) email/password JWT (httpOnly cookies access_token + refresh_token), (2) Emergent-managed Google login restricted to ADMIN_EMAIL / GOOGLE_ALLOWED_EMAILS (cookie session_token, stored in db.user_sessions).
 Credentials: see /app/memory/test_credentials.md
 
-## Step 1: MongoDB
-mongosh --eval "use('test_database'); db.users.find({}, {password_hash:1, email:1, user_id:1}).pretty()"
-Verify bcrypt hash starts with $2b$, indexes: users.email unique, users.user_id unique, login_attempts.identifier, user_sessions.expires_at TTL.
+## Step 1: SQLite (backend/data/harness.db or SQLITE_PATH)
+sqlite3 backend/data/harness.db "select json_extract(doc,'$.email'), json_extract(doc,'$.password_hash') from c_users"
+Verify bcrypt hash starts with $2b$, indexes: users.email unique, users.user_id unique, login_attempts.identifier.
 
 ## Step 2: API (JWT)
 API=https://harness-lab.preview.emergentagent.com/api

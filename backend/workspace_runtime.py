@@ -1,10 +1,14 @@
 """Workspace Runtime: executes file ops and commands inside the sandboxed root. Never decides."""
 import asyncio
 import hashlib
+import logging
 import os
+import shutil
 import re
 import resource
 import shlex
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -19,10 +23,13 @@ MAX_OUTPUT = 64_000
 FOLDER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 SANDBOX_UID = 65534
+log = logging.getLogger("workspace_runtime")
 INLINE_EVAL = {"-c", "-e", "--eval", "-p", "--print", "-i", "--interactive"}
 
 
 def own(path: Path):
+    if not DROP_PRIVILEGES:
+        return
     try:
         os.chown(path, SANDBOX_UID, SANDBOX_UID)
     except OSError:
@@ -30,6 +37,8 @@ def own(path: Path):
 
 
 def own_tree(base: Path):
+    if not DROP_PRIVILEGES:
+        return
     own(base)
     for dirpath, dirnames, filenames in os.walk(base):
         for n in dirnames + filenames:
@@ -153,15 +162,19 @@ def current_hash(folder: str, rel: str) -> str:
 
 
 def write_file(folder: str, rel: str, content: str):
+    write_bytes(folder, rel, content.encode("utf-8"))
+
+
+def write_bytes(folder: str, rel: str, data: bytes):
     p = safe_path(folder, rel)
-    if p == project_root(folder):
+    if p == project_root(folder) or p.is_dir():
         raise HTTPException(400, "Caminho inválido")
     base = project_root(folder)
     missing = [d for d in [p.parent, *p.parent.parents] if base in d.parents and not d.exists()]
     p.parent.mkdir(parents=True, exist_ok=True)
     for d in missing:
         own(d)
-    p.write_text(content, encoding="utf-8")
+    p.write_bytes(data)
     own(p)
 
 
@@ -210,11 +223,39 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     return argv, ""
 
 
-def _drop_privileges():
-    os.setsid()
+def _switch_user():
     os.setgroups([])
     os.setgid(SANDBOX_UID)
     os.setuid(SANDBOX_UID)
+
+
+def _probe_privilege_drop() -> bool:
+    """Whether child processes can run as SANDBOX_UID. Needs real root; a normal user, Termux or
+    PRoot without -0 cannot switch users, so commands run as the backend's own user instead.
+    SANDBOX_DROP_PRIVILEGES=true|false overrides the probe."""
+    mode = os.environ.get("SANDBOX_DROP_PRIVILEGES", "auto").strip().lower()
+    if mode in ("1", "true", "yes", "on"):
+        return True
+    if mode in ("0", "false", "no", "off") or os.geteuid() != 0:
+        return False
+    try:
+        subprocess.run([sys.executable, "-c", ""], preexec_fn=_switch_user, check=True, timeout=15,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+DROP_PRIVILEGES = _probe_privilege_drop()
+if not DROP_PRIVILEGES:
+    log.warning("Sandbox: sem troca para o uid %s (backend não roda como root real); comandos rodam como o "
+                "usuário atual, mantendo os limites de CPU/memória/escrita.", SANDBOX_UID)
+
+
+def _drop_privileges():
+    os.setsid()
+    if DROP_PRIVILEGES:
+        _switch_user()
 
 
 def _safe_limits():
@@ -278,3 +319,64 @@ async def run_command(folder: str, command: str, profile: str) -> dict:
         "stderr": err.decode("utf-8", "replace")[:MAX_OUTPUT],
         "duration_ms": dur,
     }
+
+
+def _entry(folder: str, rel: str) -> Path:
+    """An existing file/folder inside the project, never the project root itself."""
+    p = safe_path(folder, rel)
+    if p == project_root(folder):
+        raise HTTPException(400, "Operação não permitida na raiz do projeto")
+    if not p.exists() and not p.is_symlink():
+        raise HTTPException(404, "Arquivo ou pasta não encontrado")
+    return p
+
+
+def create_entry(folder: str, rel: str, is_dir: bool):
+    p = safe_path(folder, rel)
+    if p == project_root(folder) or not Path(rel.strip().strip("/")).name:
+        raise HTTPException(400, "Nome inválido")
+    if p.exists():
+        raise HTTPException(409, "Já existe um arquivo ou pasta com esse nome")
+    if is_dir:
+        base = project_root(folder)
+        missing = [d for d in [p, *p.parents] if base in d.parents and not d.exists()]
+        p.mkdir(parents=True)
+        for d in missing:
+            own(d)
+    else:
+        write_bytes(folder, rel, b"")
+
+
+def move_entry(folder: str, src: str, dst: str):
+    a = _entry(folder, src)
+    b = safe_path(folder, dst)
+    if b == project_root(folder):
+        raise HTTPException(400, "Destino inválido")
+    if a.is_dir() and (b == a or a in b.parents):
+        raise HTTPException(400, "Não dá para mover uma pasta para dentro dela mesma")
+    if b.exists():
+        raise HTTPException(409, "Já existe um arquivo ou pasta no destino")
+    if not b.parent.is_dir():
+        raise HTTPException(400, "A pasta de destino não existe")
+    a.rename(b)
+
+
+def remove_entry(folder: str, rel: str):
+    p = _entry(folder, rel)
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p)
+    else:
+        p.unlink()
+
+
+def zip_dir(folder: str, rel: str, out: Path):
+    """Zips a project folder (symlinks and ignored dirs like node_modules left out)."""
+    import zipfile
+
+    d = _entry(folder, rel)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(d.rglob("*")):
+            parts = f.relative_to(d).parts
+            if f.is_symlink() or any(x in IGNORED_DIRS for x in parts) or not f.is_file():
+                continue
+            z.write(f, str(Path(d.name, *parts)))

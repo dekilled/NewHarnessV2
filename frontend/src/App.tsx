@@ -1,6 +1,7 @@
 import { ReactElement } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppProvider } from "@/context/AppContext";
@@ -14,7 +15,7 @@ const Protected = ({ children }: { children: ReactElement }) => {
   const { user } = useAuth();
   if (user === null) {
     return (
-      <div className="h-screen grid place-items-center bg-[#0b0f19]" data-testid="auth-loading">
+      <div className="h-screen grid place-items-center bg-tone-app" data-testid="auth-loading">
         <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
       </div>
     );
@@ -34,17 +35,22 @@ const AppRouter = () => {
   );
 };
 
+// On phones the bottom of the screen holds the tab bar and the terminal toggle: keep toasts away from it.
+const TOAST_POSITION = window.matchMedia("(max-width: 767px)").matches ? ("top-center" as const) : ("bottom-right" as const);
+
 export default function App() {
   return (
-    <TooltipProvider delayDuration={200}>
-      <ThemeProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <AppRouter />
-          </BrowserRouter>
-          <Toaster theme="dark" position="bottom-right" richColors />
-        </AuthProvider>
-      </ThemeProvider>
-    </TooltipProvider>
+    <ErrorBoundary>
+      <TooltipProvider delayDuration={200}>
+        <ThemeProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <AppRouter />
+            </BrowserRouter>
+            <Toaster theme="dark" position={TOAST_POSITION} richColors closeButton />
+          </AuthProvider>
+        </ThemeProvider>
+      </TooltipProvider>
+    </ErrorBoundary>
   );
 }

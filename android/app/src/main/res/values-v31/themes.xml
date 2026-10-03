@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash: just the crystal on the dark background, handing over to the LUMNA splash. -->
+    <style name="Theme.Lumna" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/lumna_bg</item>
+        <item name="android:statusBarColor">@color/lumna_bg</item>
+        <item name="android:navigationBarColor">@color/lumna_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/lumna_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+    </style>
+</resources>

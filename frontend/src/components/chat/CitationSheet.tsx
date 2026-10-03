@@ -8,7 +8,7 @@ export const CitationSheet = ({ c, index, onClose }: { c: Citation; index: numbe
   const Icon = c.source_type === "url" ? Globe : FileText;
   return (
     <Sheet open onOpenChange={(v) => !v && onClose()}>
-      <SheetContent side={isMobile ? "bottom" : "right"} className={`bg-[#0f1524] border-slate-800 ${isMobile ? "rounded-t-2xl max-h-[70dvh]" : ""} overflow-y-auto`} data-testid="citation-sheet">
+      <SheetContent side={isMobile ? "bottom" : "right"} className={`bg-tone-panel border-slate-800 ${isMobile ? "rounded-t-2xl max-h-[70dvh]" : ""} overflow-y-auto`} data-testid="citation-sheet">
         <SheetHeader className="text-left">
           <SheetTitle className="font-display flex items-center gap-2"><Icon className="w-4 h-4 text-cyan-400" /> Fonte [{index + 1}]</SheetTitle>
           <SheetDescription className="font-mono text-xs break-all text-slate-400">{c.source}#{c.idx} · score {c.score} · {c.method}</SheetDescription>

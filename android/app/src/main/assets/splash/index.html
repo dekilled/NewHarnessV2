@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LUMNA</title>
+<!--
+  LUMNA startup screen, shown by MainActivity while the runtime installs/starts. Bundled in the APK:
+  no network, no backend. Only transform/opacity are animated (GPU), since the CPU is busy
+  unpacking Ubuntu on first run. The app drives it through window.lumna:
+    lumna.status("Instalando Ubuntu…")   status line under the spinner
+    lumna.progress(0.42)                 optional install progress (0..1), null = unknown
+    lumna.done()                         plays the exit (after the intro finished), then calls
+                                         window.LumnaNative?.splashDone()
+-->
+<style>
+  :root { --bg: #07060d; --ink: #e9e6ff; --soft: #a9a3d6; --violet: 139 120 255; --cyan: 120 200 255; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); overflow: hidden; }
+  body {
+    color: var(--ink); font-family: Roboto, "Segoe UI", system-ui, sans-serif; font-weight: 300;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+
+  /* Background: deep vignette + a slow light sweep in the bottom-right corner */
+  .bg { position: absolute; inset: 0;
+    background: radial-gradient(120% 80% at 50% 38%, #120f24 0%, #0a0815 45%, var(--bg) 75%); }
+  .sweep { position: absolute; width: 160vmax; height: 160vmax; right: -118vmax; bottom: -122vmax; border-radius: 50%;
+    border: 1px solid rgb(var(--violet) / .22); box-shadow: 0 0 60px rgb(var(--violet) / .10), inset 0 0 80px rgb(var(--violet) / .06);
+    opacity: 0; animation: fade-in 2.4s 1.4s ease forwards, drift 14s 1.4s ease-in-out infinite alternate; }
+
+  .brand { position: relative; display: flex; flex-direction: column; align-items: center; transform: translateY(-6vh); }
+
+  /* Crystal: a pre-rendered glow behind it, a horizontal lens streak, the image itself */
+  .gem { position: relative; width: min(30vw, 150px); aspect-ratio: 512 / 458; }
+  .gem img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    transform: scale(.14); opacity: 0; animation: gem-in 1.5s .15s cubic-bezier(.2,.8,.2,1) forwards; }
+  .halo { position: absolute; inset: -70%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(closest-side, rgb(var(--violet) / .38), rgb(var(--violet) / .12) 45%, transparent 70%);
+    opacity: 0; transform: scale(.3); animation: halo-in 1.6s .1s ease-out forwards, breathe 3.2s 1.8s ease-in-out infinite; }
+  .streak { position: absolute; left: 50%; top: 50%; width: 240%; height: 2px; margin-left: -120%; margin-top: -1px;
+    background: linear-gradient(90deg, transparent, rgb(var(--cyan) / .0) 15%, rgb(220 215 255 / .9) 50%, rgb(var(--cyan) / .0) 85%, transparent);
+    opacity: 0; transform: scaleX(.05); animation: streak 1.6s .05s ease-out forwards; }
+
+  /* Orbit ring: a tilted ellipse that slowly turns while waiting */
+  .orbit { position: absolute; left: 50%; top: 50%; width: 260%; aspect-ratio: 2 / 1; margin-left: -130%; translate: 0 -50%;
+    opacity: 0; transform: rotate(-24deg); animation: fade-in 1.6s 2.2s ease forwards; pointer-events: none; }
+  .orbit svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .orbit .ring { filter: drop-shadow(0 0 2px rgb(var(--violet) / .9)) drop-shadow(0 0 7px rgb(var(--violet) / .55)); }
+  .orbit .comet { position: absolute; inset: 0; filter: none; }
+  .tail { fill: none; stroke-linecap: round; animation: 6s 2.2s linear infinite; animation-name: var(--k); }
+  .head { opacity: .95; }
+  /* 24 faint layers, each slightly longer and thinner: stacked they blend into a smooth tail */
+  .trail .tail { stroke: #b8acff; stroke-opacity: .075; }
+
+  /* Name: shows dim, flickers like a shorting neon sign (each letter its own rhythm), then locks on
+     with a glow flash that fades. The glow is a separate layer (::after) so only opacity animates. */
+  .name { margin-top: 30px; font-weight: 300; font-size: clamp(30px, 9vw, 44px); letter-spacing: .62em; padding-left: .62em;
+    color: var(--ink); }
+  .name span { position: relative; display: inline-block; opacity: 0; animation: dim .5s .9s ease forwards, var(--fl) 1.5s var(--d) linear forwards; }
+  .name span::after { content: attr(data-c); position: absolute; left: 0; top: 0; color: #fff; opacity: 0;
+    text-shadow: 0 0 6px #fff, 0 0 16px rgb(var(--violet)), 0 0 34px rgb(var(--violet) / .9), 0 0 60px rgb(var(--violet) / .6);
+    animation: lock-glow 1.4s 2.75s ease-out forwards; }
+  .name span:nth-child(1) { --fl: flick-a; --d: 1.35s } .name span:nth-child(2) { --fl: flick-b; --d: 1.25s }
+  .name span:nth-child(3) { --fl: flick-c; --d: 1.4s }  .name span:nth-child(4) { --fl: flick-b; --d: 1.3s }
+  .name span:nth-child(5) { --fl: flick-a; --d: 1.2s }
+  .tagline { margin-top: 16px; font-size: clamp(13px, 3.8vw, 16px); line-height: 1.55; text-align: center; color: var(--soft);
+    letter-spacing: .02em; opacity: 0; animation: fade-up 1s 3.1s ease forwards; }
+
+  /* Crystal while waiting: the halo pulses and a beam of light sweeps across the crystal, clipped to
+     its shape by using the image itself as the mask. */
+  .shine { position: absolute; inset: 0; opacity: 0; pointer-events: none;
+    -webkit-mask: url(crystal.webp) center / contain no-repeat; mask: url(crystal.webp) center / contain no-repeat;
+    animation: fade-in .4s 1.7s forwards; overflow: hidden; }
+  .shine::before { content: ""; position: absolute; top: -20%; bottom: -20%; width: 45%; left: -60%;
+    background: linear-gradient(100deg, transparent, rgb(255 255 255 / .75) 50%, transparent); mix-blend-mode: screen;
+    animation: beam 2.8s 2s ease-in-out infinite; }
+  .core { position: absolute; inset: 18%; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(closest-side, rgb(255 255 255 / .55), rgb(var(--violet) / .25) 55%, transparent);
+    mix-blend-mode: screen; animation: glow 1.8s 1.9s ease-in-out infinite; }
+
+  /* Status: spinner + text, pinned near the bottom */
+  .status { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 12vh);
+    display: flex; justify-content: center; align-items: center; gap: 12px; font-size: 14px; color: var(--soft);
+    opacity: 0; animation: fade-in .8s .6s ease forwards; }
+  .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgb(var(--violet) / .18);
+    border-top-color: rgb(var(--violet) / .95); border-right-color: rgb(var(--violet) / .55); animation: spin 1s linear infinite; }
+  .status-text { min-width: 0; transition: opacity .25s ease; }
+  .status-text.swap { opacity: 0; }
+  .bar { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 12vh - 18px); width: 120px; height: 2px; margin-left: -60px;
+    border-radius: 2px; background: rgb(var(--violet) / .14); overflow: hidden; opacity: 0; transition: opacity .4s; }
+  .bar.on { opacity: 1; transition-delay: .6s; }
+  .bar i { display: block; height: 100%; width: 100%; background: rgb(var(--violet) / .8); transform-origin: left; transform: scaleX(0); transition: transform .5s ease; }
+
+  /* Exit: the orbit expands and fades while the crystal and the name zoom in and fade out */
+  body.leaving .orbit { animation: orbit-out 1s cubic-bezier(.4,.1,.2,1) forwards; }
+  body.leaving .brand { animation: brand-out .9s .1s cubic-bezier(.5,0,.75,0) forwards; }
+  body.leaving .status, body.leaving .bar { animation: fade-out .35s ease forwards; }
+  body.leaving .stage { animation: leave .35s .85s ease forwards; }
+
+  @keyframes gem-in { 0% { opacity: 0; transform: scale(.14) } 18% { opacity: 1 } 55% { transform: scale(1.06) } 100% { opacity: 1; transform: scale(1) } }
+  @keyframes halo-in { to { opacity: 1; transform: scale(1) } }
+  @keyframes breathe { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: .65; transform: scale(.94) } }
+  @keyframes streak { 0% { opacity: 0; transform: scaleX(.05) } 25% { opacity: 1 } 100% { opacity: .35; transform: scaleX(1) } }
+  @keyframes dim { to { opacity: .16 } }
+  @keyframes flick-a { 0% { opacity: .16 } 6% { opacity: .9 } 8% { opacity: .1 } 20% { opacity: .18 } 22% { opacity: .75 } 25% { opacity: .15 }
+    41% { opacity: .2 } 43% { opacity: 1 } 46% { opacity: .25 } 62% { opacity: .2 } 64% { opacity: .85 } 67% { opacity: .3 } 70% { opacity: .9 }
+    72% { opacity: .2 } 88% { opacity: .35 } 92%, 100% { opacity: 1 } }
+  @keyframes flick-b { 0% { opacity: .16 } 12% { opacity: .2 } 14% { opacity: .95 } 16% { opacity: .12 } 30% { opacity: .7 } 31% { opacity: .1 }
+    48% { opacity: .22 } 50% { opacity: .8 } 51% { opacity: .2 } 53% { opacity: .9 } 56% { opacity: .15 } 78% { opacity: .3 } 80% { opacity: 1 }
+    83% { opacity: .4 } 92%, 100% { opacity: 1 } }
+  @keyframes flick-c { 0% { opacity: .16 } 4% { opacity: .7 } 5% { opacity: .1 } 26% { opacity: .2 } 28% { opacity: 1 } 33% { opacity: .2 }
+    36% { opacity: .85 } 38% { opacity: .15 } 58% { opacity: .25 } 60% { opacity: .95 } 63% { opacity: .3 } 84% { opacity: .5 } 86% { opacity: .2 }
+    92%, 100% { opacity: 1 } }
+  @keyframes lock-glow { 0% { opacity: 0 } 12% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes beam { 0% { transform: translateX(0) } 60%, 100% { transform: translateX(380%) } }
+  @keyframes glow { 0%, 100% { opacity: .25 } 50% { opacity: .85 } }
+  @keyframes fade-in { to { opacity: 1 } }
+  @keyframes fade-out { to { opacity: 0 } }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  /* One per comet layer: each dash ends at the same leading point (offset = length - 30) */
+  @keyframes c0_4 { from { stroke-dashoffset: -29.6 } to { stroke-dashoffset: -129.6 } }
+  @keyframes c1_04 { from { stroke-dashoffset: -28.96 } to { stroke-dashoffset: -128.96 } }
+  @keyframes c1_68 { from { stroke-dashoffset: -28.32 } to { stroke-dashoffset: -128.32 } }
+  @keyframes c2_44 { from { stroke-dashoffset: -27.56 } to { stroke-dashoffset: -127.56 } }
+  @keyframes c3_27 { from { stroke-dashoffset: -26.73 } to { stroke-dashoffset: -126.73 } }
+  @keyframes c4_17 { from { stroke-dashoffset: -25.83 } to { stroke-dashoffset: -125.83 } }
+  @keyframes c5_12 { from { stroke-dashoffset: -24.88 } to { stroke-dashoffset: -124.88 } }
+  @keyframes c6_12 { from { stroke-dashoffset: -23.88 } to { stroke-dashoffset: -123.88 } }
+  @keyframes c7_17 { from { stroke-dashoffset: -22.83 } to { stroke-dashoffset: -122.83 } }
+  @keyframes c8_26 { from { stroke-dashoffset: -21.74 } to { stroke-dashoffset: -121.74 } }
+  @keyframes c9_38 { from { stroke-dashoffset: -20.62 } to { stroke-dashoffset: -120.62 } }
+  @keyframes c10_54 { from { stroke-dashoffset: -19.46 } to { stroke-dashoffset: -119.46 } }
+  @keyframes c11_73 { from { stroke-dashoffset: -18.27 } to { stroke-dashoffset: -118.27 } }
+  @keyframes c12_95 { from { stroke-dashoffset: -17.05 } to { stroke-dashoffset: -117.05 } }
+  @keyframes c14_2 { from { stroke-dashoffset: -15.8 } to { stroke-dashoffset: -115.8 } }
+  @keyframes c15_47 { from { stroke-dashoffset: -14.53 } to { stroke-dashoffset: -114.53 } }
+  @keyframes c16_77 { from { stroke-dashoffset: -13.23 } to { stroke-dashoffset: -113.23 } }
+  @keyframes c18_1 { from { stroke-dashoffset: -11.9 } to { stroke-dashoffset: -111.9 } }
+  @keyframes c19_45 { from { stroke-dashoffset: -10.55 } to { stroke-dashoffset: -110.55 } }
+  @keyframes c20_82 { from { stroke-dashoffset: -9.18 } to { stroke-dashoffset: -109.18 } }
+  @keyframes c22_22 { from { stroke-dashoffset: -7.78 } to { stroke-dashoffset: -107.78 } }
+  @keyframes c23_63 { from { stroke-dashoffset: -6.37 } to { stroke-dashoffset: -106.37 } }
+  @keyframes c25_07 { from { stroke-dashoffset: -4.93 } to { stroke-dashoffset: -104.93 } }
+  @keyframes c26_53 { from { stroke-dashoffset: -3.47 } to { stroke-dashoffset: -103.47 } }
+  @keyframes c28_0 { from { stroke-dashoffset: -2.0 } to { stroke-dashoffset: -102.0 } }
+  @keyframes drift { to { transform: translate(-3vmax, -2vmax) } }
+  @keyframes orbit-out { 0% { opacity: 1; transform: rotate(-24deg) scale(1) } 100% { opacity: 0; transform: rotate(-24deg) scale(3.2) } }
+  @keyframes brand-out { 0% { opacity: 1; transform: translateY(-6vh) scale(1) } 100% { opacity: 0; transform: translateY(-6vh) scale(1.35) } }
+  @keyframes leave { to { opacity: 0; transform: scale(1.04) } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+    .spinner { animation: spin 1.6s linear infinite !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="bg"></div>
+    <div class="sweep"></div>
+    <div class="brand">
+      <div class="gem">
+        <div class="halo"></div>
+        <div class="orbit"><svg class="ring" viewBox="0 0 200 100" aria-hidden="true">
+          <defs><linearGradient id="o" x1="0" x2="1">
+            <stop offset="0" stop-color="#8b78ff" stop-opacity="0"/><stop offset=".35" stop-color="#b9b0ff" stop-opacity=".75"/>
+            <stop offset=".6" stop-color="#8b78ff" stop-opacity=".25"/><stop offset="1" stop-color="#8b78ff" stop-opacity="0"/>
+          </linearGradient></defs>
+          <ellipse cx="100" cy="50" rx="98" ry="40" fill="none" stroke="url(#o)" stroke-width=".6" opacity=".85"/>
+        </svg>
+        <!-- Comet: tail layers (longer = fainter) all ending at the same point, plus a glowing head -->
+        <svg class="comet" viewBox="0 0 200 100" aria-hidden="true">
+          <defs><filter id="head-glow" x="-200%" y="-200%" width="500%" height="500%">
+            <feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter></defs>
+          <g class="trail">
+          <ellipse class="tail" style="--k:c1_04" stroke-dashoffset="-28.96" stroke-dasharray="1.04 98.96" stroke-width="1.652" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c1_68" stroke-dashoffset="-28.32" stroke-dasharray="1.68 98.32" stroke-width="1.604" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c2_44" stroke-dashoffset="-27.56" stroke-dasharray="2.44 97.56" stroke-width="1.556" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c3_27" stroke-dashoffset="-26.73" stroke-dasharray="3.27 96.73" stroke-width="1.508" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c4_17" stroke-dashoffset="-25.83" stroke-dasharray="4.17 95.83" stroke-width="1.46" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c5_12" stroke-dashoffset="-24.88" stroke-dasharray="5.12 94.88" stroke-width="1.413" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c6_12" stroke-dashoffset="-23.88" stroke-dasharray="6.12 93.88" stroke-width="1.365" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c7_17" stroke-dashoffset="-22.83" stroke-dasharray="7.17 92.83" stroke-width="1.317" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c8_26" stroke-dashoffset="-21.74" stroke-dasharray="8.26 91.74" stroke-width="1.269" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c9_38" stroke-dashoffset="-20.62" stroke-dasharray="9.38 90.62" stroke-width="1.221" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c10_54" stroke-dashoffset="-19.46" stroke-dasharray="10.54 89.46" stroke-width="1.173" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c11_73" stroke-dashoffset="-18.27" stroke-dasharray="11.73 88.27" stroke-width="1.125" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c12_95" stroke-dashoffset="-17.05" stroke-dasharray="12.95 87.05" stroke-width="1.077" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c14_2" stroke-dashoffset="-15.8" stroke-dasharray="14.2 85.8" stroke-width="1.029" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c15_47" stroke-dashoffset="-14.53" stroke-dasharray="15.47 84.53" stroke-width="0.981" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c16_77" stroke-dashoffset="-13.23" stroke-dasharray="16.77 83.23" stroke-width="0.933" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c18_1" stroke-dashoffset="-11.9" stroke-dasharray="18.1 81.9" stroke-width="0.885" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c19_45" stroke-dashoffset="-10.55" stroke-dasharray="19.45 80.55" stroke-width="0.838" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c20_82" stroke-dashoffset="-9.18" stroke-dasharray="20.82 79.18" stroke-width="0.79" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c22_22" stroke-dashoffset="-7.78" stroke-dasharray="22.22 77.78" stroke-width="0.742" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c23_63" stroke-dashoffset="-6.37" stroke-dasharray="23.63 76.37" stroke-width="0.694" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c25_07" stroke-dashoffset="-4.93" stroke-dasharray="25.07 74.93" stroke-width="0.646" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c26_53" stroke-dashoffset="-3.47" stroke-dasharray="26.53 73.47" stroke-width="0.598" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          <ellipse class="tail" style="--k:c28_0" stroke-dashoffset="-2.0" stroke-dasharray="28.0 72.0" stroke-width="0.55" cx="100" cy="50" rx="98" ry="40" pathLength="100"/>
+          </g>
+          <ellipse class="tail head" style="--k:c0_4" stroke-dashoffset="-29.6" cx="100" cy="50" rx="98" ry="40" pathLength="100" stroke-dasharray=".4 99.6" stroke="#ffffff" stroke-width="2.2" filter="url(#head-glow)"/>
+        </svg></div>
+        <div class="streak"></div>
+        <img src="crystal.webp" alt="">
+        <div class="core"></div>
+        <div class="shine"></div>
+      </div>
+      <h1 class="name" aria-label="LUMNA"><span data-c="L">L</span><span data-c="U">U</span><span data-c="M">M</span><span data-c="N">N</span><span data-c="A">A</span></h1>
+      <p class="tagline">Language Unified Multimodal<br>Neural Agent</p>
+    </div>
+    <div class="bar" id="bar"><i id="fill"></i></div>
+    <div class="status" role="status" aria-live="polite"><div class="spinner"></div><span class="status-text" id="status">Iniciando…</span></div>
+  </div>
+<script>
+  (function () {
+    var INTRO_MS = 3600;   // the exit never cuts the intro short
+    var start = Date.now(), leaving = false, el = document.getElementById("status");
+    function status(text) {
+      if (!text || el.textContent === text) return;
+      el.classList.add("swap");
+      setTimeout(function () { el.textContent = text; el.classList.remove("swap"); }, 250);
+    }
+    function progress(p) {
+      var bar = document.getElementById("bar");
+      if (p === null || p === undefined) return bar.classList.remove("on");
+      bar.classList.add("on");
+      document.getElementById("fill").style.transform = "scaleX(" + Math.max(0, Math.min(1, p)) + ")";
+    }
+    function done() {
+      if (leaving) return;
+      leaving = true;
+      setTimeout(function () {
+        document.body.classList.add("leaving");
+        setTimeout(function () { if (window.LumnaNative) window.LumnaNative.splashDone(); }, 1250);
+      }, Math.max(0, INTRO_MS - (Date.now() - start)));
+    }
+    window.lumna = { status: status, progress: progress, done: done };
+  })();
+</script>
+</body>
+</html>

@@ -2,9 +2,9 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from core import EmbeddingConfig, Provider, RouteTarget, Settings, audit, db, enc, get_settings, oid
+from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
 from llm import PRESETS, client_for, embed
 from workspace_runtime import PROFILES
@@ -23,6 +23,8 @@ class ProviderIn(BaseModel):
 class SettingsIn(BaseModel):
     routing: Optional[dict[str, RouteTarget]] = None
     embedding: Optional[dict] = None
+    image_gen: Optional[dict] = None
+    voice: Optional[dict] = None
     personality: Optional[str] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
@@ -30,10 +32,25 @@ class SettingsIn(BaseModel):
 
 def public_settings(s: Settings) -> dict:
     d = s.out()
-    k = d["embedding"].pop("api_key")
-    d["embedding"]["has_key"] = bool(k)
-    d["embedding"]["api_key_masked"] = f"••••{k[-4:]}" if k else ""
+    for name in SECRET_CONFIGS:
+        k = d[name].pop("api_key")
+        d[name]["has_key"] = bool(k)
+        d[name]["api_key_masked"] = f"••••{k[-4:]}" if k else ""
     return d
+
+
+def merged(current, patch: dict, cls):
+    """current config updated with the known fields of patch (an empty api_key keeps the stored one)."""
+    e = current.model_dump()
+    for k, v in patch.items():
+        if k == "api_key" and not v:
+            continue
+        if k in e:
+            e[k] = v
+    try:
+        return cls(**e)
+    except ValidationError as err:
+        raise HTTPException(400, f"Configuração inválida: {err.errors()[0]['msg']}")
 
 
 @router.get("/providers/presets")
@@ -132,14 +149,13 @@ async def write_settings(body: SettingsIn):
     if body.routing is not None:
         s.routing = body.routing
     if body.embedding is not None:
-        e = s.embedding.model_dump()
-        for k, v in body.embedding.items():
-            if k == "api_key" and not v:
-                continue
-            if k in e:
-                e[k] = v
-        assert_public_url(e["base_url"])
-        s.embedding = EmbeddingConfig(**e)
+        s.embedding = merged(s.embedding, body.embedding, EmbeddingConfig)
+        assert_public_url(s.embedding.base_url)
+    if body.image_gen is not None:
+        s.image_gen = merged(s.image_gen, body.image_gen, ImageGenConfig)
+        assert_public_url(s.image_gen.base_url)
+    if body.voice is not None:
+        s.voice = merged(s.voice, body.voice, VoiceConfig)
     if body.personality is not None:
         s.personality = body.personality
     if body.system_prompt is not None:

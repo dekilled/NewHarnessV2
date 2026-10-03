@@ -26,7 +26,7 @@ export const SkillRunDialog = ({ skill, onClose, prefill = {} }: { skill: Skill;
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800 max-w-lg" data-testid="skill-run-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800 max-w-lg" data-testid="skill-run-dialog">
         <DialogHeader>
           <DialogTitle className="font-display flex items-center gap-2">
             {skill.name}

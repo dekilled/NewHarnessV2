@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same dark background as the LUMNA splash, so there is no white flash on start. -->
+    <style name="Theme.Lumna" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/lumna_bg</item>
+        <item name="android:statusBarColor">@color/lumna_bg</item>
+        <item name="android:navigationBarColor">@color/lumna_bg</item>
+    </style>
+</resources>

@@ -1,0 +1,8 @@
+**
+!backend/**
+!frontend/build/**
+!android/rootfs/entry.sh
+backend/.venv
+backend/data
+backend/.env
+**/__pycache__

@@ -43,7 +43,7 @@ export const SkillEditorDialog = ({ skill, onClose }: { skill: Skill | null; onC
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800 max-w-xl" data-testid="skill-editor-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800 max-w-xl" data-testid="skill-editor-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">{skill ? "Editar skill" : "Nova skill"}</DialogTitle>
           <DialogDescription className="text-xs text-slate-400">Use <code className="font-mono text-slate-300">{"{{variavel}}"}</code> para campos preenchidos na execução.</DialogDescription>

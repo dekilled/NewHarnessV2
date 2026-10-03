@@ -20,7 +20,8 @@ export const WorkspaceView = () => {
         </div>
         <div className="flex-1 min-h-0">{tab === "editor" ? <EditorPane /> : <PreviewPane />}</div>
       </div>
-      <div className="w-[400px] shrink-0 min-h-0">
+      {/* Proportional so the editor keeps room on medium screens (with both side panels open). */}
+      <div className="w-[clamp(260px,34%,400px)] shrink-0 min-h-0">
         <ChatView compact />
       </div>
     </div>

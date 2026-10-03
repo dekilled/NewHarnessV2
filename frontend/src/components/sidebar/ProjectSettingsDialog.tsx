@@ -32,7 +32,7 @@ export const ProjectSettingsDialog = ({ project, onClose }: { project: Project; 
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-[#0f1524] border-slate-800 max-w-lg" data-testid="project-settings-dialog">
+      <DialogContent className="bg-tone-panel border-slate-800 max-w-lg" data-testid="project-settings-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Configurar projeto</DialogTitle>
           <DialogDescription className="text-xs text-slate-400 font-mono">{project.folder}</DialogDescription>

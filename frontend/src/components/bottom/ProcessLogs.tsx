@@ -56,7 +56,9 @@ export const ProcessLogs = () => {
     };
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [lines]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [lines]);
 
   if (!processes.length) return <div className="p-4 text-xs text-slate-500" data-testid="process-logs-empty">Nenhum app iniciado. Use o Preview (modo Workspace) ou aprove uma ação RUN — requer perfil Build.</div>;
 

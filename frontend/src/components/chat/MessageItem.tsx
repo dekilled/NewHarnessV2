@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AlertTriangle, BookmarkPlus, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2 } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
@@ -7,6 +7,132 @@ import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import type { Action, Message } from "@/lib/types";
+import { AuthImage } from "@/components/common/AuthImage";
+import { ImageLightbox } from "@/components/common/ImageLightbox";
+import { FileChip, FileViewer } from "@/components/common/FileViewer";
+import { attachmentMeta, type AttachmentMeta } from "@/lib/api";
+import { toast } from "@/components/ui/sonner";
+import { useApp } from "@/context/AppContext";
+import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
+
+export type TurnActions = { onEdit?: (text: string) => void; onRetry?: () => void; onRegenerate?: () => void; busy?: boolean };
+
+const two = (n: number) => String(n).padStart(2, "0");
+// "14:32" today, "ontem 09:10", "12/09 18:00" (with the year when it is not this one).
+const when = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `ontem ${hm}`;
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)}${d.getFullYear() !== now.getFullYear() ? `/${d.getFullYear()}` : ""} ${hm}`;
+};
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+};
+
+const ActBtn = ({ label, onClick, children, testId, disabled }: { label: string; onClick: () => void; children: React.ReactNode; testId: string; disabled?: boolean }) => (
+  <button data-testid={testId} onClick={onClick} disabled={disabled} aria-label={label} title={label}
+    className="h-7 min-w-7 px-1.5 inline-flex items-center gap-1 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/60 disabled:opacity-40 disabled:pointer-events-none">
+    {children}
+  </button>
+);
+
+// Time + copy on every message; edit/retry/regenerate only on the last turn. Always visible on
+// touch screens, on hover/focus with a mouse.
+const MessageBar = ({ msg, turn, onStartEdit }: { msg: Message; turn?: TurnActions; onStartEdit?: () => void }) => {
+  const [copied, setCopied] = useState(false);
+  if (msg.streaming) return null;
+  const copy = async () => {
+    await copyText(msg.content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const t = when(msg.created_at);
+  return (
+    <div className="mt-1 -ml-1.5 flex items-center gap-0.5 text-[11px] text-slate-500 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 focus-within:opacity-100 transition-opacity" data-testid={`message-bar-${msg.id}`}>
+      {msg.content && (
+        <ActBtn label={copied ? "Copiado" : "Copiar"} onClick={copy} testId={`copy-btn-${msg.id}`}>
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+        </ActBtn>
+      )}
+      {onStartEdit && <ActBtn label="Editar e reenviar" onClick={onStartEdit} testId={`edit-btn-${msg.id}`} disabled={turn?.busy}><Pencil className="w-3.5 h-3.5" /></ActBtn>}
+      {turn?.onRetry && <ActBtn label="Tentar de novo" onClick={turn.onRetry} testId={`retry-btn-${msg.id}`} disabled={turn.busy}><RotateCcw className="w-3.5 h-3.5" /> <span>Tentar de novo</span></ActBtn>}
+      {turn?.onRegenerate && <ActBtn label="Regenerar resposta" onClick={turn.onRegenerate} testId={`regenerate-btn-${msg.id}`} disabled={turn.busy}><RefreshCw className="w-3.5 h-3.5" /></ActBtn>}
+      {t && <span className="ml-1 font-mono text-[10.5px] text-slate-600" title={new Date(msg.created_at!).toLocaleString("pt-BR")} data-testid={`message-time-${msg.id}`}>{t}</span>}
+    </div>
+  );
+};
+
+const EditBox = ({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (t: string) => void }) => {
+  const [text, setText] = useState(initial);
+  return (
+    <div className="space-y-2" data-testid="message-edit-box">
+      <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(12, Math.max(3, text.split("\n").length + 1))} data-testid="message-edit-input"
+        className="w-full rounded-md border border-slate-700 bg-slate-950/70 px-3 py-2 text-base md:text-[13.5px] text-slate-100 focus:outline-none focus:border-indigo-500/60" />
+      <div className="flex gap-2 justify-end">
+        <button onClick={onCancel} className="px-3 h-8 rounded-md text-xs text-slate-300 hover:bg-slate-800" data-testid="message-edit-cancel">Cancelar</button>
+        <button onClick={() => text.trim() && onSave(text.trim())} disabled={!text.trim()} className="px-3 h-8 rounded-md text-xs bg-indigo-600 text-white disabled:opacity-40" data-testid="message-edit-save">Salvar e reenviar</button>
+      </div>
+    </div>
+  );
+};
+
+const SpeakButton = ({ msg }: { msg: Message }) => {
+  const { settings } = useApp();
+  const speaking = useSpeaking();
+  if (!settings?.voice.has_key || msg.streaming || !msg.content.trim()) return null;
+  const mine = speaking.id === msg.id;
+  const toggle = () => (mine ? stopSpeaking() : speak(msg.id, msg.content).catch((e) => toast.error(e.message)));
+  return (
+    <button data-testid={`speak-btn-${msg.id}`} data-state={mine ? (speaking.loading ? "loading" : "playing") : "idle"} onClick={toggle}
+      aria-label={mine ? "Parar leitura" : "Ler em voz alta"} title={mine ? "Parar" : "Ler em voz alta"}
+      className={`w-6 h-6 -my-1 grid place-items-center rounded normal-case ${mine ? "text-cyan-300" : "text-slate-500 hover:text-slate-200"}`}>
+      {mine && speaking.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : mine ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
+    </button>
+  );
+};
+
+/** Thumbnails of a message's images; tapping one opens it full screen. */
+const AttachmentItem = ({ id, single, onOpen }: { id: string; single: boolean; onOpen: (m: AttachmentMeta) => void }) => {
+  const [meta, setMeta] = useState<AttachmentMeta | null>(null);
+  useEffect(() => {
+    attachmentMeta(id).then(setMeta, () => setMeta({ id, mime: "", name: "anexo indisponível", size: 0, type: "text" }));
+  }, [id]);
+  if (!meta) return <div className="w-28 h-14 rounded-lg border border-slate-800 bg-slate-900/50 animate-pulse" />;
+  if (meta.type === "image")
+    return <AuthImage path={`/attachments/${id}`} onClick={() => onOpen(meta)} testId={`message-image-${id}`}
+      className={`${single ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-slate-800`} />;
+  return <FileChip name={meta.name} size={meta.size || undefined} type={meta.type} onClick={meta.mime ? () => onOpen(meta) : undefined} testId={`message-file-${id}`} />;
+};
+
+const Attachments = ({ ids }: { ids?: string[] }) => {
+  const [open, setOpen] = useState<AttachmentMeta | null>(null);
+  if (!ids?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2 mb-2" data-testid="message-attachments">
+      {ids.map((id) => <AttachmentItem key={id} id={id} single={ids.length === 1} onOpen={setOpen} />)}
+      {open?.type === "image" && <ImageLightbox path={`/attachments/${open.id}`} name={open.name} attachmentId={open.id} onClose={() => setOpen(null)} />}
+      {open && open.type !== "image" && <FileViewer id={open.id} onClose={() => setOpen(null)} />}
+    </div>
+  );
+};
 
 const BLOCK = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>\n?([\s\S]*?)<<<END>>>/g;
 const OPEN = /<<<HARNESS:(EDIT|DELETE|COMMAND|RUN)(?:\s+path="([^"]*)")?>>>[\s\S]*$/;
@@ -31,39 +157,57 @@ function split(content: string): Part[] {
   return parts;
 }
 
-export const MessageItem = ({ msg, actions, onAction, projectId }: {
-  msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string;
+/** Single line breaks count in the user's text (Enter means a new line), except inside ``` fences. */
+const hardBreaks = (text: string) =>
+  text.split(/(```[\s\S]*?(?:```|$))/g).map((chunk, i) => (i % 2 ? chunk : chunk.replace(/(?<!\n)\n(?!\n)/g, "  \n"))).join("");
+
+export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
+  msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string; turn?: TurnActions;
 }) => {
+  const [editing, setEditing] = useState(false);
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
 
   if (msg.role === "user") {
     return (
-      <div className="rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
+      <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
         <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
           <span>Você</span>
           <span className={`${m.text} opacity-80`}>· {m.name}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
-        <div className="text-[13.5px] text-slate-100 whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+        <Attachments ids={msg.attachments} />
+        {editing && turn?.onEdit ? (
+          <EditBox initial={msg.content} onCancel={() => setEditing(false)} onSave={(t) => { setEditing(false); turn.onEdit!(t); }} />
+        ) : (
+          msg.content && (
+            <div className="[&_.md]:text-slate-100 leading-relaxed">
+              <Markdown>{hardBreaks(msg.content)}</Markdown>
+            </div>
+          )
+        )}
+        {!editing && <MessageBar msg={msg} turn={turn} onStartEdit={turn?.onEdit ? () => setEditing(true) : undefined} />}
       </div>
     );
   }
 
   const parts = split(msg.content);
   return (
-    <div className="rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+    <div className="group rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
-        <span className={m.text}>Harness</span>
+        <span className={m.text}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
         {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
+        {msg.interrupted && <span className="normal-case tracking-normal text-amber-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
+        <SpeakButton msg={msg} />
         {!msg.streaming && msg.mode === "plan" && projectId && (
           <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:text-emerald-200">
             <BookmarkPlus className="w-3.5 h-3.5" /> Registrar decisão
           </button>
         )}
       </div>
+      <Attachments ids={msg.attachments} />
       <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
@@ -97,6 +241,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId }: {
           ))}
         </div>
       )}
+      <MessageBar msg={msg} turn={turn} />
       {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
       {cite !== null && msg.citations?.[cite] && <CitationSheet c={msg.citations[cite]} index={cite} onClose={() => setCite(null)} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}

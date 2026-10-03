@@ -16,7 +16,7 @@ const TABS = [
 export const BottomPanel = () => {
   const { bottomTab, setBottomTab, activeProject } = useApp();
   return (
-    <div className="h-full flex flex-col bg-[#080c16]" data-testid="bottom-panel">
+    <div className="h-full flex flex-col bg-tone-bottom" data-testid="bottom-panel">
       <div className="flex items-center gap-1 border-b border-slate-800 px-2 bg-slate-950/50 shrink-0">
         {TABS.map((t) => (
           <button

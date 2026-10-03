@@ -1,30 +1,216 @@
-import { KeyboardEvent, useState } from "react";
-import { ArrowUp, Database, Loader2, Sparkles } from "lucide-react";
+import { ClipboardEvent, KeyboardEvent, PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
-import { MODES } from "@/lib/modes";
+import { MODES, MODE_LIST } from "@/lib/modes";
+import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
+import { toast } from "@/components/ui/sonner";
+import { errMsg, uploadAttachment } from "@/lib/api";
+import { transcribe } from "@/lib/voice";
+import { FileChip } from "@/components/common/FileViewer";
 
-export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: string) => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
-  const { mode, activeProject, skills, routeFor, activeFile } = useApp();
+const SWIPE_MIN = 24;
+// Touch screens: Enter adds a line and Shift+Enter sends (the send button is the usual way there);
+// with a mouse/keyboard, Enter sends and Shift+Enter adds a line.
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;
+
+/**
+ * Mobile-only grip on the composer's top edge: tap or swipe down/up hides/shows the tab bar,
+ * swipe left/right switches to the next/previous chat mode (skipping modes that need a project).
+ */
+const ComposerHandle = () => {
+  const chrome = useMobileChrome();
+  const { mode, setMode, activeProject } = useApp();
+  const start = useRef<{ x: number; y: number } | null>(null);
+  if (!chrome) return null;
+  const m = MODES[mode];
+  const available = MODE_LIST.filter((x) => !x.requiresProject || activeProject);
+  const cycle = (dir: 1 | -1) => {
+    const i = Math.max(0, available.findIndex((x) => x.key === mode));
+    const next = available[(i + dir + available.length) % available.length];
+    if (next.key !== mode) setMode(next.key);
+  };
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    start.current = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
+    const s0 = start.current;
+    start.current = null;
+    if (!s0) return;
+    const dx = e.clientX - s0.x;
+    const dy = e.clientY - s0.y;
+    if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) chrome.setNavHidden(!chrome.navHidden);
+    else if (Math.abs(dy) >= Math.abs(dx)) chrome.setNavHidden(dy > 0);
+    else cycle(dx < 0 ? 1 : -1);
+  };
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${chrome.navHidden ? "Mostrar" : "Esconder"} barra de abas; deslize para os lados para trocar o modo`}
+      data-testid="composer-handle"
+      data-nav-hidden={chrome.navHidden}
+      onPointerDown={onDown}
+      onPointerUp={onUp}
+      onPointerCancel={() => (start.current = null)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") cycle(-1);
+        if (e.key === "ArrowRight") cycle(1);
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chrome.setNavHidden(!chrome.navHidden); }
+      }}
+      className="mx-auto -mt-1 mb-1 w-32 h-6 flex items-center justify-center gap-1.5 touch-none select-none cursor-grab"
+    >
+      {available.map((x) => (
+        <span key={x.key} className="h-1.5 rounded-full transition-all duration-200" style={{ width: x.key === mode ? 28 : 6, background: x.key === mode ? m.hex : "#334155" }} />
+      ))}
+    </div>
+  );
+};
+
+// An attachment being uploaded: images show a preview, documents a chip.
+type Pending = { key: string; preview?: string; name: string; size: number; type?: string; id?: string; failed?: boolean };
+const MAX_IMAGES = 6;
+const DOC_ACCEPT = "image/*,.pdf,.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.yml,.yaml,.toml,.ini,.env,.sh,.sql,.py,.js,.jsx,.ts,.tsx,.html,.css,.scss,.java,.kt,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.swift,.dart,.lua,text/*";
+// Pasting more than this becomes a "colado-N.txt" attachment instead of flooding the composer.
+const BIG_PASTE_CHARS = 4000;
+const BIG_PASTE_LINES = 80;
+export const IMAGE_CMD = /^\/imagem(\s+|$)/i;
+const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+const RECORD_TYPE = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => CAN_RECORD && MediaRecorder.isTypeSupported(t));
+
+type Rec = { state: "idle" } | { state: "recording"; recorder: MediaRecorder } | { state: "transcribing" };
+
+// Mic: records while on, then the transcription is appended to the text for review before sending.
+const useDictation = (onText: (t: string) => void) => {
+  const [rec, setRec] = useState<Rec>({ state: "idle" });
+  const start = async () => {
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return toast.error("Sem acesso ao microfone — verifique a permissão");
+    }
+    const recorder = new MediaRecorder(stream, RECORD_TYPE ? { mimeType: RECORD_TYPE } : undefined);
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || RECORD_TYPE || "audio/webm" });
+      if (!blob.size) return setRec({ state: "idle" });
+      setRec({ state: "transcribing" });
+      try {
+        const text = await transcribe(blob);
+        text ? onText(text) : toast.message("Não entendi nada no áudio");
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setRec({ state: "idle" });
+      }
+    };
+    recorder.start();
+    setRec({ state: "recording", recorder });
+  };
+  const toggle = () => (rec.state === "recording" ? rec.recorder.stop() : rec.state === "idle" && start());
+  return { rec, toggle };
+};
+
+export const Composer = ({ onSend, onStop, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; onStop?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
+  const { mode, activeProject, skills, activeFile, settings } = useApp();
+  const canGenerate = !!settings?.image_gen.enabled;
+  const [imageMode, setImageMode] = useState(false);
   const [text, setText] = useState("");
+  const generating = canGenerate && (imageMode || IMAGE_CMD.test(text));
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const { rec, toggle: toggleMic } = useDictation((t) => {
+    setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
+    input.current?.focus();
+  });
+  const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<Pending[]>([]);
+  const uploading = images.some((i) => !i.id && !i.failed);
+
+  // Files upload as soon as they are picked/pasted; the message only carries their ids.
+  const pasteSeq = useRef(0);
+  const addFiles = (files: File[]) => {
+    const room = MAX_IMAGES - images.length;
+    if (files.length > room) toast.warning(`Até ${MAX_IMAGES} anexos por mensagem`);
+    files.slice(0, Math.max(0, room)).forEach((file) => {
+      const key = `${Date.now()}-${Math.random()}`;
+      const isImage = file.type.startsWith("image/");
+      setImages((prev) => [...prev, { key, preview: isImage ? URL.createObjectURL(file) : undefined, name: file.name, size: file.size, type: isImage ? "image" : file.name.toLowerCase().endsWith(".pdf") ? "pdf" : "text" }]);
+      uploadAttachment(file).then(
+        (a) => setImages((prev) => prev.map((i) => (i.key === key ? { ...i, id: a.id, type: a.type } : i))),
+        (e) => {
+          toast.error(`${file.name}: ${errMsg(e)}`);
+          setImages((prev) => prev.map((i) => (i.key === key ? { ...i, failed: true } : i)));
+        },
+      );
+    });
+  };
+  const removeImage = (key: string) =>
+    setImages((prev) => prev.filter((i) => {
+      if (i.key === key && i.preview) URL.revokeObjectURL(i.preview);
+      return i.key !== key;
+    }));
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files);
+    if (files.length) {
+      e.preventDefault();
+      return addFiles(files);
+    }
+    const pasted = e.clipboardData.getData("text/plain");
+    if (pasted.length > BIG_PASTE_CHARS || pasted.split("\n").length > BIG_PASTE_LINES) {
+      e.preventDefault();
+      const name = `colado-${++pasteSeq.current}.txt`;
+      addFiles([new File([pasted], name, { type: "text/plain" })]);
+      toast.message(`Texto grande colado como anexo (${name})`, {
+        action: {
+          label: "Colar no texto",
+          onClick: () => {
+            setImages((prev) => prev.filter((i) => i.name !== name));
+            setText((prev) => prev + pasted);
+          },
+        },
+      });
+    }
+  };
+
+  // Grows with the text (line breaks, wrapping) up to 40% of the screen, then scrolls.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const max = Math.round(window.innerHeight * 0.4);
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+  }, [text]);
   const isMobile = useIsMobile();
   const m = MODES[mode];
-  const r = routeFor(mode, useRag);
+  const icon = "w-9 h-9 shrink-0 grid place-items-center rounded-lg";
 
+  const ready = images.filter((i) => i.id).map((i) => i.id!);
+  const canSend = !busy && (generating ? !!text.replace(IMAGE_CMD, "").trim() : !uploading && (!!text.trim() || ready.length > 0));
   const submit = () => {
-    if (!text.trim() || busy) return;
-    onSend(text.trim());
+    if (!canSend) return;
+    // Image generation travels as "/imagem <prompt>"; ChatView routes it to the image endpoint.
     setText("");
+    if (generating) return onSend(`/imagem ${text.replace(IMAGE_CMD, "").trim()}`, []);
+    onSend(text.trim(), ready);
+    images.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
+    setImages([]);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && e.shiftKey === TOUCH && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
     }
@@ -32,56 +218,121 @@ export const Composer = ({ onSend, busy, useRag, setUseRag }: { onSend: (t: stri
 
   return (
     <div className="p-3 pt-2">
+      <ComposerHandle />
       <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+        {images.length > 0 && (
+          <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
+            {images.map((i) => !i.preview ? (
+              <FileChip key={i.key} name={i.name} size={i.size} type={i.type} busy={!i.id && !i.failed} failed={i.failed} onRemove={() => removeImage(i.key)} testId="composer-file-chip" />
+            ) : (
+              <div key={i.key} className="relative shrink-0">
+                <img src={i.preview} alt="" className={`w-14 h-14 rounded-md object-cover border ${i.failed ? "border-rose-500 opacity-50" : "border-slate-700"}`} />
+                {!i.id && !i.failed && <div className="absolute inset-0 grid place-items-center bg-black/50 rounded-md"><Loader2 className="w-4 h-4 animate-spin text-white" /></div>}
+                <button onClick={() => removeImage(i.key)} aria-label="Remover imagem" className="absolute -top-1.5 -right-1.5 w-5 h-5 grid place-items-center rounded-full bg-slate-800 border border-slate-600 text-slate-200"><X className="w-3 h-3" /></button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea
+          ref={input}
+          onPaste={onPaste}
           data-testid="chat-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
+          enterKeyHint={TOUCH ? "enter" : "send"}
           rows={2}
-          placeholder={mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
+          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
           className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
-        <div className="flex items-center gap-2 px-2.5 pb-2">
-          <span className={`text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${m.bg} ${m.text}`} data-testid="composer-mode-badge">{m.name}</span>
-          {activeProject && (
-            <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
-              <Database className="w-3 h-3" /> RAG {useRag ? "on" : "off"}
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          {isMobile ? (
+            // Small screens: one + menu for camera, attachments and skills
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-slate-300 hover:text-slate-100 hover:bg-slate-800 data-[state=open]:bg-slate-800`}>
+                  <Plus className="w-5 h-5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-slate-800" data-testid="composer-plus-menu">
+                {TOUCH && (
+                  <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className="gap-3 py-2.5">
+                    <Camera className="w-4 h-4 text-slate-400" /> Câmera
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className="gap-3 py-2.5">
+                  <Paperclip className="w-4 h-4 text-slate-400" /> Anexo
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className="gap-3 py-2.5">
+                  <Sparkles className="w-4 h-4 text-fuchsia-300" /> Skills
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            // Desktop: attachments and skills stay one click away
+            <>
+              <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo"
+                className={`${icon} text-slate-400 hover:text-slate-100 hover:bg-slate-800`}>
+                <Paperclip className="w-[18px] h-[18px]" />
+              </button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button data-testid="composer-skills-btn" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
+                    <Sparkles className="w-3.5 h-3.5" /> Skills
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
+                  {skills.map((s) => (
+                    <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
+                      <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
+                      <span className="truncate">{s.name}</span>
+                      <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
+          {canGenerate && (
+            <button data-testid="composer-image-mode-btn" onClick={() => setImageMode(!imageMode)} aria-pressed={imageMode} aria-label="Gerar imagem" title="Gerar imagem (ou comece com /imagem)"
+              className={`${icon} transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              <ImagePlus className="w-[18px] h-[18px]" />
             </button>
           )}
-          {isMobile ? (
-            <button data-testid="composer-skills-btn" onClick={() => setSheet(true)} className="inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded border border-slate-700 text-slate-400">
-              <Sparkles className="w-3.5 h-3.5" /> Skills
+          {activeProject && (
+            <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} aria-pressed={useRag} title={useRag ? "RAG ligado: usa o índice do projeto" : "RAG desligado"}
+              className={`h-9 inline-flex items-center gap-1 px-2 rounded-lg text-[11px] border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
+              <Database className="w-3.5 h-3.5" /> RAG
+            </button>
+          )}
+          {mode === "workspace" && activeFile && <span className="ml-1 min-w-0 text-[11px] font-mono text-cyan-300/80 truncate max-w-[140px]" data-testid="composer-active-file" title={activeFile}>@{activeFile.split("/").pop()}</span>}
+          <span className="flex-1" />
+          {CAN_RECORD && settings?.voice.has_key && (
+            <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
+              aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
+              className={`${icon} transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              {rec.state === "transcribing" ? <Loader2 className="w-4 h-4 animate-spin" /> : rec.state === "recording" ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-[18px] h-[18px]" />}
+            </button>
+          )}
+          {busy && onStop ? (
+            <button data-testid="chat-stop-btn" onClick={onStop} aria-label="Parar resposta" title="Parar resposta"
+              className={`${icon} border-2 transition-transform active:scale-95`} style={{ borderColor: m.hex, color: m.hex }}>
+              <Square className="w-3.5 h-3.5 fill-current" />
             </button>
           ) : (
-          <Popover>
-            <PopoverTrigger asChild>
-              <button data-testid="composer-skills-btn" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
-                <Sparkles className="w-3 h-3" /> Skills
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-72 p-1 bg-[#0f1524] border-slate-800" data-testid="composer-skills-popover">
-              {skills.map((s) => (
-                <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
-                  <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
-                  <span className="truncate">{s.name}</span>
-                  <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
+            <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} aria-label="Enviar" className={`${icon} text-white disabled:opacity-40 transition-transform active:scale-95`} style={{ background: m.hex }}>
+              {busy ? <Loader2 className="w-4 h-4 animate-spin text-slate-900" /> : <ArrowUp className="w-[18px] h-[18px] text-slate-900" />}
+            </button>
           )}
-          {mode === "workspace" && activeFile && <span className="text-[11px] font-mono text-cyan-300/80 truncate max-w-[160px]" data-testid="composer-active-file">@{activeFile}</span>}
-          <span className="flex-1" />
-          {mode !== "workspace" && <span className="text-[10.5px] font-mono text-slate-500 hidden md:inline" data-testid="composer-route">{r.task} → {r.model}</span>}
-          <button data-testid="chat-send-btn" onClick={submit} disabled={busy || !text.trim()} className="w-7 h-7 grid place-items-center rounded-md text-white disabled:opacity-40 transition-transform active:scale-95" style={{ background: m.hex }}>
-            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-900" /> : <ArrowUp className="w-4 h-4 text-slate-900" />}
-          </button>
         </div>
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
       <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="bg-[#0f1524] border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+        <SheetContent side="bottom" className="bg-tone-panel border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
           <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
           <div className="mt-2">
             {skills.map((s) => (

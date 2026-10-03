@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from typing import Optional
 
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 import processes as pm
 import workspace_runtime as wr
-from auth import preview_token, verify_preview
+from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
 
@@ -113,12 +114,13 @@ async def ingest(pid: str, body: UrlIn):
 
 @router.get("/projects/{pid}/sources")
 async def sources(pid: str):
-    rows = await db.rag_chunks.aggregate([
-        {"$match": {"project_id": pid}},
-        {"$group": {"_id": {"source": "$source", "type": "$source_type"}, "chunks": {"$sum": 1}, "suspicious": {"$max": "$suspicious"}}},
-        {"$sort": {"_id.source": 1}},
-    ]).to_list(2000)
-    return [{"source": r["_id"]["source"], "source_type": r["_id"]["type"], "chunks": r["chunks"], "suspicious": bool(r["suspicious"])} for r in rows]
+    groups: dict[tuple, dict] = {}
+    for d in await db.rag_chunks.find({"project_id": pid}, {"source": 1, "source_type": 1, "suspicious": 1}).to_list(None):
+        key = (d.get("source"), d.get("source_type"))
+        g = groups.setdefault(key, {"source": key[0], "source_type": key[1], "chunks": 0, "suspicious": False})
+        g["chunks"] += 1
+        g["suspicious"] = g["suspicious"] or bool(d.get("suspicious"))
+    return sorted(groups.values(), key=lambda g: g["source"] or "")[:2000]
 
 
 class QueryIn(BaseModel):
@@ -197,6 +199,91 @@ async def file_save(pid: str, body: SaveIn):
     wr.write_file(p.folder, body.path, body.content)
     await audit("file", f"Edição manual aprovada: {body.path}", pid, origin="user")
     return {"ok": True, "hash": wr.sha(body.content)}
+
+
+class PathIn(BaseModel):
+    path: str
+
+
+class MoveIn(BaseModel):
+    src: str
+    dst: str
+
+
+@router.post("/projects/{pid}/fs/file")
+async def fs_new_file(pid: str, body: PathIn):
+    p = await get_project(pid)
+    wr.create_entry(p.folder, body.path, is_dir=False)
+    await audit("file", f"Arquivo criado: {body.path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.post("/projects/{pid}/fs/dir")
+async def fs_new_dir(pid: str, body: PathIn):
+    p = await get_project(pid)
+    wr.create_entry(p.folder, body.path, is_dir=True)
+    await audit("file", f"Pasta criada: {body.path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.post("/projects/{pid}/fs/move")
+async def fs_move(pid: str, body: MoveIn):
+    p = await get_project(pid)
+    wr.move_entry(p.folder, body.src, body.dst)
+    await audit("file", f"Movido: {body.src} → {body.dst}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.delete("/projects/{pid}/fs")
+async def fs_delete(pid: str, path: str):
+    p = await get_project(pid)
+    wr.remove_entry(p.folder, path)
+    await audit("file", f"Excluído: {path}", pid, origin="user")
+    return {"ok": True}
+
+
+@router.get("/projects/{pid}/download-token")
+async def get_download_token(pid: str, path: str):
+    p = await get_project(pid)
+    wr._entry(p.folder, path)
+    return {"url": f"/api/dl/{download_token({'pid': pid, 'path': path})}"}
+
+
+@router.get("/attachments/{aid}/download-token")
+async def get_attachment_download_token(aid: str):
+    from media import load_attachment
+    await load_attachment(aid)
+    return {"url": f"/api/dl/{download_token({'att': aid})}"}
+
+
+@router.get("/dl/{token}")
+async def download(token: str, bg: BackgroundTasks):
+    t = verify_download(token)
+    if not t:
+        raise HTTPException(401, "Link de download inválido ou expirado")
+    if "backup" in t:
+        from backup import backup_file
+        path, name = await backup_file(bool(t["backup"]))
+        bg.add_task(path.unlink, missing_ok=True)
+        return FileResponse(path, media_type="application/zip", filename=name, headers=SANDBOX_HEADERS)
+    if "att" in t:
+        from media import ATTACH_DIR, load_attachment
+        doc = await load_attachment(t["att"])
+        name = doc.get("name") or "arquivo"
+        if doc.get("type", "image") == "image" and "." not in name:
+            name += "." + doc["mime"].split("/")[-1]
+        return FileResponse(ATTACH_DIR / t["att"], media_type="application/octet-stream", filename=name, headers=SANDBOX_HEADERS)
+    p = await get_project(t["pid"])
+    target = wr._entry(p.folder, t["path"])
+    if target.is_dir():
+        import tempfile
+        from pathlib import Path
+        fd, tmp = tempfile.mkstemp(suffix=".zip")
+        os.close(fd)
+        wr.zip_dir(p.folder, t["path"], Path(tmp))
+        bg.add_task(os.unlink, tmp)
+        return FileResponse(tmp, media_type="application/zip", filename=f"{target.name}.zip", headers=SANDBOX_HEADERS)
+    return FileResponse(target, media_type="application/octet-stream", filename=target.name, headers=SANDBOX_HEADERS)
 
 
 @router.get("/projects/{pid}/preview-token")
@@ -334,6 +421,16 @@ async def list_processes(pid: str):
     return pm.list_for(pid)
 
 
+def _port_args(runner: str, script: str) -> str:
+    """Vite and Next ignore $PORT: pass the allocated port (and loopback host) on the command line."""
+    sep = " " if runner == "yarn" else " -- "
+    if re.search(r"\bvite\b", script):
+        return f"{sep}--port {{PORT}} --host 127.0.0.1 --strictPort"
+    if re.search(r"\bnext\b", script):
+        return f"{sep}-p {{PORT}} -H 127.0.0.1"
+    return ""
+
+
 @router.get("/projects/{pid}/run-suggestions")
 async def run_suggestions(pid: str):
     p = await get_project(pid)
@@ -346,7 +443,7 @@ async def run_suggestions(pid: str):
         except ValueError:
             scripts = {}
         runner = "yarn" if (base / "yarn.lock").exists() else "npm run"
-        out += [f"{runner} {s}" for s in ("dev", "start", "serve", "preview") if s in scripts]
+        out += [f"{runner} {s}{_port_args(runner, scripts[s])}" for s in ("dev", "start", "serve", "preview") if s in scripts]
         if not (base / "node_modules").exists():
             out.insert(0, "yarn install" if runner == "yarn" else "npm install")
     if (base / "requirements.txt").is_file() and not (base / ".venv").exists():

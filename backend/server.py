@@ -7,19 +7,22 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 
 from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from auth import PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
+from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
 
-TOKEN_PATHS = ("/api/pv/", "/api/px/")
+TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
-from core import Provider, Settings, client, db  # noqa: E402
+from backup import router as backup_router  # noqa: E402
+from core import Provider, Settings, db  # noqa: E402
 from github import router as github_router  # noqa: E402
+from media import router as media_router  # noqa: E402
 from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
 from routes_projects import router as projects_router  # noqa: E402
 from seed import seed  # noqa: E402
+from voice import router as voice_router  # noqa: E402
 from workspace_runtime import ROOT, own_tree  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -29,7 +32,8 @@ app = FastAPI(title="AI Harness", docs_url=None, redoc_url=None, openapi_url=Non
 
 @app.get("/api/")
 async def root():
-    return {"message": "AI Harness online"}
+    # boot: set per start by the Android app, which checks it is talking to the process it launched.
+    return {"message": "LUMNA online", "boot": os.environ.get("HARNESS_BOOT_ID", "")}
 
 
 app.include_router(auth_router)
@@ -37,6 +41,23 @@ app.include_router(config_router)
 app.include_router(projects_router)
 app.include_router(chat_router)
 app.include_router(github_router)
+app.include_router(media_router)
+app.include_router(voice_router)
+app.include_router(backup_router)
+
+# Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
+# there is no dev server. Registered after the API routers, so /api/* keeps precedence.
+FRONTEND_DIST = Path(os.environ["FRONTEND_DIST"]).resolve() if os.environ.get("FRONTEND_DIST") else None
+if FRONTEND_DIST and (FRONTEND_DIST / "index.html").is_file():
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str):
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        target = (FRONTEND_DIST / path).resolve()
+        if path and target.is_file() and FRONTEND_DIST in target.parents:
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.middleware("http")
@@ -56,7 +77,9 @@ async def auth_gate(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=[o.strip() for o in os.environ["CORS_ORIGINS"].split(",") if o.strip()],
+    # "*" is ignored: with credentials, Starlette answers "*" to requests without cookies, which browsers reject.
+    allow_origins=[o.strip() for o in os.environ["CORS_ORIGINS"].split(",") if o.strip() and o.strip() != "*"],
+    allow_origin_regex=LOOPBACK_ORIGIN_RE,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,7 +95,9 @@ async def encrypt_secrets_at_rest():
 
 @app.on_event("startup")
 async def startup():
-    os.chmod(Path(__file__).parent / ".env", 0o600)
+    env_file = Path(__file__).parent / ".env"
+    if env_file.exists():
+        os.chmod(env_file, 0o600)
     await seed_admin()
     await seed()
     await encrypt_secrets_at_rest()
@@ -83,4 +108,4 @@ async def startup():
 async def shutdown_db_client():
     from processes import stop_all
     await stop_all()
-    client.close()
+    db.close()

@@ -4,14 +4,15 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { speak, stopSpeaking } from "@/lib/voice";
 import { MessageItem } from "./MessageItem";
-import { Composer } from "./Composer";
+import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -52,9 +53,18 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
-  const patchTmp = (fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === "tmp-a" ? fn(m) : m)));
+  // Placeholder ids are unique per send: a failed turn stays on screen with its own ids, so the
+  // next turn's updates don't also land on it (which used to repeat the answer).
+  const tmpSeq = useRef(0);
+  // "Parar": aborts the request in flight; the server then stops the model and keeps the partial answer.
+  const abortRef = useRef<AbortController | null>(null);
+  const stop = () => abortRef.current?.abort();
+  const patch = (id: string, fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string } = {}) => {
+  // Reading stops when leaving the session.
+  useEffect(() => stopSpeaking, [activeSessionId]);
+
+  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
     const m = opts.mode || mode;
     let sid = activeSessionId;
     try {
@@ -67,35 +77,65 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     } catch (e) {
       return toast.error(errMsg(e));
     }
-    setMessages((prev) => [...prev, { id: "tmp-u", role: "user", content, mode: m, skill_id: opts.skill_id }, { id: "tmp-a", role: "assistant", content: "", mode: m, streaming: true }]);
+    const n = ++tmpSeq.current;
+    const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
+    const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
+    // Edit / retry / regenerate: the old turn leaves the screen; the server drops it too, unless it
+    // never got stored (a placeholder id: the request failed before reaching the history).
+    const replace_from = opts.replace_from && !opts.replace_from.startsWith("tmp-") ? opts.replace_from : undefined;
+    if (opts.replace_from) setMessages((prev) => {
+      const i = prev.findIndex((x) => x.id === opts.replace_from);
+      return i >= 0 ? prev.slice(0, i) : prev;
+    });
+    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, streaming: true }]);
     setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const stopped = (e: any) => ctrl.signal.aborted || e?.name === "AbortError" || e?.name === "CanceledError";
+    if (IMAGE_CMD.test(content) && !opts.attachments?.length) {
+      try {
+        const { data } = await api.post(`/sessions/${sid}/image`, { prompt: content.replace(IMAGE_CMD, ""), mode: m, replace_from }, { signal: ctrl.signal });
+        setMessages((prev) => prev.map((x) => (x.id === uId ? data.user_message : x.id === aId ? data.message : x)));
+      } catch (e) {
+        if (stopped(e)) patchTmp((x) => ({ ...x, interrupted: true }));
+        else patchTmp((x) => ({ ...x, error: errMsg(e) }));
+      } finally {
+        setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
+        setBusy(false);
+        refreshSessions();
+      }
+      return;
+    }
     try {
-      await streamChat(sid!, { content, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile }, (ev) => {
         if (ev.type === "meta") {
-          setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used });
-          setMessages((prev) => prev.map((x) => (x.id === "tmp-u" ? ev.user_message : x.id === "tmp-a" ? { ...x, model: ev.model, task: ev.task } : x)));
+          setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
+          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task } : x)));
         } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
         else if (ev.type === "error") {
           patchTmp((x) => ({ ...x, error: ev.error }));
           toast.error("Falha no provider — veja detalhes na mensagem");
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
-          setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? ev.message : x)));
+          setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
+          if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
           }
         }
-      });
+      }, ctrl.signal);
     } catch (e) {
-      patchTmp((x) => ({ ...x, error: errMsg(e) }));
+      if (stopped(e)) patchTmp((x) => ({ ...x, interrupted: true }));
+      else patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
-      setMessages((prev) => prev.map((x) => (x.id === "tmp-a" ? { ...x, streaming: false } : x)));
+      if (abortRef.current === ctrl) abortRef.current = null;
+      setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
       setBusy(false);
       refreshSessions();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeSessionId, activeProject, useRag, activeFile]);
+  }, [mode, activeSessionId, activeProject, useRag, activeFile, settings]);
 
   useEffect(() => {
     if (!queuedPrompt || busy) return;
@@ -103,6 +143,18 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     setQueuedPrompt(null);
     send(q.content, { mode: q.mode, skill_id: q.skill_id });
   }, [queuedPrompt, busy, send, setQueuedPrompt]);
+
+  // Actions on the last turn: edit/retry the last user message, regenerate the answer after it.
+  const lastUser = messages.map((x) => x.role).lastIndexOf("user");
+  const lu = lastUser >= 0 ? messages[lastUser] : undefined;
+  const after = lastUser >= 0 ? messages[lastUser + 1] : undefined;
+  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
+  const userTurn = lu && {
+    busy,
+    onEdit: (t: string) => resend(t),
+    onRetry: !after ? () => resend() : undefined,
+  };
+  const answerTurn = after && { busy, onRegenerate: after.error ? undefined : () => resend(), onRetry: after.error ? () => resend() : undefined };
 
   const m = MODES[mode];
   return (
@@ -121,8 +173,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
-            {messages.map((msg) => (
-              <MessageItem key={msg.id} msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))} />
+            {messages.map((msg, i) => (
+              <MessageItem key={msg.id} msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))}
+                turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
             ))}
             <div ref={endRef} />
           </div>
@@ -130,7 +183,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-          <Composer onSend={(t) => send(t)} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+          <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

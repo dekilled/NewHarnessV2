@@ -45,6 +45,8 @@ export interface Message {
   task?: string;
   citations?: Citation[];
   action_ids?: string[];
+  attachments?: string[];
+  interrupted?: boolean;
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
@@ -117,6 +119,8 @@ export interface RouteTarget {
 export interface Settings {
   routing: Record<string, RouteTarget>;
   embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
+  image_gen: { enabled: boolean; base_url: string; model: string; size: string; has_key: boolean; api_key_masked: string };
+  voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string };
   personality: string;
   system_prompt: string;
   sandbox_profile: string;
@@ -129,10 +133,19 @@ export interface LastRun {
   task: string;
   mode: Mode;
   memories_used: number;
+  summary?: boolean;
 }
 
 export interface QueuedPrompt {
   content: string;
   mode: Mode;
   skill_id?: string;
+}
+
+export interface Attachment {
+  id: string;
+  mime: string;
+  name: string;
+  size: number;
+  kind: "upload" | "generated";
 }

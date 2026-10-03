@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LUMNA</string>
+    <string name="channel_name">Ambiente Linux</string>
+    <string name="notification_text">Backend rodando no aparelho</string>
+    <string name="stop">Parar</string>
+    <string name="installing">Instalando o ambiente Linux… %1$d%%\n\nIsso só acontece na primeira vez (ou após atualizar o app).</string>
+    <string name="starting">Iniciando o backend…</string>
+    <string name="idle">Parado.</string>
+    <string name="failed">Algo deu errado:\n\n%1$s</string>
+    <string name="retry">Tentar de novo</string>
+    <string name="login_title">Login</string>
+    <string name="login_message">Use estes dados para entrar:\n\nE-mail: %1$s\nSenha: %2$s\n\nVocê pode ver de novo no menu ⋮ do LUMNA → Login.</string>
+    <string name="copy_password">Copiar senha</string>
+    <string name="copied">Senha copiada</string>
+    <string name="reload">Recarregar página</string>
+    <string name="restart">Reiniciar backend</string>
+    <string name="logs">Logs do backend</string>
+    <string name="no_file_picker">Nenhum app para escolher arquivos encontrado</string>
+    <string name="login_message_changed">E-mail: %1$s\n\nVocê trocou a senha dentro do LUMNA, então a senha gerada na instalação não vale mais. Use a sua senha nova.</string>
+    <string name="no_camera">Nenhum app de câmera encontrado</string>
+    <string name="reset_title">Esqueci a senha</string>
+    <string name="reset_message">Uma senha nova será gerada e o LUMNA reinicia. Seus projetos, conversas e chaves continuam aqui; outros aparelhos/abas precisarão entrar de novo.</string>
+    <string name="reset_confirm">Gerar senha nova</string>
+    <string name="reset_lock_prompt">Confirme que é você para redefinir a senha</string>
+    <string name="reset_started">Redefinindo a senha… a senha nova aparece assim que o LUMNA reiniciar.</string>
+    <string name="download_done">Arquivo salvo</string>
+    <string name="download_failed">Não consegui salvar o arquivo (o link expira em 5 min — tente de novo)</string>
+    <string name="no_mic_permission">Sem permissão de microfone: libere em Configurações do Android → Apps → LUMNA → Permissões</string>
+</resources>

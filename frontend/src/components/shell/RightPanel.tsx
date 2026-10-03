@@ -52,7 +52,7 @@ export const RightPanel = () => {
 
   if (!activeProject) {
     return (
-      <aside className="w-80 shrink-0 border-l border-slate-800 bg-[#0d1220] p-4" data-testid="rag-context-panel">
+      <aside className="w-80 shrink-0 border-l border-slate-800 bg-tone-side p-4" data-testid="rag-context-panel">
         <Head>Contexto</Head>
         <p className="text-xs text-slate-500 leading-relaxed">Chat livre não tem acesso a arquivos. Conecte um projeto para habilitar RAG, memória e o Workspace.</p>
       </aside>
@@ -86,7 +86,7 @@ export const RightPanel = () => {
 
   const cites = results ?? lastRun?.citations ?? [];
   return (
-    <aside className="w-80 shrink-0 border-l border-slate-800 bg-[#0d1220] overflow-y-auto thin-scroll" data-testid="rag-context-panel">
+    <aside className="w-80 shrink-0 border-l border-slate-800 bg-tone-side overflow-y-auto thin-scroll" data-testid="rag-context-panel">
       <div className="p-4 border-b border-slate-800/80">
         <Head>Índice RAG</Head>
         <div className="flex items-center gap-2 text-xs">
@@ -111,7 +111,7 @@ export const RightPanel = () => {
         <Head>{results ? "Resultado da busca" : "Contexto da última resposta"}</Head>
         {lastRun && !results && (
           <div className="text-[11px] font-mono text-slate-500 mb-2" data-testid="rag-last-run-info">
-            <span className={MODES[lastRun.mode]?.text}>{lastRun.task}</span> · {lastRun.model} · {lastRun.memories_used} memórias
+            <span className={MODES[lastRun.mode]?.text}>{lastRun.task}</span> · {lastRun.model} · {lastRun.memories_used} memórias{lastRun.summary && <span title="As mensagens antigas desta conversa foram resumidas e vão junto como contexto"> · resumo da conversa</span>}
           </div>
         )}
         <div className="space-y-2">
