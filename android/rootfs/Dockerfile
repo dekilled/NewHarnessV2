@@ -27,5 +27,8 @@ RUN python3 -m venv /opt/harness/venv \
 COPY backend/ /opt/harness/backend/
 COPY frontend/build/ /opt/harness/frontend/
 COPY android/rootfs/entry.sh /opt/harness/entry.sh
+# Which build this is (shown in Settings → Sandbox → Diagnóstico).
+ARG HARNESS_BUILD=dev
+RUN echo "$HARNESS_BUILD" > /opt/harness/BUILD
 RUN chmod 755 /opt/harness/entry.sh \
  && rm -rf /opt/harness/backend/tests /opt/harness/backend/.env /opt/harness/backend/data /opt/harness/backend/.venv

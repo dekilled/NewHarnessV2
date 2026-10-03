@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import uuid
+from collections import deque
 from contextlib import aclosing
 from typing import Optional
 
@@ -167,6 +168,9 @@ def sse(obj: dict) -> str:
 
 
 # ---- Tools (Modo Full): calls waiting for the user's OK, and endpoints that refused native tools ----
+# The last answers' tool activity, for Settings → Sandbox → Diagnóstico (what was offered, what the
+# model wrote, what ran). In memory only; message text is cut short.
+TRACE: deque = deque(maxlen=15)
 CONFIRM_TIMEOUT = 300
 CLIENT_TIMEOUT = 45
 _pending: dict[str, tuple[asyncio.Future, type]] = {}  # "sid:call id" -> (future, bool for the user's decision | dict for the phone's result)
@@ -318,6 +322,12 @@ async def chat(sid: str, body: ChatIn):
     if tool_list:
         system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now)
     base_system = system.split("\n\nMODO FULL")[0]
+    trace = {"at": now_iso(), "text": body.content[:80], "profile": settings.sandbox_profile, "client_tools": body.client_tools,
+             "offered": sorted(names), "protocol": proto, "native": state["native"], "direct": direct[0] if direct else None,
+             "provider": provider.name, "model": model, "rounds": [], "error": None}
+    TRACE.appendleft(trace)
+    logging.getLogger("tools").info("chat: perfil=%s ferramentas=%d (celular: %d) direto=%s modelo=%s", settings.sandbox_profile,
+                                    len(names), len(body.client_tools), trace["direct"], model)
     msgs = [{"role": "system", "content": system}]
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
@@ -422,6 +432,8 @@ async def chat(sid: str, body: ChatIn):
                     if wc and not calls:
                         calls, written = [wc], True
                 raw = st["raw"]
+                trace["rounds"].append({"native": native_round, "written": written, "forced": forced, "raw": raw[:400],
+                                        "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
                 if not calls:
                     break
 
@@ -478,6 +490,7 @@ async def chat(sid: str, body: ChatIn):
                     tainted = tainted or o.untrusted
                     rec.update(status=o.status, summary=o.summary, sources=o.sources)
                     trail.append(rec)
+                    trace["rounds"][-1]["results"].append(f"{c.name}: {o.status} — {o.summary}")
                     yield sse({"type": "tool_end", "tool": rec})
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
                     if forced:
@@ -508,6 +521,7 @@ async def chat(sid: str, body: ChatIn):
         except Exception as e:
             text = acc["text"]
             err = str(e)[:400]
+            trace["error"] = err
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
             yield sse({"type": "error", "error": f"Erro do provider ({provider.name} / {model}): {err}"})
             if not text and not trail:

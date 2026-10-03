@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Lock, ShieldCheck, Smartphone, Wrench } from "lucide-react";
 import { TOOL_ICONS } from "@/components/chat/ToolTrail";
+import { ToolsDiagnostics } from "./ToolsDiagnostics";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -47,6 +48,7 @@ export const SandboxSection = () => {
         );
       })}
       <ToolsPanel full={settings?.sandbox_profile === "full"} />
+      <ToolsDiagnostics />
       <p className="text-xs text-slate-500 leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Safe: CPU 10s, memória 512MB, sem escrita. Build: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, 1h). Observação: neste host a rede não é isolada por namespace — o perfil Safe não a usa porque só permite comandos de leitura.</p>
     </div>
   );

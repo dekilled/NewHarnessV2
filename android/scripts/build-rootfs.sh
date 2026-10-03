@@ -12,7 +12,8 @@ IMAGE="harness-rootfs:arm64"
 
 [ -f "$ROOT/frontend/build/index.html" ] || { echo "Rode antes: (cd frontend && yarn install && yarn build)" >&2; exit 1; }
 
-docker buildx build --platform linux/arm64 --load -t "$IMAGE" -f "$ROOT/android/rootfs/Dockerfile" "$ROOT"
+BUILD_ID="${GITHUB_RUN_NUMBER:-local}-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
+docker buildx build --platform linux/arm64 --load --build-arg HARNESS_BUILD="$BUILD_ID" -t "$IMAGE" -f "$ROOT/android/rootfs/Dockerfile" "$ROOT"
 cid="$(docker create --platform linux/arm64 "$IMAGE")"
 trap 'docker rm -f "$cid" >/dev/null' EXIT
 

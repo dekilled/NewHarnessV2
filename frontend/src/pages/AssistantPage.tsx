@@ -242,6 +242,7 @@ const Assistant = () => {
               <ToolTrail tools={answer.tools} sessionId={sid.current} />
               {answer.content ? <Markdown>{answer.content}</Markdown> : answer.streaming && !answer.tools.length ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : null}
               {answer.error && <p className="text-sm text-rose-300 mt-1">{answer.error}</p>}
+              {!!offered?.length && !answer.streaming && <p className="text-[11px] text-slate-500 mt-1" title={offered.join(", ")} data-testid="assist-tools-count">🛠 {offered.length} ferramentas</p>}
               {offered && !offered.includes("open_app") && !answer.streaming && (
                 // Without the phone tools the Lumna can only talk: say why, so it isn't mistaken for a refusal.
                 <button onClick={() => runNativeAction("assist-open-app")} data-testid="assist-tools-off"
