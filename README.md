@@ -1,5 +1,7 @@
 # Here are your Instructions
 
+> **Mapa do projeto:** [Como o LUMNA é feito de verdade](docs/COMO-O-LUMNA-E-FEITO.md): o que roda onde e com que tecnologia.
+
 ## Rodando offline (localhost)
 
 Pré-requisitos: Python 3.11+ e Node 18+. O banco é SQLite (arquivo local, nada para instalar).

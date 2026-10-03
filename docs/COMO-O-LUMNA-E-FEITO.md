@@ -1,0 +1,109 @@
+# Como o LUMNA é feito de verdade
+
+Mapa das peças reais do projeto: o que roda onde, com que tecnologia e com que nome. Serve para
+planejar em cima do que existe. **Regra:** quando uma mudança fugir do que está aqui (trocar uma
+tecnologia, usar outra no lugar da que foi combinada), este arquivo é atualizado no mesmo commit.
+
+## Visão geral
+
+```
+ ┌──────────────────────── Celular (app LUMNA, Android 8+, ARM64) ─────────────────────────┐
+ │                                                                                         │
+ │  App nativo em Kotlin (sem Capacitor, sem React Native, sem Flutter)                    │
+ │   ├── WebView ──────────── mostra a interface React (a mesma do PC)                     │
+ │   │      ▲  ponte: WebMessagePort  ("tool:{...}", "tts:{...}", "stt-start"…)            │
+ │   │      ▼                                                                              │
+ │   ├── Peças nativas ────── apps, lanterna, alarmes, voz, digital, assistente (AIO)      │
+ │   └── HarnessService ───── serviço em primeiro plano que liga o Ubuntu                  │
+ │                                   │                                                     │
+ │            Ubuntu 24.04 dentro do PRoot (sem root)                                      │
+ │             └── backend Python (FastAPI) em http://127.0.0.1:8001                       │
+ │                   ├── banco SQLite                                                      │
+ │                   └── serve a interface React já compilada                              │
+ └─────────────────────────────────────────────────────────────────────────────────────────┘
+          │ internet
+          ├── Modelo de IA (provider compatível com OpenAI; hoje gemma4:31b-cloud)
+          ├── Fish Audio (voz da Emma e transcrição)
+          └── DuckDuckGo / sites (ferramentas de web do Modo Full)
+```
+
+No **PC** é a mesma coisa sem o app Android: o backend Python roda direto (`./start.sh`) e a
+interface abre no navegador, ou instalada como app (PWA).
+
+## As camadas
+
+### 1. Interface: React (pasta `frontend/`)
+- **React + TypeScript**, estilos com **Tailwind**, componentes **Radix/shadcn**.
+- Editor de código: **Monaco** (o do VS Code). Caixa de mensagem com markdown ao vivo: **CodeMirror 6**.
+- É **uma interface só** para PC, navegador do celular, app Android e AIO (rota `/assistant`).
+- No PC pode ser instalada como app: **PWA** (`public/sw.js`, `manifest.json`).
+
+### 2. Backend: Python (pasta `backend/`)
+- **FastAPI** (servidor `uvicorn`) na porta **8001**.
+- Banco: **SQLite** num arquivo só (`docstore.py` imita a API do MongoDB, mas **não há MongoDB**).
+- Peças principais:
+  | Arquivo | O que faz |
+  |---|---|
+  | `routes_chat.py` | conversa com a IA, laço de ferramentas (até 6 rodadas), streaming (SSE) |
+  | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
+  | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
+  | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
+  | `llm.py` | fala com o provider de IA (formato OpenAI) |
+  | `voice.py` | Fish Audio: voz (TTS) e transcrição (ASR) |
+  | `rag.py`, `search.py` | contexto dos projetos e busca nas conversas |
+  | `workspace_runtime.py` | terminal dos projetos e perfis da sandbox (Leitura, Build, Full) |
+  | `diagnose.py` | diagnóstico das ferramentas (Configurações → Sandbox) |
+
+### 3. App Android: Kotlin nativo (pasta `android/`)
+**Não usa Capacitor.** A ideia é a mesma (página web + ponte para o Android), mas a ponte foi
+feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin responde por ele.
+
+| Arquivo | O que faz | Equivalente no Capacitor |
+|---|---|---|
+| `MainActivity.kt` | tela principal com a WebView; recebe as mensagens da página | a "Bridge" |
+| `HarnessService.kt` | serviço em primeiro plano: instala e liga o Ubuntu (PRoot), vigia o backend | — |
+| `RootfsExtractor.kt` | extrai o Ubuntu do APK com segurança | — |
+| `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
+| `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
+| `VoiceBridge.kt` | reconhecimento de fala do sistema + voz do sistema (reserva da Fish) | um plugin |
+| `BiometricLogin.kt` | entrar com digital (Keystore + BiometricPrompt) | um plugin |
+| `LumnaAssistant.kt` | registra o LUMNA como **assistente digital** do Android (gesto da borda) | — |
+| `AssistPanel.kt` | o **AIO**: WebView transparente com `/assistant`, por cima de qualquer app | — |
+| `AssistActivity.kt` | entrada "Falar com Lumna" que abre o mesmo AIO | — |
+| `LumnaRecognitionService.kt`, `SystemRecognizer.kt` | repassam o reconhecimento de fala ao do sistema | — |
+
+### 4. O Ubuntu dentro do celular (pasta `android/rootfs/`)
+- **Ubuntu 24.04 ARM64** montado no CI (Dockerfile), com Python, Node.js 22, o backend e a
+  interface compilada em `/opt/harness`.
+- Roda com **PRoot** (binário do Termux, vai dentro do APK). **Não precisa de root.**
+- Seus dados (banco, projetos) ficam **fora** do Ubuntu, então sobrevivem às atualizações do app.
+- Backend e interface são atualizados **juntos**, a cada APK novo.
+
+### 5. Build e entrega
+- **GitHub Actions** (`.github/workflows/android.yml`) monta o Ubuntu e o APK a cada push.
+- O APK sai em *Actions → Artifacts* como `harness-apk-N`.
+- A assinatura vem do secret `HARNESS_SIGNING_SEED`: mesma chave sempre, então as atualizações
+  instalam por cima.
+
+## Como uma ação do celular acontece (ex.: "abre o Spotify")
+
+1. A página (chat ou AIO) envia a mensagem ao backend, junto com **a lista de ações que o celular
+   sabe fazer** (vinda do Kotlin).
+2. O backend vê se é **comando direto** (`quick.py`). Se não for, a **Emma decide** se chama uma ferramenta.
+3. Ferramenta do celular → o backend avisa a página (`tool_client`).
+4. A página repassa ao Kotlin pela ponte (`tool:{...}`), e o `DeviceTools.kt` executa.
+5. O resultado volta: Kotlin → página → backend → Emma, que escreve a resposta.
+
+O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas. São **2 da web +
+9 do celular = 11**. Se aparecer só 2, a lista do celular não chegou.
+
+## O que o projeto NÃO usa (e já pareceu que usava)
+
+| Não usa | Usa no lugar |
+|---|---|
+| Capacitor | App Kotlin nativo + WebView + `WebMessagePort` |
+| MongoDB | SQLite (`docstore.py` imita a API do Mongo) |
+| Docker no celular | Ubuntu no PRoot (Docker só no CI, para montar o Ubuntu) |
+| Root no celular | PRoot (funciona sem root) |
+| Servidor na nuvem para o app | Tudo roda no próprio celular; a internet só é usada para IA, voz e web |
+| Overlay `SYSTEM_ALERT_WINDOW` | Sessão oficial de assistente do Android (`VoiceInteractionSession`) |
