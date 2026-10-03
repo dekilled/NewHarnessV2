@@ -12,7 +12,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -49,9 +49,25 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actionsVersion]);
 
+  // Search result: center the message and make it glow; otherwise follow the newest message.
+  const focusLoaded = !!focusMessageId && messages.some((m) => m.id === focusMessageId);
   useEffect(() => {
+    if (focusLoaded) return;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
+  useEffect(() => {
+    if (!focusLoaded || !focusMessageId) return;
+    const el = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focusMessageId)}"]`);
+    setFocusMessageId(null);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.classList.remove("search-flash");
+    void el.offsetWidth; // restart the animation when the same message is picked again
+    el.classList.add("search-flash");
+    const t = setTimeout(() => el.classList.remove("search-flash"), 2600);
+    return () => clearTimeout(t);
+  }, [focusLoaded, focusMessageId, setFocusMessageId]);
 
   // Placeholder ids are unique per send: a failed turn stays on screen with its own ids, so the
   // next turn's updates don't also land on it (which used to repeat the answer).
@@ -174,8 +190,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (
-              <MessageItem key={msg.id} msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))}
-                turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
+              <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
+                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))}
+                  turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
+              </div>
             ))}
             <div ref={endRef} />
           </div>

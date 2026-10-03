@@ -63,7 +63,7 @@ const InstallButton = () => {
 };
 
 export const MobileShell = () => {
-  const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen } = useApp();
+  const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen, focusMessageId } = useApp();
   const { logout } = useAuth();
   const [tab, setTab] = useState("chat");
   // The chat composer's handle can hide the tab bar to give the conversation more room.
@@ -85,6 +85,11 @@ export const MobileShell = () => {
     }
     setTab("chat");
   }, [activeSessionId, queuedPrompt]);
+
+  // A search result in the session already open still has to bring the chat back.
+  useEffect(() => {
+    if (focusMessageId) setTab("chat");
+  }, [focusMessageId]);
 
   return (
     <MobileChromeContext.Provider value={{ navHidden: hideNav, setNavHidden }}>

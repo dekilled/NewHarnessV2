@@ -76,6 +76,9 @@ interface Ctx {
   pendingCount: number;
   paletteOpen: boolean;
   setPaletteOpen: (v: boolean) => void;
+  /** A message to scroll to and highlight once its session is shown (set by search). */
+  focusMessageId: string | null;
+  setFocusMessageId: (id: string | null) => void;
 }
 
 const AppCtx = createContext<Ctx>(null as any);
@@ -100,6 +103,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [processes, setProcesses] = useState<AppProcess[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
@@ -255,9 +259,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       panels, togglePanel,
       bottomTab, setBottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, setQueuedPrompt, routeFor,
       processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, setPaletteOpen,
+      focusMessageId, setFocusMessageId,
     }),
     [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, skills,
-      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, togglePanel, bottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen],
+      refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, togglePanel, bottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, focusMessageId],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
