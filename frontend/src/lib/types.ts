@@ -64,6 +64,8 @@ export interface ToolUse {
   summary: string;
   sources?: { title: string; url: string }[];
   confirm?: { label: string; reason: string };
+  check?: boolean; // only confirm it can run now (the page runs it after the answer)
+  deferred?: boolean; // confirmed; runs right after the answer
 }
 
 export interface Action {

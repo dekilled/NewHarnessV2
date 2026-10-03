@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 import { speak } from "@/lib/voice";
+import { DeviceVoice } from "./DeviceVoice";
 
 export const VoiceSection = () => {
   const { settings, refreshConfig } = useApp();
@@ -71,6 +72,7 @@ export const VoiceSection = () => {
         </Button>
         <Button data-testid="voice-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
       </div>
+      <DeviceVoice fishKey={!!settings?.voice.has_key} />
     </div>
   );
 };

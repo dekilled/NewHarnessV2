@@ -386,7 +386,7 @@ class MainActivity : Activity() {
         if (action.startsWith("tool:")) return runDeviceTool(action.removePrefix("tool:"))
         if (action.startsWith("tts:")) {
             val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
-            return voice().speak(json.optString("id"), json.optString("text"))
+            return voice().speak(json.optString("id"), json.optString("text"), json.optString("engine"))
         }
         if (action == "password-changed") {
             Credentials(this).passwordChanged = true
@@ -400,6 +400,7 @@ class MainActivity : Activity() {
             "stt-stop" -> voiceBridge?.finish()
             "stt-cancel" -> voiceBridge?.cancel()
             "tts-stop" -> voiceBridge?.stopSpeaking()
+            "tts-engines" -> sendToPage(voice().engines())
             "tools-query" -> sendToPage(JSONObject().put("type", "tools").put("names", org.json.JSONArray(DeviceTools.NAMES)))
             "bio-login" -> loginWithBiometric()
             "bio-clear" -> { biometric.clear(); sendBiometricStatus() }
@@ -419,7 +420,7 @@ class MainActivity : Activity() {
     /** A Lumna tool that acts on the phone, relayed by the page from the backend; the result goes back the same way. */
     private fun runDeviceTool(call: String) {
         val json = runCatching { JSONObject(call) }.getOrNull() ?: return
-        val reply = deviceTools.run(json.optString("name"), json.optJSONObject("args") ?: JSONObject())
+        val reply = deviceTools.run(json.optString("name"), json.optJSONObject("args") ?: JSONObject(), json.optBoolean("check"))
         sendToPage(
             JSONObject().put("type", "tool-result").put("id", json.optString("id"))
                 .put("ok", reply.ok).put("summary", reply.summary).put("content", reply.content),

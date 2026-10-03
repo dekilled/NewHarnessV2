@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
-import { speak as fishSpeak, stopSpeaking as fishStop, transcribe, untilQuiet } from "@/lib/voice";
+import { fishAudio, speak as fishSpeak, stopSpeaking as fishStop, transcribe, untilQuiet } from "@/lib/voice";
 
 // Voice mode ("fala → resposta falada → volta a ouvir"). Listening uses, in order of preference:
 //  - native:  the Android app's system recognizer (live text, end of speech detected by itself);
 //  - browser: the browser's SpeechRecognition (Chrome/Edge, live text);
 //  - fish:    recording until silence, then Fish Audio speech-to-text (needs the voice key).
-// Speaking uses Fish Audio when it has a key, otherwise the phone's or the browser's own voice.
+// Speaking uses Fish Audio when it has a key, otherwise the phone's or the browser's own voice; on the
+// phone the voice can also be a speech engine installed there (e.g. PocketTTS with a cloned voice),
+// chosen in Configurações → Voz and kept per device (voicePref).
 export type Engine = "native" | "browser" | "fish";
 export type Heard = { text: string; cancelled?: boolean };
 export type Listening = { done: Promise<Heard>; finish: () => void; cancel: () => void };
@@ -171,13 +173,175 @@ export const plainSpeech = (md: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+// ---- which voice speaks (per device: the engines installed differ from phone to phone) ----
+export type VoicePref = { engine: "fish" | "device"; pkg: string };
+const PREF_KEY = "lumna.voice.engine";
+export const voicePref = (): VoicePref => {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREF_KEY) || "null");
+    if (v && (v.engine === "fish" || v.engine === "device")) return { engine: v.engine, pkg: String(v.pkg || "") };
+  } catch {
+    /* default below */
+  }
+  return { engine: "fish", pkg: "" };
+};
+export const setVoicePref = (p: VoicePref) => {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(p));
+  } catch {
+    /* only for this session, then */
+  }
+};
+/** Fish Audio speaks only with a key and unless this device chose its own voice. */
+const usesFish = (fishKey: boolean) => fishKey && voicePref().engine !== "device";
+/** The Android speech engine to ask for ("" = the system's default). */
+const nativeEngine = () => (voicePref().engine === "device" ? voicePref().pkg : "");
+
+let ttsSeq = 0;
+/** One utterance with the device's voice (Android engine or the browser's); resolves when it ends.
+ * onSound: when the sound actually starts (what the "Testar e medir" button measures). */
+const sayLocal = (text: string, onStop: (f: () => void) => void, onSound: () => void) =>
+  new Promise<void>((resolve) => {
+    if (IN_ANDROID_APP) {
+      const id = `say-${++ttsSeq}`;
+      const off = onNativeMessage((m) => {
+        if (m.type === "tts-start" && m.id === id) onSound();
+        else if (m.type === "tts-end" && m.id === id) (off(), resolve());
+      });
+      onStop(() => (off(), runNativeAction("tts-stop"), resolve()));
+      runNativeAction(`tts:${JSON.stringify({ id, text, engine: nativeEngine() })}`);
+    } else if ("speechSynthesis" in window) {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "pt-BR";
+      u.onstart = onSound;
+      u.onend = () => resolve();
+      u.onerror = () => resolve();
+      onStop(() => (speechSynthesis.cancel(), resolve()));
+      speechSynthesis.speak(u);
+    } else resolve();
+  });
+
+/** Plays a Fish Audio clip; resolves when it ends. */
+const playBlob = (blob: Blob, onStop: (f: () => void) => void, onSound: () => void) =>
+  new Promise<void>((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.onplaying = onSound;
+    const end = () => (URL.revokeObjectURL(url), resolve());
+    audio.onended = end;
+    audio.onerror = end;
+    onStop(() => (audio.pause(), end()));
+    audio.play().catch(end);
+  });
+
+export type SpeechQueue = {
+  /** More of the answer's text, as it streams in. */
+  push: (text: string) => void;
+  /** The answer is complete: speak what is left. */
+  finish: () => void;
+  /** Stops speaking now (a tap): `done` resolves. */
+  stop: () => void;
+  /** Resolves when everything was spoken (or stopped). */
+  done: Promise<void>;
+};
+
+/**
+ * Speaks an answer while it streams in: each sentence goes to the voice as soon as it is complete, so
+ * the first one is heard while the rest is still being written. With Fish Audio the following
+ * sentences are fetched while the current one plays. onStart fires when the first sound is heard.
+ */
+export const speechQueue = (fishKey: boolean, onStart?: () => void): SpeechQueue => {
+  const fish = usesFish(fishKey);
+  const items: { text: string; audio?: Promise<Blob | null> }[] = [];
+  let buffer = "";
+  let finished = false;
+  let stopped = false;
+  let started = false;
+  let pieces = 0;
+  let stopCurrent: (() => void) | null = null;
+  let wake: (() => void) | null = null;
+  const poke = () => (wake?.(), (wake = null));
+
+  const add = (chunk: string) => {
+    const text = plainSpeech(chunk.replace(/^\s+/, ""));
+    if (!text) return;
+    // Fish: start generating right away; a failure falls back to the device's voice for that piece.
+    pieces++;
+    items.push({ text, audio: fish ? fishAudio(text).catch(() => null) : undefined });
+    poke();
+  };
+  // A piece ends at a sentence end or line break; the first piece goes as soon as it ends (to be heard
+  // early), the next ones gather a little more (fewer, more natural requests).
+  const cut = (final: boolean) => {
+    for (;;) {
+      const re = /[.!?…]+["'”)\]]*\s+|\n+/g;
+      let m: RegExpExecArray | null;
+      let at = -1;
+      while ((m = re.exec(buffer))) {
+        const end = m.index + m[0].length;
+        if (pieces === 0 ? end >= 2 : end >= 60) {
+          at = end;
+          break;
+        }
+      }
+      if (at < 0) break;
+      add(buffer.slice(0, at));
+      buffer = buffer.slice(at);
+    }
+    if (final && buffer.trim()) {
+      add(buffer);
+      buffer = "";
+    }
+  };
+
+  const done = (async () => {
+    for (;;) {
+      if (stopped) return;
+      const item = items.shift();
+      if (!item) {
+        if (finished) return;
+        await new Promise<void>((r) => (wake = r));
+        continue;
+      }
+      const blob = item.audio ? await item.audio : null;
+      if (stopped) return;
+      const register = (f: () => void) => (stopCurrent = f);
+      const sound = () => {
+        if (!started) ((started = true), onStart?.());
+      };
+      await (blob ? playBlob(blob, register, sound) : sayLocal(item.text, register, sound));
+      stopCurrent = null;
+    }
+  })();
+
+  return {
+    push: (text) => {
+      if (stopped || finished) return;
+      buffer += text;
+      cut(false);
+    },
+    finish: () => {
+      if (finished) return;
+      cut(true);
+      finished = true;
+      poke();
+    },
+    stop: () => {
+      stopped = true;
+      stopCurrent?.();
+      poke();
+    },
+    done,
+  };
+};
+
 let stopCurrent: (() => void) | null = null;
 
 /** Reads an answer and resolves when it ends (or is stopped). */
 export const speakReply = async (id: string, markdown: string, fishKey: boolean) => {
   const text = plainSpeech(markdown);
   if (!text) return;
-  if (fishKey) {
+  if (usesFish(fishKey)) {
     stopCurrent = fishStop;
     await fishSpeak(id, markdown); // the backend cleans the markdown for Fish itself
     await untilQuiet(id);
@@ -189,7 +353,7 @@ export const speakReply = async (id: string, markdown: string, fishKey: boolean)
         if (m.type === "tts-end" && m.id === id) (off(), resolve());
       });
       stopCurrent = () => runNativeAction("tts-stop");
-      runNativeAction(`tts:${JSON.stringify({ id, text })}`);
+      runNativeAction(`tts:${JSON.stringify({ id, text, engine: nativeEngine() })}`);
     });
     return;
   }

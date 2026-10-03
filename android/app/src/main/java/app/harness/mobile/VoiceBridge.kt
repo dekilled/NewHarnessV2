@@ -4,23 +4,27 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
 /**
  * Voice mode on the phone: the system speech recognizer (live partial results, end of speech
  * detected by itself) and the system text-to-speech, driven by the page through the native channel.
- * Replies: stt-ready, stt-level, stt-partial, stt-final (text may be empty), stt-error; tts-end.
+ * Replies: stt-ready, stt-level, stt-partial, stt-final (text may be empty), stt-error; tts-start, tts-end;
+ * tts-engines (the installed speech engines, e.g. PocketTTS with a cloned voice).
  */
 class VoiceBridge(private val context: Context, private val send: (JSONObject) -> Unit) {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var ttsEngine = "" // package of the engine `tts` uses; "" = the system's default
     private var ttsReady = false
     private var pendingSpeech: Pair<String, String>? = null
     private var lastLevel = 0L
@@ -94,22 +98,44 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
         }
     }
 
-    fun speak(id: String, text: String) {
+    /** The installed speech engines and the system's default, for the voice choice in the settings. */
+    fun engines(): JSONObject {
+        val probe = TextToSpeech(context) {}
+        val list = JSONArray()
+        probe.engines.forEach { list.put(JSONObject().put("name", it.name).put("label", it.label)) }
+        val default = probe.defaultEngine ?: ""
+        probe.shutdown()
+        return msg("tts-engines").put("engines", list).put("default", default)
+    }
+
+    /** engine: package of the speech engine to use ("" = the system's default). */
+    fun speak(id: String, text: String, engine: String = "") {
+        if (tts != null && engine != ttsEngine) {
+            tts?.shutdown()
+            tts = null
+            ttsReady = false
+        }
         if (tts == null) {
+            ttsEngine = engine
             // The engine starts asynchronously; what arrives before it is ready waits in pendingSpeech.
-            tts = TextToSpeech(context) { status ->
+            val ready = TextToSpeech.OnInitListener { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
                 val waiting = pendingSpeech
                 pendingSpeech = null
                 if (!ttsReady) {
                     waiting?.let { send(msg("tts-end").put("id", it.first).put("error", true)) }
-                    return@TextToSpeech
+                    return@OnInitListener
                 }
                 tts?.language = Locale.forLanguageTag("pt-BR")
                 waiting?.let { (i, t) -> say(i, t) }
             }
+            tts = if (engine.isBlank()) TextToSpeech(context, ready) else TextToSpeech(context, ready, engine)
+            // An assistant speaking: other audio (music) ducks instead of stopping.
+            tts?.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
+                override fun onStart(utteranceId: String?) = send(msg("tts-start").put("id", utteranceId ?: ""))
                 override fun onDone(utteranceId: String?) = send(msg("tts-end").put("id", utteranceId ?: ""))
                 override fun onStop(utteranceId: String?, interrupted: Boolean) = send(msg("tts-end").put("id", utteranceId ?: ""))
                 @Deprecated("Deprecated in Java")

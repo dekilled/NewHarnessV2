@@ -3,6 +3,8 @@ import { X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Crystal } from "@/components/common/Brand";
 import { listen, speakReply, stopReply, type Engine, type Listening } from "@/lib/voiceMode";
+import { runDeferred } from "@/lib/deviceTools";
+import type { ToolUse } from "@/lib/types";
 
 type Phase = "listening" | "transcribing" | "thinking" | "speaking" | "idle";
 const LABEL: Record<Phase, string> = {
@@ -17,7 +19,7 @@ const LABEL: Record<Phase, string> = {
  * Conversation by voice: listen → send → read the answer aloud → listen again, until closed.
  * `ask` sends a message through the normal chat and resolves with the answer's text (null on failure).
  */
-export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; fishKey: boolean; ask: (text: string) => Promise<{ id: string; text: string } | null>; onClose: () => void }) => {
+export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; fishKey: boolean; ask: (text: string) => Promise<{ id: string; text: string; tools: ToolUse[] } | null>; onClose: () => void }) => {
   const [phase, setPhase] = useState<Phase>("listening");
   const [heard, setHeard] = useState("");
   const [level, setLevel] = useState(0);
@@ -78,13 +80,17 @@ export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; f
         setPhase("thinking");
         const reply = await ask(text);
         if (!alive.current) break;
-        if (!reply?.text.trim()) continue;
-        setPhase("speaking");
-        try {
-          await speakReply(reply.id, reply.text, fishKey);
-        } catch (e: any) {
-          toast.error(e?.message || "Falha ao falar a resposta");
+        if (reply?.text.trim()) {
+          setPhase("speaking");
+          try {
+            await speakReply(reply.id, reply.text, fishKey);
+          } catch (e: any) {
+            toast.error(e?.message || "Falha ao falar a resposta");
+          }
         }
+        // An app/link to open comes up after she finished speaking.
+        const failed = await runDeferred(reply?.tools ?? []);
+        if (failed) toast.error(failed.summary);
       }
     })();
     return () => {

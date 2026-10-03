@@ -3,16 +3,17 @@ import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-rea
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
-import { LAUNCHERS, LAUNCH_DELAY_MS, launchCue, readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
-import { listen, speakReply, stopReply, useVoiceEngine, type Listening } from "@/lib/voiceMode";
+import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
+import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { Markdown } from "@/components/chat/Markdown";
 import { ToolTrail } from "@/components/chat/ToolTrail";
 import type { ToolUse } from "@/lib/types";
 
 // The assistant panel over any app (Android: assistant gesture / "Falar com Lumna", see AssistPanel.kt).
-// It listens right away, answers in a short chat (a new "Assistente" session per opening), speaks the answer
-// and listens once more for a follow-up; silence, a tap outside or an app opened by a tool closes it.
+// It listens right away and answers in a short chat (a new "Assistente" session per opening), spoken
+// while it streams in. An app/link it opens comes up after she finished speaking; after an action that
+// worked the panel closes; otherwise it listens once more for a follow-up (silence closes it).
 type Phase = "listening" | "thinking" | "speaking" | "idle";
 type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
 
@@ -66,6 +67,7 @@ const Assistant = () => {
   offeredRef.current = offered;
   const sid = useRef<string | null>(null);
   const current = useRef<Listening | null>(null);
+  const speech = useRef<SpeechQueue | null>(null);
   const running = useRef(false);
   const typingRef = useRef(false);
   typingRef.current = typing;
@@ -84,49 +86,64 @@ const Assistant = () => {
     setOffered((offeredRef.current = null));
   }, []);
 
-  /** Sends one message and follows the answer (tools included); null if it failed. */
-  const ask = useCallback(async (text: string) => {
+  /**
+   * Sends one message and follows the answer: tools included, and spoken while it streams in (the
+   * queue starts on the first sentence). Resolves when the text is complete; null if it failed.
+   */
+  const ask = useCallback(async (text: string, voice: SpeechQueue) => {
     const id = sid.current ?? (sid.current = await newSession());
-    let result: { id: string; content: string; launched: boolean } | null = null;
-    let launched = false;
+    let result: { content: string; tools: ToolUse[] } | null = null;
+    let content = ""; // what is on screen, mirrored to feed the voice
+    let fed = 0;
+    const feed = () => {
+      // A rewrite (a tool call cut out of the text) may change what was already spoken: skip it.
+      if (content.length > fed) voice.push(content.slice(fed));
+      fed = content.length;
+    };
     setAnswer({ id: "", content: "", tools: [], streaming: true });
     const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
     try {
-      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow() }, (ev) => {
+      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type === "meta") setOffered((offeredRef.current = ev.tools ?? []));
-        else if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
-        else if (ev.type === "rewrite") patch((a) => ({ ...a, content: ev.content }));
-        else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
+        else if (ev.type === "delta") {
+          content += ev.content;
+          feed();
+          patch((a) => ({ ...a, content }));
+        } else if (ev.type === "rewrite") {
+          content = ev.content;
+          fed = Math.min(fed, content.length);
+          patch((a) => ({ ...a, content }));
+        } else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
         else if (ev.type === "tool_client") {
+          // Actions that open another screen come with check: only confirmed now, run after the answer.
           const t = ev.tool;
-          const go = () => runDeviceTool(t.id, t.name, t.args).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
-          const cue = LAUNCHERS.has(t.name) ? launchCue(t.name, t.args) : "";
-          if (!cue) go();
-          else {
-            // The app will cover the panel before the answer comes: say what's happening first, in the
-            // Lumna's own voice (Fish when set up); a slow voice never holds the app more than 2.5 s.
-            patch((a) => ({ ...a, content: a.content.trim() ? a.content : cue }));
-            const wait = new Promise((r) => setTimeout(r, 2500));
-            Promise.race([Promise.all([speakReply(`cue-${t.id}`, cue, fishRef.current), new Promise((r) => setTimeout(r, LAUNCH_DELAY_MS))]), wait]).catch(() => {}).then(go);
-          }
+          runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
         } else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           const t: ToolUse = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
-          if (ev.type === "tool_end" && t.status === "ok" && LAUNCHERS.has(t.name)) launched = true;
           patch((a) => ({ ...a, tools: a.tools.map((o) => (o.id === t.id ? t : o)) }));
         } else if (ev.type === "error") patch((a) => ({ ...a, error: ev.error }));
         else if (ev.type === "done") {
-          patch((a) => ({ ...a, id: ev.message.id, content: ev.message.content, streaming: false }));
-          result = { id: ev.message.id, content: ev.message.content, launched };
+          content = ev.message.content;
+          patch((a) => ({ ...a, id: ev.message.id, content, tools: ev.message.tools ?? a.tools, streaming: false }));
+          result = { content, tools: ev.message.tools ?? [] };
         }
       });
     } catch (e) {
       patch((a) => ({ ...a, error: errMsg(e) }));
     }
+    voice.finish();
     patch((a) => ({ ...a, streaming: false }));
-    return result as { id: string; content: string; launched: boolean } | null;
+    return result as { content: string; tools: ToolUse[] } | null;
   }, []);
 
-  /** Listen → answer → speak → listen once more; ends idle (silence closes the panel). */
+  /**
+   * Listen → answer (spoken as it comes) → then:
+   *  - an app/link to open: it opens after she finished speaking, and the panel closes;
+   *  - a phone action that worked (flashlight, timer…): the panel closes after she spoke;
+   *  - something failed: the panel stays and listens again, to fix it;
+   *  - just talk: it listens once more for a follow-up (silence closes it).
+   * A tap while she speaks cuts the speech and goes on.
+   */
   const converse = useCallback(async (firstText?: string) => {
     if (running.current) return;
     running.current = true;
@@ -156,16 +173,28 @@ const Assistant = () => {
         }
         setHeard(text);
         setPhase("thinking");
-        const res = await ask(text);
+        const voice = speechQueue(fishRef.current, () => setPhase("speaking"));
+        speech.current = voice;
+        const res = await ask(text, voice);
         text = "";
+        await voice.done;
+        speech.current = null;
         if (!res) break;
-        if (res.launched) {
+        if (res.tools.some((t) => t.deferred)) {
+          setPhase("thinking");
+          const failed = await runDeferred(res.tools);
+          if (!failed) {
+            close();
+            break;
+          }
+          setAnswer((a) => (a ? { ...a, error: failed.summary } : a));
+          continue; // listen again to fix it
+        }
+        const phone = new Set(clientTools());
+        const acted = res.tools.filter((t) => phone.has(t.name));
+        if (acted.length && acted.every((t) => t.status === "ok")) {
           close();
           break;
-        }
-        if (res.content.trim()) {
-          setPhase("speaking");
-          await speakReply(res.id, res.content, fishKey).catch(() => {});
         }
         // Typing, or the tools-off notice on screen: stay open instead of listening (and closing on silence).
         if (typingRef.current || !offeredRef.current?.includes("open_app")) break;
@@ -173,11 +202,13 @@ const Assistant = () => {
     } catch (e) {
       setError(errMsg(e));
     } finally {
+      speech.current?.stop();
+      speech.current = null;
       running.current = false;
       setPhase("idle");
       setLevel(0);
     }
-  }, [ask, engine, fishKey]);
+  }, [ask, engine]);
 
   // Starts listening as soon as the panel opens (and again whenever the system shows it again).
   useEffect(() => {
@@ -206,12 +237,12 @@ const Assistant = () => {
 
   useEffect(() => () => {
     current.current?.cancel();
-    stopReply();
+    speech.current?.stop();
   }, []);
 
   const tapOrb = () => {
     if (phase === "listening") current.current?.finish();
-    else if (phase === "speaking") stopReply();
+    else if (phase === "speaking") speech.current?.stop();
     else if (phase === "idle") {
       setTyping(false);
       converse();
@@ -220,7 +251,7 @@ const Assistant = () => {
   const toKeyboard = () => {
     setTyping(true);
     current.current?.cancel();
-    stopReply();
+    speech.current?.stop();
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();

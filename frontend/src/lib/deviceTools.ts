@@ -32,24 +32,15 @@ export const readyClientTools = () =>
     runNativeAction("tools-query");
   });
 
-// Tools that put another screen in front of the LUMNA.
+// Tools that put another screen in front of the LUMNA. The page asks the backend to defer them
+// (defer_launch): during the answer the phone only checks them, and they run after the answer (after
+// it was spoken, in the assistant panel and in voice mode), so the app doesn't cover the Lumna.
 export const LAUNCHERS = new Set(["open_app", "open_link", "add_calendar_event", "open_settings"]);
-
-/** What to say/show right before a launcher takes the screen ("Abrindo o Spotify…"). */
-export const launchCue = (name: string, args: Record<string, unknown>) => {
-  if (name === "open_app") {
-    const app = String(args.name ?? "").trim();
-    return app ? `Abrindo o ${app.replace(/^./, (c) => c.toUpperCase())}…` : "Abrindo…";
-  }
-  return { open_link: "Abrindo o link…", add_calendar_event: "Abrindo a agenda…", open_settings: "Abrindo as configurações…" }[name] ?? "";
-};
-
-/** A moment for the user to see what's about to happen before the other app covers the screen. */
-export const LAUNCH_DELAY_MS = 700;
 
 export type DeviceResult = { ok: boolean; summary: string; content: string };
 
-export const runDeviceTool = (id: string, name: string, args: Record<string, unknown>) =>
+/** check: only confirm it can run (the app exists…), without opening anything. */
+export const runDeviceTool = (id: string, name: string, args: Record<string, unknown>, check = false) =>
   new Promise<DeviceResult>((resolve) => {
     if (!IN_ANDROID_APP) return resolve({ ok: false, summary: "Só funciona no app do celular", content: "Esta ação só funciona no app LUMNA do celular." });
     const timer = setTimeout(() => {
@@ -62,8 +53,17 @@ export const runDeviceTool = (id: string, name: string, args: Record<string, unk
       off();
       resolve({ ok: m.ok, summary: m.summary, content: m.content });
     });
-    runNativeAction(`tool:${JSON.stringify({ id, name, args })}`);
+    runNativeAction(`tool:${JSON.stringify({ id, name, args, check })}`);
   });
+
+/** Runs the actions deferred by the answer (checked during it); the first failure stops the rest. */
+export const runDeferred = async (tools: { id: string; name: string; args: Record<string, unknown>; deferred?: boolean }[]) => {
+  for (const t of tools.filter((x) => x.deferred)) {
+    const r = await runDeviceTool(`${t.id}-go`, t.name, t.args);
+    if (!r.ok) return r;
+  }
+  return null;
+};
 
 /** "sexta-feira, 03/10/2026 14:05 (UTC-03:00)": the model needs it for alarms and "amanhã". */
 export const localNow = () => {

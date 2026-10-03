@@ -65,7 +65,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `RootfsExtractor.kt` | extrai o Ubuntu do APK com segurança | — |
 | `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
 | `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
-| `VoiceBridge.kt` | reconhecimento de fala do sistema + voz do sistema (reserva da Fish) | um plugin |
+| `VoiceBridge.kt` | reconhecimento de fala do sistema + motores de voz do Android (o do sistema ou um escolhido, ex.: PocketTTS) | um plugin |
 | `BiometricLogin.kt` | entrar com digital (Keystore + BiometricPrompt) | um plugin |
 | `LumnaAssistant.kt` | registra o LUMNA como **assistente digital** do Android (gesto da borda) | — |
 | `AssistPanel.kt` | o **AIO**: WebView transparente com `/assistant`, por cima de qualquer app | — |
@@ -93,6 +93,24 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 3. Ferramenta do celular → o backend avisa a página (`tool_client`).
 4. A página repassa ao Kotlin pela ponte (`tool:{...}`), e o `DeviceTools.kt` executa.
 5. O resultado volta: Kotlin → página → backend → Emma, que escreve a resposta.
+
+**Ações que abrem outra tela** (app, link, agenda, configurações) seguem um caminho a mais: durante a
+resposta o celular só **confere** (o app existe?), sem abrir nada. A Emma responde sabendo que vai
+acontecer, e a página executa **depois**:
+- no AIO e no modo voz, quando a fala termina;
+- no chat, quando o texto termina.
+
+No AIO, o painel fecha depois de uma ação que deu certo; se algo falhou, ele continua aberto e ouve de novo.
+
+## A voz da Emma
+
+- **Fish Audio (nuvem):** a voz configurada em Configurações → Voz. Precisa de internet.
+- **Motor de voz do celular:** qualquer motor instalado no Android, por exemplo o
+  [PocketTTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine), que clona uma voz e
+  gera o áudio no próprio aparelho, sem internet. É escolhido em Configurações → Voz → "Voz da Lumna
+  neste aparelho"; cada aparelho guarda a sua escolha. O botão "Testar e medir" mostra quanto tempo a
+  voz leva até começar a soar.
+- No AIO a fala começa **na primeira frase**, enquanto o resto da resposta ainda está chegando.
 
 O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas. São **2 da web +
 9 do celular = 11**. Se aparecer só 2, a lista do celular não chegou.

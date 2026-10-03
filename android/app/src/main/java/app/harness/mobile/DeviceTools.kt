@@ -25,17 +25,22 @@ import java.util.Calendar
 class DeviceTools(private val context: Context) {
     class Reply(val ok: Boolean, val summary: String, val content: String = summary)
 
-    fun run(name: String, args: JSONObject): Reply = try {
+    /**
+     * check = true only confirms that an action which opens another screen can run (the app exists,
+     * the link is allowed), without opening anything: the Lumna answers first and the page runs it
+     * for real after her answer (see the assistant panel).
+     */
+    fun run(name: String, args: JSONObject, check: Boolean = false): Reply = try {
         when (name) {
-            "open_app" -> openApp(args.optString("name"))
-            "open_link" -> openLink(args.optString("url"))
+            "open_app" -> openApp(args.optString("name"), check)
+            "open_link" -> openLink(args.optString("url"), check)
             "set_alarm" -> setAlarm(args)
             "set_timer" -> setTimer(args)
-            "add_calendar_event" -> addEvent(args)
+            "add_calendar_event" -> addEvent(args, check)
             "flashlight" -> flashlight(args.optBoolean("on", true))
             "set_brightness" -> setBrightness(args.optInt("percent", -1))
             "set_volume" -> setVolume(args.optInt("percent", -1), args.optString("stream", "media"))
-            "open_settings" -> openSettings(args.optString("screen"))
+            "open_settings" -> openSettings(args.optString("screen"), check)
             else -> Reply(false, "Ação desconhecida: $name")
         }
     } catch (e: SecurityException) {
@@ -61,12 +66,12 @@ class DeviceTools(private val context: Context) {
             .distinctBy { it.pkg }
     }
 
-    private fun openApp(name: String): Reply {
+    private fun openApp(name: String, check: Boolean): Reply {
         if (name.isBlank()) return Reply(false, "Diga o nome do app")
         return when (val m = AppMatcher.find(name, installedApps())) {
             is AppMatcher.Match.Found -> {
                 val intent = context.packageManager.getLaunchIntentForPackage(m.app.pkg) ?: return Reply(false, "${m.app.label} não pode ser aberto")
-                launch(intent, "Abriu ${m.app.label}", "${m.app.label} não pode ser aberto")
+                if (check) Reply(true, "Vai abrir ${m.app.label}") else launch(intent, "Abriu ${m.app.label}", "${m.app.label} não pode ser aberto")
             }
             is AppMatcher.Match.Ambiguous -> Reply(
                 false, "Mais de um app combina com \"$name\"",
@@ -76,12 +81,13 @@ class DeviceTools(private val context: Context) {
         }
     }
 
-    private fun openLink(url: String): Reply {
+    private fun openLink(url: String, check: Boolean): Reply {
         val uri = Uri.parse(url.trim())
         val scheme = uri.scheme?.lowercase() ?: return Reply(false, "Link inválido")
         // Links that could reach into apps' private data or run code are not opened.
         if (scheme in setOf("intent", "file", "content", "javascript", "data", "android-app")) return Reply(false, "Tipo de link não permitido ($scheme:)")
-        return launch(Intent(Intent.ACTION_VIEW, uri), "Abriu ${uri.host ?: scheme + ":"}", "Nenhum app abre esse link")
+        if (check) return Reply(true, "Vai abrir ${uri.host ?: "$scheme:"}")
+        return launch(Intent(Intent.ACTION_VIEW, uri), "Abriu ${uri.host ?: "$scheme:"}", "Nenhum app abre esse link")
     }
 
     // ---- clock ----
@@ -123,7 +129,7 @@ class DeviceTools(private val context: Context) {
     }
 
     // The calendar opens with the event filled in; the user confirms by saving it.
-    private fun addEvent(a: JSONObject): Reply {
+    private fun addEvent(a: JSONObject, check: Boolean): Reply {
         val title = a.optString("title").ifBlank { return Reply(false, "Falta o título do evento") }
         val start = LocalDateTime.parse(a.optString("start")).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val end = a.optString("end").takeIf { it.isNotBlank() }?.let { LocalDateTime.parse(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() } ?: (start + 3_600_000)
@@ -132,6 +138,7 @@ class DeviceTools(private val context: Context) {
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
         a.optString("location").takeIf { it.isNotBlank() }?.let { intent.putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+        if (check) return Reply(true, "Vai abrir a agenda com \"$title\" (falta só salvar)")
         return launch(intent, "Abriu a agenda com \"$title\" (falta só salvar)", "Nenhum app de agenda instalado")
     }
 
@@ -171,7 +178,7 @@ class DeviceTools(private val context: Context) {
         return Reply(true, "Volume $label em $percent%")
     }
 
-    private fun openSettings(screen: String): Reply {
+    private fun openSettings(screen: String, check: Boolean): Reply {
         val action = when (AppMatcher.normalize(screen)) {
             "wifi", "wi fi", "internet" -> Settings.ACTION_WIFI_SETTINGS
             "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
@@ -185,6 +192,7 @@ class DeviceTools(private val context: Context) {
             "armazenamento", "storage" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
             else -> Settings.ACTION_SETTINGS
         }
+        if (check) return Reply(true, "Vai abrir as configurações${if (screen.isNotBlank()) " ($screen)" else ""}")
         return launch(Intent(action), "Abriu as configurações${if (screen.isNotBlank()) " ($screen)" else ""}", "Essa tela de configurações não existe aqui")
     }
 

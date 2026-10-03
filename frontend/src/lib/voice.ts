@@ -44,6 +44,9 @@ export const speak = async (id: string, text: string) => {
   }
 };
 
+/** Just the Fish Audio speech for `text` (no playback): the speech queue fetches ahead with it. */
+export const fishAudio = async (text: string) => (await api.post("/tts", { text }, { responseType: "blob" })).data as Blob;
+
 /** Resolves once answer `id` is no longer being read (finished, stopped or failed). */
 export const untilQuiet = (id: string) =>
   new Promise<void>((resolve) => {

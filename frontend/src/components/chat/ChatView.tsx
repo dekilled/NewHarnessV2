@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LAUNCHERS, LAUNCH_DELAY_MS, readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
@@ -12,7 +12,7 @@ import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
-import type { Action, Message, Mode } from "@/lib/types";
+import type { Action, Message, Mode, ToolUse } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
@@ -25,7 +25,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // Voice mode: the last finished answer (read aloud by VoiceMode instead of auto-read).
   const [voiceOn, setVoiceOn] = useState(false);
   const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
-  const lastAnswer = useRef<{ id: string; text: string } | null>(null);
+  const lastAnswer = useRef<{ id: string; text: string; tools: ToolUse[] } | null>(null);
   const voiceRef = useRef(false);
   voiceRef.current = voiceOn;
   const endRef = useRef<HTMLDivElement>(null);
@@ -133,7 +133,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     }
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
-        client_tools: await readyClientTools(), client_now: localNow() }, (ev) => {
+        client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
@@ -141,10 +141,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));
         else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
         else if (ev.type === "tool_client") {
+          // Actions that open another screen come with check: only confirmed now, run after the answer.
           const t = ev.tool;
-          // An app about to cover the screen: first a moment to see its row ("Abrindo…").
-          setTimeout(() => runDeviceTool(t.id, t.name, t.args).then((r) =>
-            api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {})), LAUNCHERS.has(t.name) ? LAUNCH_DELAY_MS : 0);
+          runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) =>
+            api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
         }
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
@@ -156,7 +156,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
-          lastAnswer.current = { id: ev.message.id, text: ev.message.content };
+          lastAnswer.current = { id: ev.message.id, text: ev.message.content, tools: ev.message.tools ?? [] };
+          // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
+          if (!voiceRef.current) runDeferred(ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           if (!voiceRef.current && settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();

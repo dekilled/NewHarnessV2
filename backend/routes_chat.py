@@ -92,6 +92,7 @@ class ChatIn(BaseModel):
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
+    defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
 
 
 MAX_FILE_CONTEXT = 120_000
@@ -470,11 +471,13 @@ async def chat(sid: str, body: ChatIn):
                                 allowed = fut.done() and fut.result()
                             finally:
                                 _pending.pop(key, None)
+                        deferred = allowed and body.defer_launch and c.name in lumna_tools.LAUNCHERS
                         if allowed and tool.where != "server":
                             # Runs on the phone: the page hands it to the app and posts the result back.
+                            # Deferred: the phone only checks it now; the page runs it after the answer.
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, dict)
-                            yield sse({"type": "tool_client", "tool": rec})
+                            yield sse({"type": "tool_client", "tool": {**rec, "check": deferred}})
                             try:
                                 async for ping in _wait(fut, CLIENT_TIMEOUT):
                                     yield ping
@@ -482,7 +485,11 @@ async def chat(sid: str, body: ChatIn):
                                 _pending.pop(key, None)
                             if fut.done():
                                 r = fut.result()
-                                o = lumna_tools.Outcome(r["content"] or r["summary"], r["summary"] or tool.label, status="ok" if r["ok"] else "error")
+                                if deferred and r["ok"]:
+                                    rec["deferred"] = True
+                                    o = lumna_tools.Outcome(lumna_tools.DEFERRED_NOTE.format(summary=r["summary"]), r["summary"] or tool.label)
+                                else:
+                                    o = lumna_tools.Outcome(r["content"] or r["summary"], r["summary"] or tool.label, status="ok" if r["ok"] else "error")
                             else:
                                 o = lumna_tools.Outcome("Erro: o celular não respondeu a tempo.", "O celular não respondeu", status="error")
                         elif allowed:
@@ -500,9 +507,13 @@ async def chat(sid: str, body: ChatIn):
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
                     if forced:
                         args = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in c.args.items())
-                        msgs.append({"role": "user", "content": f"(O LUMNA já executou o pedido acima: {c.name}({args}) → {result}\n"
-                                                                "Responda numa frase curta, com sua personalidade, confirmando o que aconteceu "
-                                                                "(ou explicando o problema). Não chame essa ferramenta de novo.)"})
+                        if rec.get("deferred"):
+                            msgs.append({"role": "user", "content": f"(O LUMNA vai executar o pedido acima: {c.name}({args}) → {result}\n"
+                                                                    "Não chame essa ferramenta.)"})
+                        else:
+                            msgs.append({"role": "user", "content": f"(O LUMNA já executou o pedido acima: {c.name}({args}) → {result}\n"
+                                                                    "Responda numa frase curta, com sua personalidade, confirmando o que aconteceu "
+                                                                    "(ou explicando o problema). Não chame essa ferramenta de novo.)"})
                     elif native_round and not written:
                         msgs.append({"role": "tool", "tool_call_id": c.id, "content": result})
                     else:

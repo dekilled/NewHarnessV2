@@ -323,6 +323,13 @@ PHONE_TOOLS = [
 for _t in PHONE_TOOLS:
     REGISTRY[_t.name] = _t
 
+# Phone tools that put another screen in front of the LUMNA. When the client asks for it (defer_launch),
+# they are only checked on the phone during the answer and run by the page right after it, so the
+# Lumna speaks first and the app opens after her.
+LAUNCHERS = {"open_app", "open_link", "add_calendar_event", "open_settings"}
+DEFERRED_NOTE = ("Confirmado: {summary}. A ação acontece automaticamente assim que você terminar esta resposta. "
+                 "Responda numa frase curta, com sua personalidade, como quem já está fazendo; não peça confirmação.")
+
 
 def permission(cfg, name: str) -> str:
     tool = REGISTRY.get(name)

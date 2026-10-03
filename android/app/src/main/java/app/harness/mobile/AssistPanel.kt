@@ -130,12 +130,12 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         when {
             action.startsWith("tool:") -> {
                 val call = runCatching { JSONObject(action.removePrefix("tool:")) }.getOrNull() ?: return
-                val reply = tools.run(call.optString("name"), call.optJSONObject("args") ?: JSONObject())
+                val reply = tools.run(call.optString("name"), call.optJSONObject("args") ?: JSONObject(), call.optBoolean("check"))
                 send(JSONObject().put("type", "tool-result").put("id", call.optString("id")).put("ok", reply.ok).put("summary", reply.summary).put("content", reply.content))
             }
             action.startsWith("tts:") -> {
                 val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
-                voice.speak(json.optString("id"), json.optString("text"))
+                voice.speak(json.optString("id"), json.optString("text"), json.optString("engine"))
             }
             action == "tools-query" -> sendTools()
             action == "voice-query" -> send(JSONObject().put("type", "voice").put("stt", voice.sttAvailable))
@@ -146,6 +146,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
             action == "stt-stop" -> voice.finish()
             action == "stt-cancel" -> voice.cancel()
             action == "tts-stop" -> voice.stopSpeaking()
+            action == "tts-engines" -> send(voice.engines())
             action == "bio-query" -> send(JSONObject().put("type", "bio").put("supported", false).put("enrolled", false))
             action == "assist-close" -> close()
             action == "assist-open-app" -> {
