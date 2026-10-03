@@ -92,8 +92,9 @@ const OpDialog = ({ op, dirs, onClose, onDone }: { op: Op; dirs: string[]; onClo
   );
 };
 
-export const FileTree = ({ full = false }: { full?: boolean }) => {
-  const { activeProject, actionsVersion, activeFile, setActiveFile } = useApp();
+/** `full`: mobile screen (big touch rows). `fill`: desktop, fills a resizable panel. */
+export const FileTree = ({ full = false, fill = false }: { full?: boolean; fill?: boolean }) => {
+  const { activeProject, actionsVersion, activeFile, setActiveFile, renamePath } = useApp();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const picker = useRef<HTMLInputElement>(null);
@@ -148,13 +149,10 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
     }
   };
 
-  // Keeps the open file in sync with a rename/move (to = new path) or delete (to = null).
+  // Keeps the open tabs in sync with a rename/move (to = new path) or delete (to = null).
   const afterChange = (from?: string, to?: string | null) => {
-    if (from && activeFile && (activeFile === from || activeFile.startsWith(from + "/"))) {
-      setActiveFile(to ? to + activeFile.slice(from.length) : null);
-    } else if (!from && to) {
-      setActiveFile(to);
-    }
+    if (from) renamePath(from, to ?? null);
+    else if (to) setActiveFile(to);
     if (to) setOpen((s) => new Set(s).add(parentOf(to)));
     load();
   };
@@ -223,7 +221,7 @@ export const FileTree = ({ full = false }: { full?: boolean }) => {
   );
 
   return (
-    <div className={`${full ? "w-full h-full" : "w-56 shrink-0 border-r border-slate-800"} bg-tone-rail flex flex-col`} data-testid="file-tree">
+    <div className={`${full || fill ? "w-full h-full" : "w-56 shrink-0 border-r border-slate-800"} bg-tone-rail flex flex-col`} data-testid="file-tree">
       <div className="h-9 flex items-center justify-between px-3 border-b border-slate-800 shrink-0">
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 truncate">{activeProject?.folder}</span>
         <div className={`flex items-center ${full ? "gap-1" : "gap-2"}`}>

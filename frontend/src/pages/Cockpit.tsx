@@ -28,8 +28,8 @@ const DesktopShell = () => {
       <TopBar />
       <div className="relative z-10 flex flex-1 min-h-0">
         {panels.left ? <LeftSidebar /> : <IconRail />}
-        <ResizablePanelGroup direction="vertical" className="flex-1 min-w-0">
-          <ResizablePanel id="main" order={1} defaultSize={72} minSize={30}>
+        <ResizablePanelGroup direction="vertical" autoSaveId="lumna.main" className="flex-1 min-w-0">
+          <ResizablePanel id="main" order={1} defaultSize={panels.bottom ? 72 : 100} minSize={30}>
             <div className="flex h-full min-h-0">
               <main className="flex-1 min-w-0 h-full" data-testid="center-stage">
                 {mode === "workspace" ? <WorkspaceView /> : <ChatView />}
