@@ -98,6 +98,7 @@ const Assistant = () => {
     try {
       await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: clientTools(), client_now: localNow() }, (ev) => {
         if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
+        else if (ev.type === "rewrite") patch((a) => ({ ...a, content: ev.content }));
         else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
         else if (ev.type === "tool_client") {
           runDeviceTool(ev.tool.id, ev.tool.name, ev.tool.args).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: ev.tool.id, ...r }).catch(() => {}));

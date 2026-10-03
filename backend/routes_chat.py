@@ -308,6 +308,7 @@ async def chat(sid: str, body: ChatIn):
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
+    names = {x.name for x in tool_list}
     proto = settings.tools.protocol
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
@@ -335,7 +336,7 @@ async def chat(sid: str, body: ChatIn):
             if not piece:
                 return None
             if not acc["round"] and acc["text"] and not acc["text"].endswith("\n"):
-                piece = "\n\n" + piece.lstrip()
+                piece = "\n\n" + piece
             acc["round"] += piece
             acc["text"] += piece
             return sse({"type": "delta", "content": piece})
@@ -347,16 +348,42 @@ async def chat(sid: str, body: ChatIn):
                     msgs.append({"role": "system", "content": "Limite de ferramentas desta resposta atingido. Responda agora com o que já tem."})
                 acc["round"] = ""
                 calls: list[lumna_tools.Call] = []
-                native_round = False
-                raw = ""
+                native_round = written = False
+                st = {"raw": "", "sent": 0}
+
+                def scan(final: bool = False):
+                    """Shows what can be shown of this round's text; a tool call written in it (any
+                    format, see tools.find_call) is cut out and returned. Returns (events, call)."""
+                    events, raw, sent = [], st["raw"], st["sent"]
+                    fc = lumna_tools.find_call(raw, names) if offer else None
+                    if fc:
+                        name, args, bad, b, e = fc
+                        if b < sent:  # part of it was already on screen (a bare line): take it back
+                            cut = sent - b
+                            acc["text"], acc["round"] = acc["text"][:-cut], acc["round"][:-cut]
+                            events.append(sse({"type": "rewrite", "content": acc["text"]}))
+                        elif (out := show(raw[sent:b])):
+                            events.append(out)
+                        st["raw"], st["sent"] = raw[:e], b
+                        return events, lumna_tools.Call(f"call_{rnd}", name, args, bad)
+                    stop = len(raw) if final or not offer else lumna_tools.held_back(raw, sent)
+                    if (out := show(raw[sent:stop])):
+                        events.append(out)
+                    st["sent"] = max(sent, stop)
+                    return events, None
+
                 if offer and state["native"]:
                     try:
                         async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
                             async for kind, val in it:
                                 if kind == "text":
-                                    raw += val
-                                    if (out := show(val)):
+                                    st["raw"] += val
+                                    events, wc = scan()
+                                    for out in events:
                                         yield out
+                                    if wc:
+                                        calls, written = [wc], True
+                                        break
                                 else:
                                     for n, c in enumerate(val):
                                         args, bad = lumna_tools.parse_args(c["arguments"])
@@ -365,7 +392,7 @@ async def chat(sid: str, body: ChatIn):
                     except (asyncio.CancelledError, GeneratorExit):
                         raise
                     except Exception as e:
-                        if raw or proto == "native":
+                        if st["raw"] or proto == "native":
                             raise
                         # The endpoint/model refused native tools: use the text protocol from now on.
                         logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
@@ -373,29 +400,27 @@ async def chat(sid: str, body: ChatIn):
                         state["native"] = False
                         msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
                 if not native_round:
-                    sent = 0
                     async with aclosing(stream_chat(provider, model, msgs)) as it:
                         async for piece in it:
-                            raw += piece
-                            if offer and (m := lumna_tools.TOOL_RE.search(raw, sent)):
-                                if (out := show(raw[sent:m.start()])):
-                                    yield out
-                                args, bad = lumna_tools.parse_args(m.group(2))
-                                calls.append(lumna_tools.Call(f"call_{rnd}", m.group(1), args, bad))
-                                raw = raw[:m.end()]
+                            st["raw"] += piece
+                            events, wc = scan()
+                            for out in events:
+                                yield out
+                            if wc:
+                                calls, written = [wc], True
                                 break
-                            end = lumna_tools.held_back(raw, sent) if offer else len(raw)
-                            if (out := show(raw[sent:end])):
-                                yield out
-                            sent = end
-                        else:
-                            if (out := show(raw[sent:])):
-                                yield out
+                if not written:
+                    events, wc = scan(final=True)  # what was held back (or a call on the last line)
+                    for out in events:
+                        yield out
+                    if wc and not calls:
+                        calls, written = [wc], True
+                raw = st["raw"]
                 if not calls:
                     break
 
                 # The model's turn, then one result per call.
-                if native_round:
+                if native_round and not written:
                     msgs.append({"role": "assistant", "content": raw, "tool_calls": [
                         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
                 else:
@@ -449,7 +474,7 @@ async def chat(sid: str, body: ChatIn):
                     trail.append(rec)
                     yield sse({"type": "tool_end", "tool": rec})
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
-                    if native_round:
+                    if native_round and not written:
                         msgs.append({"role": "tool", "tool_call_id": c.id, "content": result})
                     else:
                         msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'
