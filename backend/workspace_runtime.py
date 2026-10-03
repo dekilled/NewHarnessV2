@@ -71,12 +71,13 @@ PROFILES = {
         "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
     },
     "full": {
-        "enabled": False,
+        "enabled": True,
         "label": "Full",
-        "description": "Execução ampla com internet. Requer container isolado. Em breve.",
+        "description": "Tudo do Build + a Lumna usa ferramentas por conta própria: pesquisa na web e lê sites. "
+                       "Ações com efeito pedem sua confirmação. Shell sem limites só com container isolado (em breve).",
         "network": True,
-        "timeout": 600,
-        "commands": [],
+        "timeout": 300,
+        "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
     },
 }
 

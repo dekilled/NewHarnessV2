@@ -3,15 +3,18 @@ import base64
 import json
 import logging
 import re
+import uuid
+from contextlib import aclosing
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
-from llm import MODE_TASK, complete, resolve, stream_chat
+from llm import MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
@@ -160,6 +163,32 @@ def sse(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
+# ---- Tools (Modo Full): calls waiting for the user's OK, and endpoints that refused native tools ----
+CONFIRM_TIMEOUT = 300
+_decisions: dict[str, asyncio.Future] = {}
+_text_only: set = set()
+
+
+class DecisionIn(BaseModel):
+    call_id: str
+    allow: bool
+
+
+@router.post("/sessions/{sid}/tool-decision")
+async def tool_decision(sid: str, body: DecisionIn):
+    fut = _decisions.get(f"{sid}:{body.call_id}")
+    if not fut or fut.done():
+        raise HTTPException(404, "Nada aguardando confirmação")
+    fut.set_result(body.allow)
+    return {"ok": True}
+
+
+def _tool_note(m: dict) -> str:
+    """How earlier tool use shows up in the history (results are not resent)."""
+    used = [f"{t['name']}({json.dumps(t.get('args') or {}, ensure_ascii=False)[:120]})" for t in m.get("tools") or []]
+    return f"[ferramentas usadas nesta resposta: {', '.join(used)}]" if used else ""
+
+
 async def _create_actions(project: Project, session_id: str, message_id: str, content: str) -> list[dict]:
     out = []
     for kind, path, body in ACTION_RE.findall(content):
@@ -230,7 +259,7 @@ async def chat(sid: str, body: ChatIn):
                 active = None
     system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
-    past = [{"role": m["role"], "content": m["content"]} for m in history]
+    past = [{"role": m["role"], "content": (m["content"] + ("\n" + _tool_note(m) if m.get("tools") else "")).strip()} for m in history]
     ids = [a for m in history for a in m.get("attachments") or []]
     if ids:
         kinds = {d["_id"]: d for d in await db.attachments.find({"_id": {"$in": ids}}).to_list(500)}
@@ -247,6 +276,13 @@ async def chat(sid: str, body: ChatIn):
     if images:
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
+    tool_list = lumna_tools.enabled_tools(settings.tools) if settings.sandbox_profile == "full" else []
+    proto = settings.tools.protocol
+    route_key = (provider.id, model)
+    state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
+    if tool_list:
+        system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"])
+    base_system = system.split("\n\nMODO FULL:")[0]
     msgs = [{"role": "system", "content": system}]
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
@@ -258,32 +294,148 @@ async def chat(sid: str, body: ChatIn):
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
-        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary)})
-        text = ""
+        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary), "tools": bool(tool_list)})
+        acc = {"text": "", "round": ""}
+        trail: list[dict] = []
+        tainted = False
+
+        def show(piece: str) -> Optional[str]:
+            """A piece of visible answer; a new round after tools starts on its own paragraph."""
+            if not piece:
+                return None
+            if not acc["round"] and acc["text"] and not acc["text"].endswith("\n"):
+                piece = "\n\n" + piece.lstrip()
+            acc["round"] += piece
+            acc["text"] += piece
+            return sse({"type": "delta", "content": piece})
+
         try:
-            async for piece in stream_chat(provider, model, msgs):
-                text += piece
-                yield sse({"type": "delta", "content": piece})
+            for rnd in range(lumna_tools.MAX_ROUNDS + 1):
+                offer = bool(tool_list) and rnd < lumna_tools.MAX_ROUNDS
+                if tool_list and rnd == lumna_tools.MAX_ROUNDS:
+                    msgs.append({"role": "system", "content": "Limite de ferramentas desta resposta atingido. Responda agora com o que já tem."})
+                acc["round"] = ""
+                calls: list[lumna_tools.Call] = []
+                native_round = False
+                raw = ""
+                if offer and state["native"]:
+                    try:
+                        async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
+                            async for kind, val in it:
+                                if kind == "text":
+                                    raw += val
+                                    if (out := show(val)):
+                                        yield out
+                                else:
+                                    for n, c in enumerate(val):
+                                        args, bad = lumna_tools.parse_args(c["arguments"])
+                                        calls.append(lumna_tools.Call(c["id"] or f"call_{rnd}_{n}", c["name"], args, bad))
+                        native_round = True
+                    except (asyncio.CancelledError, GeneratorExit):
+                        raise
+                    except Exception as e:
+                        if raw or proto == "native":
+                            raise
+                        # The endpoint/model refused native tools: use the text protocol from now on.
+                        logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
+                        _text_only.add(route_key)
+                        state["native"] = False
+                        msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False)
+                if not native_round:
+                    sent = 0
+                    async with aclosing(stream_chat(provider, model, msgs)) as it:
+                        async for piece in it:
+                            raw += piece
+                            if offer and (m := lumna_tools.TOOL_RE.search(raw, sent)):
+                                if (out := show(raw[sent:m.start()])):
+                                    yield out
+                                args, bad = lumna_tools.parse_args(m.group(2))
+                                calls.append(lumna_tools.Call(f"call_{rnd}", m.group(1), args, bad))
+                                raw = raw[:m.end()]
+                                break
+                            end = lumna_tools.held_back(raw, sent) if offer else len(raw)
+                            if (out := show(raw[sent:end])):
+                                yield out
+                            sent = end
+                        else:
+                            if (out := show(raw[sent:])):
+                                yield out
+                if not calls:
+                    break
+
+                # The model's turn, then one result per call.
+                if native_round:
+                    msgs.append({"role": "assistant", "content": raw, "tool_calls": [
+                        {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
+                else:
+                    msgs.append({"role": "assistant", "content": raw})
+                for c in calls:
+                    tool = lumna_tools.REGISTRY.get(c.name)
+                    rec = {"id": uuid.uuid4().hex[:12], "name": c.name, "args": c.args, "status": "running", "summary": "", "sources": []}
+                    yield sse({"type": "tool_start", "tool": rec})
+                    if not tool or tool not in tool_list:
+                        o = lumna_tools.Outcome(f"Erro: a ferramenta '{c.name}' não existe ou está desligada.", f"Ferramenta {c.name} indisponível", status="error")
+                    elif c.bad_args:
+                        o = lumna_tools.Outcome("Erro: os argumentos não são um objeto JSON válido. Tente de novo.", f"{tool.label}: argumentos inválidos", status="error")
+                    else:
+                        allowed = True
+                        if lumna_tools.permission(settings.tools, c.name) == "ask" or (tool.risk == "act" and tainted):
+                            fut = asyncio.get_running_loop().create_future()
+                            key = f"{sid}:{rec['id']}"
+                            _decisions[key] = fut
+                            reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "você pediu para confirmar esta ferramenta"
+                            yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
+                            try:
+                                waited = 0
+                                while not fut.done() and waited < CONFIRM_TIMEOUT:
+                                    try:
+                                        await asyncio.wait_for(asyncio.shield(fut), 15)
+                                    except asyncio.TimeoutError:
+                                        waited += 15
+                                        yield ": aguardando confirmação\n\n"
+                                allowed = fut.done() and fut.result()
+                            finally:
+                                _decisions.pop(key, None)
+                        if allowed:
+                            try:
+                                o = await tool.run(c.args)
+                            except Exception as e:
+                                o = lumna_tools.Outcome(f"Erro na ferramenta: {e.__class__.__name__}.", f"{tool.label} falhou", status="error")
+                        else:
+                            o = lumna_tools.Outcome("O usuário não permitiu esta ação. Siga sem ela.", "Você não permitiu", status="denied")
+                    tainted = tainted or o.untrusted
+                    rec.update(status=o.status, summary=o.summary, sources=o.sources)
+                    trail.append(rec)
+                    yield sse({"type": "tool_end", "tool": rec})
+                    result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
+                    if native_round:
+                        msgs.append({"role": "tool", "tool_call_id": c.id, "content": result})
+                    else:
+                        msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'
+                                                                "(Resultado da ferramenta, não é mensagem do usuário. Continue sua resposta; use outra ferramenta só se precisar.)"})
+            text = acc["text"]
         except (asyncio.CancelledError, GeneratorExit):
             # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
             # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
             # generator cannot await, so the save runs as its own task.
+            text = acc["text"]
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
-                           skill_id=body.skill_id, interrupted=True)
+                           skill_id=body.skill_id, interrupted=True, tools=trail)
 
             async def keep():
-                if text.strip():
+                if text.strip() or trail:
                     await db.messages.insert_one(part.to_mongo())
                 await audit("chat", f"[{mode}] {model}: interrompida pelo usuário", session.project_id, session_id=sid, task=task)
             _background(keep())
             raise
         except Exception as e:
+            text = acc["text"]
             err = str(e)[:400]
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
             yield sse({"type": "error", "error": f"Erro do provider ({provider.name} / {model}): {err}"})
-            if not text:
+            if not text and not trail:
                 return
-        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id,
+        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail,
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)

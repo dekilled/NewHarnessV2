@@ -55,6 +55,40 @@ async def stream_chat(p: Provider, model: str, messages: list[dict]) -> AsyncIte
     yield resp.choices[0].message.content or ""
 
 
+def _calls(slots: dict) -> list[dict]:
+    return [{"id": s["id"], "name": s["name"], "arguments": s["args"]} for _, s in sorted(slots.items()) if s["name"]]
+
+
+async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list[dict]) -> AsyncIterator[tuple[str, object]]:
+    """One model turn with native tools: yields ("text", piece) while it writes and, at the end,
+    ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
+    so the caller can fall back to the text protocol (endpoints/models without tool support)."""
+    c = client_for(p)
+    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True)
+    slots: dict = {}
+    async for ev in stream:
+        if not ev.choices:
+            continue
+        delta = ev.choices[0].delta
+        if not delta:
+            continue
+        if delta.content:
+            yield "text", delta.content
+        for tc in delta.tool_calls or []:
+            # Some servers (Ollama) send whole calls without an index; others stream the arguments.
+            key = tc.index if tc.index is not None else len(slots)
+            s = slots.setdefault(key, {"id": "", "name": "", "args": ""})
+            if tc.id:
+                s["id"] = tc.id
+            if tc.function:
+                if tc.function.name and not s["name"]:
+                    s["name"] = tc.function.name
+                if tc.function.arguments:
+                    s["args"] += tc.function.arguments
+    if slots:
+        yield "calls", _calls(slots)
+
+
 async def complete(p: Provider, model: str, messages: list[dict]) -> str:
     resp = await client_for(p).chat.completions.create(model=model, messages=messages)
     return resp.choices[0].message.content or ""

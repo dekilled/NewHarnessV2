@@ -122,6 +122,12 @@ class VoiceConfig(BaseModel):
     auto_read: bool = False
 
 
+class ToolsConfig(BaseModel):
+    """Lumna's tools in the Full sandbox profile (see tools.py)."""
+    protocol: str = "auto"  # auto (native tool calls, text protocol if the endpoint refuses) | native | text
+    permissions: dict[str, str] = {}  # tool name -> auto | ask | off (missing = the tool's default)
+
+
 SECRET_CONFIGS = ("embedding", "image_gen", "voice")
 
 
@@ -131,6 +137,7 @@ class Settings(BaseDocument):
     embedding: EmbeddingConfig = EmbeddingConfig()
     image_gen: ImageGenConfig = ImageGenConfig()
     voice: VoiceConfig = VoiceConfig()
+    tools: ToolsConfig = ToolsConfig()
     personality: str = ""
     system_prompt: str = ""
     sandbox_profile: str = "safe"
@@ -191,6 +198,7 @@ class Message(BaseDocument):
     attachments: list[str] = []
     skill_id: Optional[str] = None
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
+    tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
     created_at: str = Field(default_factory=now_iso)
 
 

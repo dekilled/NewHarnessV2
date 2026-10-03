@@ -4,10 +4,11 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ValidationError
 
-from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, VoiceConfig, audit, db, enc, get_settings, oid
+from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
 from llm import PRESETS, client_for, embed
 from workspace_runtime import PROFILES
+import tools as lumna_tools
 
 router = APIRouter(prefix="/api")
 
@@ -25,6 +26,7 @@ class SettingsIn(BaseModel):
     embedding: Optional[dict] = None
     image_gen: Optional[dict] = None
     voice: Optional[dict] = None
+    tools: Optional[dict] = None
     personality: Optional[str] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
@@ -156,6 +158,13 @@ async def write_settings(body: SettingsIn):
         assert_public_url(s.image_gen.base_url)
     if body.voice is not None:
         s.voice = merged(s.voice, body.voice, VoiceConfig)
+    if body.tools is not None:
+        s.tools = merged(s.tools, body.tools, ToolsConfig)
+        if s.tools.protocol not in ("auto", "native", "text"):
+            raise HTTPException(400, "Protocolo de ferramentas inválido")
+        s.tools.permissions = {k: v for k, v in s.tools.permissions.items() if k in lumna_tools.REGISTRY}
+        if any(v not in lumna_tools.PERMISSIONS for v in s.tools.permissions.values()):
+            raise HTTPException(400, "Permissão inválida (auto, ask ou off)")
     if body.personality is not None:
         s.personality = body.personality
     if body.system_prompt is not None:
@@ -182,6 +191,11 @@ async def test_embedding():
         return {"ok": True, "dimensions": len(v[0])}
     except Exception as e:
         return {"ok": False, "error": str(e)[:300]}
+
+
+@router.get("/tools")
+async def tool_list():
+    return lumna_tools.describe()
 
 
 @router.get("/sandbox/profiles")
