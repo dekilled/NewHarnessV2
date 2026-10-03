@@ -92,6 +92,8 @@ class MainActivity : Activity() {
         super.onResume()
         web.onResume()
         redraw()
+        // Back from the battery dialog or the system settings: the page shows the new state.
+        sendToPage(KeepAlive.status(this))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -401,6 +403,19 @@ class MainActivity : Activity() {
             "stt-cancel" -> voiceBridge?.cancel()
             "tts-stop" -> voiceBridge?.stopSpeaking()
             "tts-engines" -> sendToPage(voice().engines())
+            "keep-alive-query" -> sendToPage(KeepAlive.status(this))
+            "keep-alive-on" -> {
+                KeepAlive.setEnabled(this, true)
+                HarnessService.start(this)
+                KeepAlive.askBatteryExemption(this)
+                sendToPage(KeepAlive.status(this))
+            }
+            "keep-alive-off" -> {
+                KeepAlive.setEnabled(this, false)
+                sendToPage(KeepAlive.status(this))
+            }
+            "battery-exemption" -> KeepAlive.askBatteryExemption(this)
+            "app-settings" -> KeepAlive.openAppSettings(this)
             "tools-query" -> sendToPage(JSONObject().put("type", "tools").put("names", org.json.JSONArray(DeviceTools.NAMES)))
             "bio-login" -> loginWithBiometric()
             "bio-clear" -> { biometric.clear(); sendBiometricStatus() }

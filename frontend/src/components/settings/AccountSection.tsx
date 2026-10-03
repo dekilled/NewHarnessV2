@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, setTokens } from "@/lib/api";
 import { IN_ANDROID_APP, runNativeAction } from "@/lib/nativeApp";
 import { clearBiometric, enrollBiometric, offerBiometric, useBiometric } from "@/lib/biometric";
+import { KeepAliveSettings } from "./KeepAliveSettings";
 
 const MIN = 8;
 
@@ -66,6 +67,7 @@ export const AccountSection = () => {
         </p>
       </form>
       {IN_ANDROID_APP && <BiometricSettings />}
+      {IN_ANDROID_APP && <KeepAliveSettings />}
     </div>
   );
 };

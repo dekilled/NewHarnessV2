@@ -47,7 +47,25 @@ class HarnessService : Service() {
         super.onDestroy()
     }
 
+    /** Runs the backend; with "Manter a LUMNA ativa" on, starts it again when it stops by itself
+     * (at most 3 times in 10 minutes: something that keeps crashing is shown, not retried forever). */
     private fun runRuntime() {
+        val restarts = ArrayDeque<Long>()
+        while (runOnce() && KeepAlive.enabled(this)) {
+            val now = System.currentTimeMillis()
+            while (restarts.isNotEmpty() && now - restarts.first() > 600_000) restarts.removeFirst()
+            if (restarts.size >= 3) return
+            restarts.addLast(now)
+            try {
+                Thread.sleep(3_000)
+            } catch (e: InterruptedException) {
+                return
+            }
+        }
+    }
+
+    /** One run of the backend; true when it stopped by itself (not stopped/restarted by the app). */
+    private fun runOnce(): Boolean {
         try {
             val layout = RuntimeLayout(this)
             installRootfsIfNeeded(layout)
@@ -61,7 +79,10 @@ class HarnessService : Service() {
                 Credentials(this).resetPending = false
                 HarnessStatus.set(HarnessState.Ready)
                 val code = proc.waitFor()
-                if (process === proc) HarnessStatus.set(HarnessState.Failed("O backend parou (código $code).\n\n${layout.logTail()}"))
+                if (process === proc) {
+                    HarnessStatus.set(HarnessState.Failed("O backend parou (código $code).\n\n${layout.logTail()}"))
+                    return true
+                }
             } else if (process === proc) {
                 proc.destroy()
                 HarnessStatus.set(HarnessState.Failed("O backend não respondeu.\n\n${layout.logTail()}"))
@@ -72,6 +93,7 @@ class HarnessService : Service() {
             Log.e(TAG, "runtime failed", e)
             HarnessStatus.set(HarnessState.Failed("${e.javaClass.simpleName}: ${e.message}"))
         }
+        return false
     }
 
     private fun installRootfsIfNeeded(layout: RuntimeLayout) {

@@ -63,6 +63,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `MainActivity.kt` | tela principal com a WebView; recebe as mensagens da página | a "Bridge" |
 | `HarnessService.kt` | serviço em primeiro plano: instala e liga o Ubuntu (PRoot), vigia o backend | — |
 | `RootfsExtractor.kt` | extrai o Ubuntu do APK com segurança | — |
+| `KeepAlive.kt` | "Manter a LUMNA ativa": libera da economia de bateria, liga o backend com o celular (`BootReceiver`) e o religa se cair | — |
 | `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
 | `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
 | `VoiceBridge.kt` | reconhecimento de fala do sistema + motores de voz do Android (o do sistema ou um escolhido, ex.: PocketTTS) | um plugin |

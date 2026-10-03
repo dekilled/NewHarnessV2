@@ -61,8 +61,10 @@ cd android && ./gradlew assembleRelease
 
 - O terminal da sandbox roda como o próprio app (PRoot só simula root): sem o isolamento por
   usuário que existe num Linux de verdade; continuam os limites de CPU/memória/escrita.
-- O Android pode encerrar o backend em segundo plano (economia de bateria/memória); a notificação
-  só diminui a chance. Ao voltar para o app, use ⋮ → Reiniciar backend se precisar.
+- O Android pode encerrar o backend em segundo plano (economia de bateria/memória). Para evitar, ligue
+  **Configurações → Conta → Manter a LUMNA ativa**: libera o app da economia de bateria, liga o
+  backend junto com o celular e o religa se cair (até 3 vezes em 10 min). Na Samsung, deixe também a
+  bateria do app em "Sem restrições". Se ainda assim cair, use ⋮ → Reiniciar backend.
 - Só ARM64 (praticamente todos os celulares desde 2017).
 
 Licenças dos componentes empacotados: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

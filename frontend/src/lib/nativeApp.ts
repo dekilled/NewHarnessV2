@@ -8,7 +8,8 @@ export type NativeAction =
   | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`
   | "tools-query" | `tool:${string}`
   | "voice-query" | "stt-start" | "stt-stop" | "stt-cancel" | `tts:${string}` | "tts-stop" | "tts-engines"
-  | "assist-close" | "assist-open-app";
+  | "assist-close" | "assist-open-app"
+  | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings";
 
 /** Replies from the app, as JSON objects with a "type". */
 export type NativeMessage =
@@ -26,7 +27,8 @@ export type NativeMessage =
   | { type: "tts-start"; id: string }
   | { type: "tts-end"; id: string; error?: boolean }
   | { type: "tts-engines"; engines: { name: string; label: string }[]; default: string }
-  | { type: "assist-shown" };
+  | { type: "assist-shown" }
+  | { type: "keep-alive"; on: boolean; battery_exempt: boolean };
 
 const listeners = new Set<(m: NativeMessage) => void>();
 export const onNativeMessage = (f: (m: NativeMessage) => void) => {
