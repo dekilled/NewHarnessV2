@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { LAUNCHERS, LAUNCH_DELAY_MS, readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
@@ -141,8 +141,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));
         else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
         else if (ev.type === "tool_client") {
-          runDeviceTool(ev.tool.id, ev.tool.name, ev.tool.args).then((r) =>
-            api.post(`/sessions/${sid}/tool-result`, { call_id: ev.tool.id, ...r }).catch(() => {}));
+          const t = ev.tool;
+          // An app about to cover the screen: first a moment to see its row ("Abrindo…").
+          setTimeout(() => runDeviceTool(t.id, t.name, t.args).then((r) =>
+            api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {})), LAUNCHERS.has(t.name) ? LAUNCH_DELAY_MS : 0);
         }
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;

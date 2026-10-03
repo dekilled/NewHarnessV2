@@ -32,6 +32,21 @@ export const readyClientTools = () =>
     runNativeAction("tools-query");
   });
 
+// Tools that put another screen in front of the LUMNA.
+export const LAUNCHERS = new Set(["open_app", "open_link", "add_calendar_event", "open_settings"]);
+
+/** What to say/show right before a launcher takes the screen ("Abrindo o Spotify…"). */
+export const launchCue = (name: string, args: Record<string, unknown>) => {
+  if (name === "open_app") {
+    const app = String(args.name ?? "").trim();
+    return app ? `Abrindo o ${app.replace(/^./, (c) => c.toUpperCase())}…` : "Abrindo…";
+  }
+  return { open_link: "Abrindo o link…", add_calendar_event: "Abrindo a agenda…", open_settings: "Abrindo as configurações…" }[name] ?? "";
+};
+
+/** A moment for the user to see what's about to happen before the other app covers the screen. */
+export const LAUNCH_DELAY_MS = 700;
+
 export type DeviceResult = { ok: boolean; summary: string; content: string };
 
 export const runDeviceTool = (id: string, name: string, args: Record<string, unknown>) =>

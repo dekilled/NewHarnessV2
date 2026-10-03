@@ -3,7 +3,7 @@ import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-rea
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
-import { readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { LAUNCHERS, LAUNCH_DELAY_MS, launchCue, readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speakReply, stopReply, useVoiceEngine, type Listening } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { Markdown } from "@/components/chat/Markdown";
@@ -16,8 +16,6 @@ import type { ToolUse } from "@/lib/types";
 type Phase = "listening" | "thinking" | "speaking" | "idle";
 type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
 
-// Tools that put another screen in front: the panel gets out of the way when they work.
-const LAUNCHERS = new Set(["open_app", "open_link", "add_calendar_event", "open_settings"]);
 const close = () => runNativeAction("assist-close");
 
 // Each opening of the panel is a new conversation: its own "Assistente" session (kept, to continue in
@@ -98,7 +96,16 @@ const Assistant = () => {
         else if (ev.type === "rewrite") patch((a) => ({ ...a, content: ev.content }));
         else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
         else if (ev.type === "tool_client") {
-          runDeviceTool(ev.tool.id, ev.tool.name, ev.tool.args).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: ev.tool.id, ...r }).catch(() => {}));
+          const t = ev.tool;
+          const go = () => runDeviceTool(t.id, t.name, t.args).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
+          const cue = LAUNCHERS.has(t.name) ? launchCue(t.name, t.args) : "";
+          if (!cue) go();
+          else {
+            // The app will cover the panel before the answer comes: say what's happening first.
+            patch((a) => ({ ...a, content: a.content.trim() ? a.content : cue }));
+            const wait = new Promise((r) => setTimeout(r, 2500));
+            Promise.race([Promise.all([speakReply(`cue-${t.id}`, cue, false), new Promise((r) => setTimeout(r, LAUNCH_DELAY_MS))]), wait]).catch(() => {}).then(go);
+          }
         } else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           const t: ToolUse = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
           if (ev.type === "tool_end" && t.status === "ok" && LAUNCHERS.has(t.name)) launched = true;
