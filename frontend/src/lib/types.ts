@@ -52,6 +52,7 @@ export interface Message {
   streaming?: boolean;
   error?: string;
   tools?: ToolUse[];
+  tools_offered?: string[];
 }
 
 /** A tool the Lumna used while answering (Modo Full). "confirm" waits for the user's OK. */

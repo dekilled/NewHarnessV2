@@ -136,7 +136,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         client_tools: clientTools(), client_now: localNow() }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
-          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task } : x)));
+          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
         } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
         else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
         else if (ev.type === "tool_client") {

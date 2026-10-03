@@ -199,6 +199,7 @@ class Message(BaseDocument):
     skill_id: Optional[str] = None
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
+    tools_offered: list[str] = []  # tools the model had for this answer (Modo Full)
     created_at: str = Field(default_factory=now_iso)
 
 

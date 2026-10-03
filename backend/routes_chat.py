@@ -313,7 +313,7 @@ async def chat(sid: str, body: ChatIn):
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
     if tool_list:
         system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now)
-    base_system = system.split("\n\nMODO FULL:")[0]
+    base_system = system.split("\n\nMODO FULL")[0]
     msgs = [{"role": "system", "content": system}]
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
@@ -325,7 +325,7 @@ async def chat(sid: str, body: ChatIn):
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
-        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary), "tools": bool(tool_list)})
+        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary), "tools": [x.name for x in tool_list]})
         acc = {"text": "", "round": ""}
         trail: list[dict] = []
         tainted = False
@@ -461,7 +461,7 @@ async def chat(sid: str, body: ChatIn):
             # generator cannot await, so the save runs as its own task.
             text = acc["text"]
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
-                           skill_id=body.skill_id, interrupted=True, tools=trail)
+                           skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 
             async def keep():
                 if text.strip() or trail:
@@ -476,7 +476,7 @@ async def chat(sid: str, body: ChatIn):
             yield sse({"type": "error", "error": f"Erro do provider ({provider.name} / {model}): {err}"})
             if not text and not trail:
                 return
-        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail,
+        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)

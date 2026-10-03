@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
@@ -200,6 +200,12 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
         <span className={m.text}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
+        {!!msg.tools_offered?.length && (
+          // Modo Full: how many tools the model had for this answer (names on hover).
+          <span className="inline-flex items-center gap-0.5 normal-case tracking-normal text-slate-500" title={`Ferramentas disponíveis: ${msg.tools_offered.join(", ")}`} data-testid={`message-tools-offered-${msg.id}`}>
+            <Wrench className="w-3 h-3" />{msg.tools_offered.length}
+          </span>
+        )}
         {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
         {msg.interrupted && <span className="normal-case tracking-normal text-amber-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
         <SpeakButton msg={msg} />
