@@ -13,7 +13,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[!?.,;:]+$", "", t.strip())).strip()
 
 
-POLITE = r"(?:(?:por favor|pfv|pf|lumna|emma|ei|oi|ok|amor|querida)[, ]+)*"
+POLITE = r"(?:(?:por favor|pfv|pf|lumna|emma|ei|oi|ok|amor|querida|entao|agora|bora|vai|so)[, ]+)*"
 OPEN_VERB = r"(?:abr[ae]|abrir|abre ai|abra ai|inicia|iniciar|executa|executar|roda|rodar|bota|liga|ligar)"
 SETTINGS = {
     "wifi": "wifi", "wi-fi": "wifi", "wi fi": "wifi", "bluetooth": "bluetooth", "bateria": "bateria", "som": "som",
