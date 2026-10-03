@@ -19,7 +19,7 @@ const LABEL: Record<Phase, string> = {
  * Conversation by voice: listen → send → read the answer aloud → listen again, until closed.
  * `ask` sends a message through the normal chat and resolves with the answer's text (null on failure).
  */
-export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; fishKey: boolean; ask: (text: string) => Promise<{ id: string; text: string; tools: ToolUse[] } | null>; onClose: () => void }) => {
+export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; fishKey: boolean; ask: (text: string) => Promise<{ id: string; text: string; tools: ToolUse[]; sessionId: string } | null>; onClose: () => void }) => {
   const [phase, setPhase] = useState<Phase>("listening");
   const [heard, setHeard] = useState("");
   const [level, setLevel] = useState(0);
@@ -89,7 +89,7 @@ export const VoiceMode = ({ engine, fishKey, ask, onClose }: { engine: Engine; f
           }
         }
         // An app/link to open comes up after she finished speaking.
-        const failed = await runDeferred(reply?.tools ?? []);
+        const failed = await runDeferred(reply?.sessionId ?? null, reply?.tools ?? []);
         if (failed) toast.error(failed.summary);
       }
     })();

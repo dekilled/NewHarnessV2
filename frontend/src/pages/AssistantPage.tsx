@@ -12,17 +12,20 @@ import { ToolTrail } from "@/components/chat/ToolTrail";
 import type { ToolUse } from "@/lib/types";
 
 // The assistant panel over any app (Android: assistant gesture / "Falar com Lumna", see AssistPanel.kt).
-// It listens right away and answers in a short chat (a new "Assistente" session per opening), spoken
+// It listens right away and answers in a short chat (a new session per opening, see newSession), spoken
 // while it streams in. An app/link it opens comes up after she finished speaking; after an action that
 // worked the panel closes; otherwise it listens once more for a follow-up (silence closes it).
 type Phase = "listening" | "thinking" | "speaking" | "idle";
 type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
 
 const close = () => runNativeAction("assist-close");
+// Shared with the app's own page (same storage): the session to open there (useOpenFromAssistant).
+const OPEN_KEY = "lumna.open-session";
 
-// Each opening of the panel is a new conversation: its own "Assistente" session (kept, to continue in
-// the app), created only when something is actually said.
-const newSession = async () => (await api.post<{ id: string }>("/sessions", { title: "Assistente", mode: "chat" })).data.id;
+// Each opening of the panel is a new session, created only when something is actually said. A single
+// exchange goes to the command log (/comandos); replying in the panel makes it a conversation in the
+// sidebar (backend commands.py).
+const newSession = async () => (await api.post<{ id: string }>("/sessions", { mode: "chat", assist_log: true })).data.id;
 
 export default function AssistantPage() {
   const { user } = useAuth();
@@ -184,7 +187,7 @@ const Assistant = () => {
         if (!res) break;
         if (res.tools.some((t) => t.deferred)) {
           setPhase("thinking");
-          const failed = await runDeferred(res.tools);
+          const failed = await runDeferred(sid.current, res.tools);
           if (!failed) {
             close();
             break;
@@ -242,6 +245,22 @@ const Assistant = () => {
     speech.current?.stop();
   }, []);
 
+  /** ⤢: this exchange becomes a conversation, and the app opens on it (see useOpenFromAssistant). */
+  const continueInApp = async () => {
+    current.current?.cancel();
+    speech.current?.stop();
+    const id = sid.current;
+    if (id) {
+      await api.post(`/commands/${id}/promote`).catch(() => {});
+      try {
+        localStorage.setItem(OPEN_KEY, id);
+      } catch {
+        /* the app opens on its last screen */
+      }
+    }
+    runNativeAction("assist-open-app");
+  };
+
   const tapOrb = () => {
     if (phase === "listening") current.current?.finish();
     else if (phase === "speaking") speech.current?.stop();
@@ -270,7 +289,7 @@ const Assistant = () => {
         <Crystal size={20} />
         <Wordmark className="text-[12px] text-slate-300" />
         <div className="ml-auto flex items-center">
-          <button onClick={() => runNativeAction("assist-open-app")} aria-label="Abrir no app" title="Continuar no app" data-testid="assist-open-app" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
+          <button onClick={continueInApp} aria-label="Abrir no app" title="Continuar no app" data-testid="assist-open-app" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
             <Maximize2 className="w-4 h-4" />
           </button>
           <button onClick={close} aria-label="Fechar" data-testid="assist-close" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">

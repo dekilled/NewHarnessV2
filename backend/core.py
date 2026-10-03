@@ -181,6 +181,9 @@ class Session(BaseDocument):
     # Long conversations: running summary of the messages that left the history window
     summary: str = ""
     summary_upto: str = ""  # created_at of the last message folded into the summary
+    # From the assistant panel (AIO) and still a single exchange: shown in the command log, not in the
+    # sidebar. A second message from the user (a real conversation) clears it (see commands.py).
+    assist_log: bool = False
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 

@@ -1,3 +1,4 @@
+import { api } from "@/lib/api";
 import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 
 // The Lumna's phone tools (Modo Full) run in the Android app (DeviceTools.kt): the backend asks
@@ -56,10 +57,12 @@ export const runDeviceTool = (id: string, name: string, args: Record<string, unk
     runNativeAction(`tool:${JSON.stringify({ id, name, args, check })}`);
   });
 
-/** Runs the actions deferred by the answer (checked during it); the first failure stops the rest. */
-export const runDeferred = async (tools: { id: string; name: string; args: Record<string, unknown>; deferred?: boolean }[]) => {
+/** Runs the actions deferred by the answer (checked during it); the first failure stops the rest.
+ * What really happened is recorded on the answer ("Abriu Spotify"), for the chat and the command log. */
+export const runDeferred = async (sessionId: string | null, tools: { id: string; name: string; args: Record<string, unknown>; deferred?: boolean }[]) => {
   for (const t of tools.filter((x) => x.deferred)) {
     const r = await runDeviceTool(`${t.id}-go`, t.name, t.args);
+    if (sessionId) api.post(`/sessions/${sessionId}/deferred-result`, { tool_id: t.id, ok: r.ok, summary: r.summary }).catch(() => {});
     if (!r.ok) return r;
   }
   return null;

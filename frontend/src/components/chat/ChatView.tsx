@@ -26,7 +26,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // Voice mode: the last finished answer (read aloud by VoiceMode instead of auto-read).
   const [voiceOn, setVoiceOn] = useState(false);
   const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
-  const lastAnswer = useRef<{ id: string; text: string; tools: ToolUse[] } | null>(null);
+  const lastAnswer = useRef<{ id: string; text: string; tools: ToolUse[]; sessionId: string } | null>(null);
   const voiceRef = useRef(false);
   voiceRef.current = voiceOn;
   const endRef = useRef<HTMLDivElement>(null);
@@ -158,9 +158,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
-          lastAnswer.current = { id: ev.message.id, text: ev.message.content, tools: ev.message.tools ?? [] };
+          lastAnswer.current = { id: ev.message.id, text: ev.message.content, tools: ev.message.tools ?? [], sessionId: sid! };
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
-          if (!voiceRef.current) runDeferred(ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
+          if (!voiceRef.current) runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           if (!voiceRef.current && settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();

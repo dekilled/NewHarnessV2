@@ -14,6 +14,7 @@ import { ChatView } from "@/components/chat/ChatView";
 import { WorkspaceView } from "@/components/workspace/WorkspaceView";
 import { MobileShell } from "@/components/mobile/MobileShell";
 import { useReminderSync } from "@/lib/reminders";
+import { useOpenFromAssistant } from "@/hooks/useOpenFromAssistant";
 
 const DesktopShell = () => {
   const { panels, mode } = useApp();
@@ -56,6 +57,7 @@ const DesktopShell = () => {
 export default function Cockpit() {
   const isMobile = useIsMobile();
   useReminderSync();
+  useOpenFromAssistant();
   return (
     <>
       {isMobile ? <MobileShell /> : <DesktopShell />}

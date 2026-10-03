@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { LogOut, MonitorDown, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { LogOut, MonitorDown, PanelLeft, PanelRight, Settings2, Zap } from "lucide-react";
 import { useInstallPrompt } from "@/lib/pwa";
 import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -63,6 +63,14 @@ export const TopBar = () => {
             <TooltipContent>Instalar o LUMNA como app no computador</TooltipContent>
           </Tooltip>
         )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Link to="/comandos" data-testid="open-commands-link" aria-label="Comandos do assistente" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
+              <Zap className="w-4 h-4" />
+            </Link>
+          </TooltipTrigger>
+          <TooltipContent>Comandos do assistente</TooltipContent>
+        </Tooltip>
         <Link to="/config" data-testid="open-settings-link" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
           <Settings2 className="w-4 h-4" />
         </Link>

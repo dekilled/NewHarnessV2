@@ -158,6 +158,7 @@ export const CommandPalette = () => {
               <CommandItem value="ação alternar barra lateral" onSelect={() => go(() => togglePanel("left"))}>Alternar barra lateral</CommandItem>
               <CommandItem value="ação alternar painel contexto rag" onSelect={() => go(() => togglePanel("right"))}>Alternar painel de contexto</CommandItem>
               <CommandItem value="ação configuração config" onSelect={() => go(() => navigate("/config"))} data-testid="palette-open-config">Abrir configuração</CommandItem>
+              <CommandItem value="ação comandos assistente registro" onSelect={() => go(() => navigate("/comandos"))} data-testid="palette-open-commands">Comandos do assistente</CommandItem>
             </CommandGroup>
           </CommandList>
         </div>

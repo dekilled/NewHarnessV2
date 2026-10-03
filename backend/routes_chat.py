@@ -31,6 +31,7 @@ class SessionIn(BaseModel):
     project_id: Optional[str] = None
     title: str = "Nova sessão"
     mode: str = "chat"
+    assist_log: bool = False  # created by the assistant panel (see commands.py)
 
 
 class SessionPatch(BaseModel):
@@ -49,8 +50,9 @@ async def _session(sid: str) -> Session:
 @router.get("/sessions")
 async def list_sessions(project_id: Optional[str] = None):
     q = {"project_id": project_id if project_id and project_id != "none" else None}
-    docs = await db.sessions.find(q).sort("updated_at", -1).to_list(200)
-    return [Session.from_mongo(d).out() for d in docs]
+    docs = await db.sessions.find(q).sort("updated_at", -1).to_list(400)
+    # Commands from the assistant panel live in the command log (GET /api/commands), not here.
+    return [Session.from_mongo(d).out() for d in docs if not d.get("assist_log")][:200]
 
 
 @router.post("/sessions")
@@ -341,6 +343,8 @@ async def chat(sid: str, body: ChatIn):
     msgs += past + [{"role": "user", "content": current}]
 
     upd = {"mode": mode, "updated_at": now_iso()}
+    if session.assist_log and any(m["role"] == "user" for m in history):
+        upd["assist_log"] = False  # a reply in the assistant panel: a real conversation, to the sidebar
     if session.title == "Nova sessão":
         upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or (docs[0].get("name") if docs else "") or "Anexo"
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})

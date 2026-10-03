@@ -47,6 +47,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `routes_chat.py` | conversa com a IA, laço de ferramentas (até 6 rodadas), streaming (SSE) |
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
+  | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
   | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
   | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
   | `llm.py` | fala com o provider de IA (formato OpenAI) |
@@ -104,6 +105,16 @@ acontecer, e a página executa **depois**:
 - no chat, quando o texto termina.
 
 No AIO, o painel fecha depois de uma ação que deu certo; se algo falhou, ele continua aberto e ouve de novo.
+
+## Registro de comandos (AIO)
+
+Cada abertura do AIO é uma sessão nova, marcada como "do assistente":
+- **Uma fala e uma resposta** ("abre o Spotify", "me lembra às 19h", uma pergunta rápida): fica **fora da
+  barra lateral**, no **registro de comandos** (ícone ⚡ → `/comandos`), com o pedido, a resposta, o que
+  ela executou (com o resultado real) e a data/hora. Tem busca e filtros (com ação, falharam, perguntas).
+- **Você responde de volta no AIO:** vira conversa de verdade e vai para a barra lateral.
+- **"Abrir como conversa"** (no registro) e **⤢ "Continuar no app"** (no AIO) fazem isso na hora; o ⤢
+  ainda abre o app já nessa conversa.
 
 ## Lembretes
 
