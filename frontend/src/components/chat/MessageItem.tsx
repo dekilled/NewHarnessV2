@@ -6,6 +6,7 @@ import { ActionCard } from "./ActionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
+import { ToolTrail } from "./ToolTrail";
 import type { Action, Message } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
@@ -168,6 +169,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
+  const { activeSessionId } = useApp();
 
   if (msg.role === "user") {
     return (
@@ -208,6 +210,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
         )}
       </div>
       <Attachments ids={msg.attachments} />
+      <ToolTrail tools={msg.tools} sessionId={activeSessionId} />
       <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;

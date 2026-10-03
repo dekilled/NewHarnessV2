@@ -51,6 +51,18 @@ export interface Message {
   created_at?: string;
   streaming?: boolean;
   error?: string;
+  tools?: ToolUse[];
+}
+
+/** A tool the Lumna used while answering (Modo Full). "confirm" waits for the user's OK. */
+export interface ToolUse {
+  id: string;
+  name: string;
+  args: Record<string, any>;
+  status: "running" | "confirm" | "ok" | "error" | "denied";
+  summary: string;
+  sources?: { title: string; url: string }[];
+  confirm?: { label: string; reason: string };
 }
 
 export interface Action {
@@ -124,6 +136,7 @@ export interface Settings {
   personality: string;
   system_prompt: string;
   sandbox_profile: string;
+  tools: { protocol: "auto" | "native" | "text"; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 
 export interface LastRun {

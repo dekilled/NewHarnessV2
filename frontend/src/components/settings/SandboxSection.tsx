@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Lock, ShieldCheck } from "lucide-react";
+import { Globe, Lock, Search, ShieldCheck, Wrench } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -45,7 +45,85 @@ export const SandboxSection = () => {
           </div>
         );
       })}
+      <ToolsPanel full={settings?.sandbox_profile === "full"} />
       <p className="text-xs text-slate-500 leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Safe: CPU 10s, memória 512MB, sem escrita. Build: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, 1h). Observação: neste host a rede não é isolada por namespace — o perfil Safe não a usa porque só permite comandos de leitura.</p>
+    </div>
+  );
+};
+
+type ToolInfo = { name: string; label: string; description: string; risk: "read" | "act"; default: "auto" | "ask" | "off" };
+const TOOL_ICONS: Record<string, typeof Search> = { web_search: Search, web_fetch: Globe };
+const PERMS = [["auto", "Automático"], ["ask", "Perguntar"], ["off", "Desligada"]] as const;
+const PROTOCOLS = [
+  ["auto", "Automático", "Usa as tools nativas do provider; se o modelo não aceitar, troca sozinho para o protocolo de texto."],
+  ["native", "Nativo", "Sempre tools nativas (falha se o modelo não suportar)."],
+  ["text", "Texto", "A Lumna pede ferramentas escrevendo um bloco no texto. Funciona com qualquer modelo."],
+] as const;
+
+/** Lumna's tools in the Full profile: how they are offered to the model, and each one's permission. */
+const ToolsPanel = ({ full }: { full: boolean }) => {
+  const { settings, refreshConfig } = useApp();
+  const [tools, setTools] = useState<ToolInfo[]>([]);
+  useEffect(() => {
+    api.get("/tools").then(({ data }) => setTools(data)).catch(() => {});
+  }, []);
+  if (!settings) return null;
+  const cfg = settings.tools;
+  const save = async (patch: Partial<typeof cfg>) => {
+    try {
+      await api.put("/settings", { tools: { ...cfg, ...patch } });
+      refreshConfig();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  return (
+    <div className={`border rounded-lg p-4 space-y-4 ${full ? "border-indigo-500/40 bg-indigo-500/5" : "border-slate-800 bg-slate-900/40"}`} data-testid="tools-panel">
+      <div>
+        <div className="flex items-center gap-2">
+          <Wrench className="w-4 h-4 text-indigo-300" />
+          <span className="font-display font-bold text-slate-100">Ferramentas da Lumna</span>
+          <span className={`text-[10px] uppercase tracking-wider ${full ? "text-emerald-300" : "text-slate-500"}`}>{full ? "ativas" : "ativas só no perfil Full"}</span>
+        </div>
+        <p className="text-xs text-slate-400 mt-1.5">No perfil Full a Lumna decide sozinha quando usar cada ferramenta. Tudo que vem da internet chega a ela como conteúdo não confiável.</p>
+      </div>
+      <div className="space-y-2">
+        {tools.map((t) => {
+          const Icon = TOOL_ICONS[t.name] ?? Wrench;
+          const value = cfg.permissions[t.name] ?? t.default;
+          return (
+            <div key={t.name} className="flex flex-col sm:flex-row sm:items-center gap-2" data-testid={`tool-perm-${t.name}`}>
+              <div className="flex items-start gap-2 flex-1 min-w-0">
+                <Icon className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm text-slate-200">{t.label}</div>
+                  <div className="text-[11px] text-slate-500 leading-snug">{t.description}</div>
+                </div>
+              </div>
+              <div className="flex rounded-md border border-slate-700 overflow-hidden shrink-0 self-start sm:self-center">
+                {PERMS.map(([k, label]) => (
+                  <button key={k} data-testid={`tool-perm-${t.name}-${k}`} onClick={() => value !== k && save({ permissions: { ...cfg.permissions, [t.name]: k } })}
+                    className={`px-2.5 h-8 text-xs transition-colors ${value === k ? (k === "off" ? "bg-slate-700 text-slate-100" : "bg-indigo-600 text-white") : "text-slate-400 hover:bg-slate-800"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div>
+        <div className="text-xs text-slate-300 mb-1.5">Como oferecer as ferramentas ao modelo</div>
+        <div className="grid sm:grid-cols-3 gap-2">
+          {PROTOCOLS.map(([k, label, desc]) => (
+            <button key={k} data-testid={`tools-protocol-${k}`} onClick={() => cfg.protocol !== k && save({ protocol: k })}
+              className={`text-left rounded-md border px-3 py-2 transition-colors ${cfg.protocol === k ? "border-indigo-500/60 bg-indigo-500/10" : "border-slate-800 hover:border-slate-600"}`}>
+              <div className="text-xs font-medium text-slate-200">{label}</div>
+              <div className="text-[11px] text-slate-500 leading-snug mt-0.5">{desc}</div>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };

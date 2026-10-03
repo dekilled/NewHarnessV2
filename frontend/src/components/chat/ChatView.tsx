@@ -128,6 +128,11 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task } : x)));
         } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
+        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
+        else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
+          const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
+          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)) }));
+        }
         else if (ev.type === "error") {
           patchTmp((x) => ({ ...x, error: ev.error }));
           toast.error("Falha no provider — veja detalhes na mensagem");

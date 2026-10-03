@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { AlertTriangle, Ban, ChevronRight, Globe, Loader2, Search, ShieldQuestion, Wrench } from "lucide-react";
+import { api, errMsg } from "@/lib/api";
+import { toast } from "@/components/ui/sonner";
+import type { ToolUse } from "@/lib/types";
+
+const ICONS: Record<string, typeof Search> = { web_search: Search, web_fetch: Globe };
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
+// While a tool runs: what it is doing right now.
+const running = (t: ToolUse) => {
+  if (t.name === "web_search") return `Pesquisando "${t.args.query ?? ""}"…`;
+  if (t.name === "web_fetch") return `Lendo ${host(String(t.args.url ?? ""))}…`;
+  return `Usando ${t.name}…`;
+};
+const argsPreview = (t: ToolUse) =>
+  t.name === "web_search" ? `"${t.args.query ?? ""}"` : t.name === "web_fetch" ? String(t.args.url ?? "") : JSON.stringify(t.args);
+
+/** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
+const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
+  const [busy, setBusy] = useState(false);
+  const decide = async (allow: boolean) => {
+    if (!sessionId) return;
+    setBusy(true);
+    try {
+      await api.post(`/sessions/${sessionId}/tool-decision`, { call_id: t.id, allow });
+    } catch (e) {
+      toast.error(errMsg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-xs" data-testid={`tool-confirm-${t.id}`}>
+      <div className="flex items-start gap-2 text-amber-200">
+        <ShieldQuestion className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="min-w-0">
+          <div>
+            A Lumna quer usar <b>{t.confirm?.label ?? t.name}</b>: <span className="font-mono break-all text-amber-100/90">{argsPreview(t)}</span>
+          </div>
+          {t.confirm?.reason && <div className="text-amber-300/70 mt-0.5">Pedindo sua confirmação porque {t.confirm.reason}.</div>}
+        </div>
+      </div>
+      <div className="flex gap-2 mt-2 justify-end">
+        <button data-testid="tool-deny-btn" disabled={busy} onClick={() => decide(false)} className="px-3 h-8 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-50">Negar</button>
+        <button data-testid="tool-allow-btn" disabled={busy} onClick={() => decide(true)} className="px-3 h-8 rounded-md bg-amber-500/90 hover:bg-amber-400 text-slate-950 font-medium disabled:opacity-50 inline-flex items-center gap-1.5">
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Permitir
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const ToolRow = ({ t }: { t: ToolUse }) => {
+  const [open, setOpen] = useState(false);
+  const Icon = t.status === "denied" ? Ban : t.status === "error" ? AlertTriangle : ICONS[t.name] ?? Wrench;
+  const color = t.status === "error" ? "text-rose-300" : t.status === "denied" ? "text-amber-300" : "text-slate-400";
+  const sources = t.sources ?? [];
+  return (
+    <div data-testid={`tool-row-${t.name}`}>
+      <button type="button" onClick={() => sources.length && setOpen(!open)} className={`group/tool flex items-center gap-1.5 max-w-full text-left text-xs ${color} ${sources.length ? "hover:text-slate-200" : "cursor-default"}`}>
+        {t.status === "running" ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Icon className="w-3.5 h-3.5 shrink-0" />}
+        <span className="truncate">{t.status === "running" ? running(t) : t.summary}</span>
+        {sources.length > 0 && <ChevronRight className={`w-3 h-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
+      </button>
+      {open && (
+        <ol className="mt-1 mb-1.5 ml-5 space-y-1" data-testid="tool-sources">
+          {sources.map((s, i) => (
+            <li key={i} className="text-xs leading-snug">
+              <a href={s.url} target="_blank" rel="noreferrer" className="text-slate-300 hover:text-indigo-200 hover:underline break-words">{s.title}</a>
+              <span className="text-slate-500"> · {host(s.url)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+};
+
+/** What the Lumna did with her tools while answering (Modo Full). */
+export const ToolTrail = ({ tools, sessionId }: { tools?: ToolUse[]; sessionId: string | null }) => {
+  if (!tools?.length) return null;
+  return (
+    <div className="mb-2 space-y-1" data-testid="tool-trail">
+      {tools.map((t) => (t.status === "confirm" ? <ConfirmCard key={t.id} t={t} sessionId={sessionId} /> : <ToolRow key={t.id} t={t} />))}
+    </div>
+  );
+};
