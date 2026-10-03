@@ -27,4 +27,18 @@
     <string name="download_done">Arquivo salvo</string>
     <string name="download_failed">Não consegui salvar o arquivo (o link expira em 5 min — tente de novo)</string>
     <string name="no_mic_permission">Sem permissão de microfone: libere em Configurações do Android → Apps → LUMNA → Permissões</string>
+    <string name="bio_offer_title">Entrar com digital?</string>
+    <string name="bio_offer_message">Da próxima vez, entre no LUMNA só com a sua digital. A senha fica guardada cifrada neste aparelho e só a sua digital a libera.</string>
+    <string name="bio_offer_enable">Ativar</string>
+    <string name="bio_offer_later">Agora não</string>
+    <string name="bio_offer_never">Não perguntar mais</string>
+    <string name="bio_enroll_title">Ativar entrar com digital</string>
+    <string name="bio_enroll_subtitle">Toque no sensor para confirmar</string>
+    <string name="bio_login_title">Entrar no LUMNA</string>
+    <string name="bio_login_subtitle">Use sua digital</string>
+    <string name="bio_use_password">Usar senha</string>
+    <string name="bio_enabled">Digital ativada</string>
+    <string name="bio_unavailable">Este aparelho não tem uma digital cadastrada (ou não é compatível).</string>
+    <string name="bio_not_enrolled">A digital não está ativada no LUMNA. Entre com a senha.</string>
+    <string name="bio_invalidated">As digitais do aparelho mudaram. Entre com a senha para ativar de novo.</string>
 </resources>

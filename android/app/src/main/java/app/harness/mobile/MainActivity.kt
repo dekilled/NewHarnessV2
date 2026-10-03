@@ -38,6 +38,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
     private var pendingMic: PermissionRequest? = null
     private var pendingDownload: String? = null
     private var pendingPhoto: Pair<java.io.File, Uri>? = null
+    private val biometric by lazy { BiometricLogin(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -298,6 +300,7 @@ class MainActivity : Activity() {
 
     private fun resetPassword() {
         Credentials(this).resetPassword()
+        biometric.clear()
         loaded = false
         HarnessService.start(this, HarnessService.ACTION_RESTART)
         Toast.makeText(this, R.string.reset_started, Toast.LENGTH_LONG).show()
@@ -363,13 +366,69 @@ class MainActivity : Activity() {
 
     private fun runNativeAction(action: String) {
         if (action.startsWith("bg:")) return applyBackground(action.removePrefix("bg:"), save = true)
-        if (action == "password-changed") return Credentials(this).let { it.passwordChanged = true }
+        if (action.startsWith("bio-offer:")) return offerBiometric(action.removePrefix("bio-offer:"))
+        if (action.startsWith("bio-enroll:")) return enrollBiometric(action.removePrefix("bio-enroll:"))
+        if (action == "password-changed") {
+            Credentials(this).passwordChanged = true
+            biometric.clear()
+            return sendBiometricStatus()
+        }
         when (action) {
+            "bio-query" -> sendBiometricStatus()
+            "bio-login" -> loginWithBiometric()
+            "bio-clear" -> { biometric.clear(); sendBiometricStatus() }
             "login" -> showCredentials()
             "reset-password" -> confirmPasswordReset()
             "logs" -> showLogs()
             "reload" -> web.reload()
             "restart" -> { loaded = false; HarnessService.start(this, HarnessService.ACTION_RESTART) }
+        }
+    }
+
+    // Replies to the page travel back on the same channel, as JSON with a "type".
+    private fun sendToPage(message: JSONObject) {
+        nativePort?.postMessage(WebMessage(message.toString()))
+    }
+
+    // ---- "Entrar com digital" (see BiometricLogin) ----
+    private fun sendBiometricStatus() = sendToPage(
+        JSONObject().put("type", "bio").put("supported", biometric.supported).put("enrolled", biometric.enrolled),
+    )
+
+    /** After a password login in the app: offer to remember it behind the fingerprint. */
+    private fun offerBiometric(login: String) {
+        if (!biometric.supported || biometric.enrolled || biometric.declined) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bio_offer_title)
+            .setMessage(R.string.bio_offer_message)
+            .setPositiveButton(R.string.bio_offer_enable) { _, _ -> enrollBiometric(login) }
+            .setNegativeButton(R.string.bio_offer_later, null)
+            .setNeutralButton(R.string.bio_offer_never) { _, _ -> biometric.declined = true }
+            .show()
+    }
+
+    private fun enrollBiometric(login: String) {
+        val json = runCatching { JSONObject(login) }.getOrNull() ?: return
+        biometric.enroll(json.optString("email"), json.optString("password")) { result ->
+            when (result) {
+                is BiometricLogin.Result.Credentials -> Toast.makeText(this, R.string.bio_enabled, Toast.LENGTH_SHORT).show()
+                is BiometricLogin.Result.Failed -> Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                BiometricLogin.Result.Cancelled -> Unit
+            }
+            sendBiometricStatus()
+        }
+    }
+
+    private fun loginWithBiometric() = biometric.unlock { result ->
+        when (result) {
+            is BiometricLogin.Result.Credentials -> sendToPage(
+                JSONObject().put("type", "bio-credentials").put("email", result.email).put("password", result.password),
+            )
+            BiometricLogin.Result.Cancelled -> sendToPage(JSONObject().put("type", "bio-cancel"))
+            is BiometricLogin.Result.Failed -> {
+                sendToPage(JSONObject().put("type", "bio-error").put("message", result.message))
+                sendBiometricStatus()
+            }
         }
     }
 

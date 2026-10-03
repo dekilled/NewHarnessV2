@@ -1,6 +1,7 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { Loader2, LockKeyhole } from "lucide-react";
+import { Fingerprint, Loader2, LockKeyhole } from "lucide-react";
+import { biometricLogin, clearBiometric, offerBiometric, useBiometric } from "@/lib/biometric";
 import { LAST_EMAIL, useAuth } from "@/context/AuthContext";
 import { IN_ANDROID_APP, runNativeAction } from "@/lib/nativeApp";
 import { Crystal, Wordmark } from "@/components/common/Brand";
@@ -14,6 +15,39 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const bio = useBiometric();
+
+  const withFingerprint = useCallback(async () => {
+    setError("");
+    try {
+      const saved = await biometricLogin();
+      if (!saved) return; // "Usar senha"
+      setBusy(true);
+      await login(saved.email, saved.password, true);
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        // The password changed since the fingerprint was enabled: forget the stale one.
+        clearBiometric();
+        setError("A senha mudou desde que a digital foi ativada. Entre com a senha para ativar de novo.");
+      } else {
+        setError(errMsg(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [login]);
+
+  // Opening the app goes straight to the fingerprint, once (not again after signing out).
+  useEffect(() => {
+    if (!bio?.enrolled) return;
+    try {
+      if (sessionStorage.getItem("lumna.bio.auto")) return;
+      sessionStorage.setItem("lumna.bio.auto", "1");
+    } catch {
+      return;
+    }
+    withFingerprint();
+  }, [bio?.enrolled, withFingerprint]);
 
   if (user) return <Navigate to="/" replace />;
 
@@ -23,6 +57,7 @@ export default function LoginPage() {
     setError("");
     try {
       await login(email.trim(), password, remember);
+      if (bio?.supported && !bio.enrolled) offerBiometric({ email: email.trim(), password });
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -61,6 +96,12 @@ export default function LoginPage() {
           <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Entrar
           </button>
+          {bio?.enrolled && (
+            <button type="button" data-testid="login-bio-btn" onClick={withFingerprint} disabled={busy}
+              className="w-full inline-flex justify-center items-center gap-2 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-500/10 rounded-md py-2.5 text-sm transition-colors disabled:opacity-60">
+              <Fingerprint className="w-4 h-4" /> Entrar com digital
+            </button>
+          )}
           {IN_ANDROID_APP && (
             <button type="button" data-testid="login-forgot-btn" onClick={() => runNativeAction("reset-password")}
               className="w-full text-center text-xs text-slate-400 hover:text-slate-200 py-1">

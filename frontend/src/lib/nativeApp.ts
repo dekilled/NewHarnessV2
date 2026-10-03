@@ -3,7 +3,24 @@
 // actions are sent through it. Messages from iframes (e.g. the app in the preview) are ignored.
 export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 
-export type NativeAction = "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`;
+export type NativeAction =
+  | "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`
+  | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`;
+
+/** Replies from the app, as JSON objects with a "type". */
+export type NativeMessage =
+  | { type: "bio"; supported: boolean; enrolled: boolean }
+  | { type: "bio-credentials"; email: string; password: string }
+  | { type: "bio-cancel" }
+  | { type: "bio-error"; message: string };
+
+const listeners = new Set<(m: NativeMessage) => void>();
+export const onNativeMessage = (f: (m: NativeMessage) => void) => {
+  listeners.add(f);
+  return () => {
+    listeners.delete(f);
+  };
+};
 
 const HELLO = "harness-app-port";
 let port: MessagePort | null = null;
@@ -14,6 +31,15 @@ if (IN_ANDROID_APP) {
     // Native messages have no source window; only this window itself is also trusted.
     if (e.data !== HELLO || !e.ports[0] || (e.source !== null && e.source !== window)) return;
     port = e.ports[0];
+    port.onmessage = (m) => {
+      let msg: NativeMessage;
+      try {
+        msg = JSON.parse(m.data);
+      } catch {
+        return;
+      }
+      listeners.forEach((f) => f(msg));
+    };
     pending.splice(0).forEach((a) => port!.postMessage(a));
   });
 }
