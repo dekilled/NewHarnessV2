@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var pendingDownload: String? = null
     private var pendingPhoto: Pair<java.io.File, Uri>? = null
     private val biometric by lazy { BiometricLogin(this) }
+    private val deviceTools by lazy { DeviceTools(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -368,6 +369,7 @@ class MainActivity : Activity() {
         if (action.startsWith("bg:")) return applyBackground(action.removePrefix("bg:"), save = true)
         if (action.startsWith("bio-offer:")) return offerBiometric(action.removePrefix("bio-offer:"))
         if (action.startsWith("bio-enroll:")) return enrollBiometric(action.removePrefix("bio-enroll:"))
+        if (action.startsWith("tool:")) return runDeviceTool(action.removePrefix("tool:"))
         if (action == "password-changed") {
             Credentials(this).passwordChanged = true
             biometric.clear()
@@ -375,6 +377,7 @@ class MainActivity : Activity() {
         }
         when (action) {
             "bio-query" -> sendBiometricStatus()
+            "tools-query" -> sendToPage(JSONObject().put("type", "tools").put("names", org.json.JSONArray(DeviceTools.NAMES)))
             "bio-login" -> loginWithBiometric()
             "bio-clear" -> { biometric.clear(); sendBiometricStatus() }
             "login" -> showCredentials()
@@ -388,6 +391,16 @@ class MainActivity : Activity() {
     // Replies to the page travel back on the same channel, as JSON with a "type".
     private fun sendToPage(message: JSONObject) {
         nativePort?.postMessage(WebMessage(message.toString()))
+    }
+
+    /** A Lumna tool that acts on the phone, relayed by the page from the backend; the result goes back the same way. */
+    private fun runDeviceTool(call: String) {
+        val json = runCatching { JSONObject(call) }.getOrNull() ?: return
+        val reply = deviceTools.run(json.optString("name"), json.optJSONObject("args") ?: JSONObject())
+        sendToPage(
+            JSONObject().put("type", "tool-result").put("id", json.optString("id"))
+                .put("ok", reply.ok).put("summary", reply.summary).put("content", reply.content),
+        )
     }
 
     // ---- "Entrar com digital" (see BiometricLogin) ----

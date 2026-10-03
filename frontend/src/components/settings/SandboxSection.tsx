@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Globe, Lock, Search, ShieldCheck, Wrench } from "lucide-react";
+import { Lock, ShieldCheck, Smartphone, Wrench } from "lucide-react";
+import { TOOL_ICONS } from "@/components/chat/ToolTrail";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -51,8 +52,7 @@ export const SandboxSection = () => {
   );
 };
 
-type ToolInfo = { name: string; label: string; description: string; risk: "read" | "act"; default: "auto" | "ask" | "off" };
-const TOOL_ICONS: Record<string, typeof Search> = { web_search: Search, web_fetch: Globe };
+type ToolInfo = { name: string; label: string; description: string; risk: "read" | "act"; default: "auto" | "ask" | "off"; where: "server" | "android" };
 const PERMS = [["auto", "Automático"], ["ask", "Perguntar"], ["off", "Desligada"]] as const;
 const PROTOCOLS = [
   ["auto", "Automático", "Usa as tools nativas do provider; se o modelo não aceitar, troca sozinho para o protocolo de texto."],
@@ -96,7 +96,10 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
               <div className="flex items-start gap-2 flex-1 min-w-0">
                 <Icon className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-sm text-slate-200">{t.label}</div>
+                  <div className="text-sm text-slate-200 flex items-center gap-1.5">
+                    {t.label}
+                    {t.where === "android" && <span className="inline-flex items-center gap-0.5 text-[10px] uppercase tracking-wider text-emerald-300/80"><Smartphone className="w-3 h-3" /> celular</span>}
+                  </div>
                   <div className="text-[11px] text-slate-500 leading-snug">{t.description}</div>
                 </div>
               </div>

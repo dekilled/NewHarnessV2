@@ -88,6 +88,8 @@ class ChatIn(BaseModel):
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
+    client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
+    client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
 
 
 MAX_FILE_CONTEXT = 120_000
@@ -165,7 +167,8 @@ def sse(obj: dict) -> str:
 
 # ---- Tools (Modo Full): calls waiting for the user's OK, and endpoints that refused native tools ----
 CONFIRM_TIMEOUT = 300
-_decisions: dict[str, asyncio.Future] = {}
+CLIENT_TIMEOUT = 45
+_pending: dict[str, tuple[asyncio.Future, type]] = {}  # "sid:call id" -> (future, bool for the user's decision | dict for the phone's result)
 _text_only: set = set()
 
 
@@ -174,13 +177,41 @@ class DecisionIn(BaseModel):
     allow: bool
 
 
+class ClientResultIn(BaseModel):
+    call_id: str
+    ok: bool
+    summary: str = Field(default="", max_length=300)
+    content: str = Field(default="", max_length=4000)
+
+
+def _resolve(sid: str, call_id: str, value):
+    fut, expects = _pending.get(f"{sid}:{call_id}", (None, None))
+    if not fut or fut.done() or type(value) is not expects:
+        raise HTTPException(404, "Nada aguardando esta resposta")
+    fut.set_result(value)
+    return {"ok": True}
+
+
 @router.post("/sessions/{sid}/tool-decision")
 async def tool_decision(sid: str, body: DecisionIn):
-    fut = _decisions.get(f"{sid}:{body.call_id}")
-    if not fut or fut.done():
-        raise HTTPException(404, "Nada aguardando confirmação")
-    fut.set_result(body.allow)
-    return {"ok": True}
+    return _resolve(sid, body.call_id, body.allow)
+
+
+@router.post("/sessions/{sid}/tool-result")
+async def tool_result(sid: str, body: ClientResultIn):
+    """The Android app ran a phone tool (relayed by the page) and reports how it went."""
+    return _resolve(sid, body.call_id, body.model_dump())
+
+
+async def _wait(fut: asyncio.Future, timeout: int):
+    """Waits for the user/phone, yielding SSE comments meanwhile so proxies keep the stream open."""
+    waited = 0
+    while not fut.done() and waited < timeout:
+        try:
+            await asyncio.wait_for(asyncio.shield(fut), min(15, timeout - waited))
+        except asyncio.TimeoutError:
+            waited += 15
+            yield ": aguardando\n\n"
 
 
 def _tool_note(m: dict) -> str:
@@ -276,12 +307,12 @@ async def chat(sid: str, body: ChatIn):
     if images:
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
-    tool_list = lumna_tools.enabled_tools(settings.tools) if settings.sandbox_profile == "full" else []
+    tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
     proto = settings.tools.protocol
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
     if tool_list:
-        system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"])
+        system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now)
     base_system = system.split("\n\nMODO FULL:")[0]
     msgs = [{"role": "system", "content": system}]
     if session.summary:
@@ -340,7 +371,7 @@ async def chat(sid: str, body: ChatIn):
                         logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
                         _text_only.add(route_key)
                         state["native"] = False
-                        msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False)
+                        msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
                 if not native_round:
                     sent = 0
                     async with aclosing(stream_chat(provider, model, msgs)) as it:
@@ -379,24 +410,34 @@ async def chat(sid: str, body: ChatIn):
                         o = lumna_tools.Outcome("Erro: os argumentos não são um objeto JSON válido. Tente de novo.", f"{tool.label}: argumentos inválidos", status="error")
                     else:
                         allowed = True
+                        key = f"{sid}:{rec['id']}"
                         if lumna_tools.permission(settings.tools, c.name) == "ask" or (tool.risk == "act" and tainted):
                             fut = asyncio.get_running_loop().create_future()
-                            key = f"{sid}:{rec['id']}"
-                            _decisions[key] = fut
+                            _pending[key] = (fut, bool)
                             reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "você pediu para confirmar esta ferramenta"
                             yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
                             try:
-                                waited = 0
-                                while not fut.done() and waited < CONFIRM_TIMEOUT:
-                                    try:
-                                        await asyncio.wait_for(asyncio.shield(fut), 15)
-                                    except asyncio.TimeoutError:
-                                        waited += 15
-                                        yield ": aguardando confirmação\n\n"
+                                async for ping in _wait(fut, CONFIRM_TIMEOUT):
+                                    yield ping
                                 allowed = fut.done() and fut.result()
                             finally:
-                                _decisions.pop(key, None)
-                        if allowed:
+                                _pending.pop(key, None)
+                        if allowed and tool.where != "server":
+                            # Runs on the phone: the page hands it to the app and posts the result back.
+                            fut = asyncio.get_running_loop().create_future()
+                            _pending[key] = (fut, dict)
+                            yield sse({"type": "tool_client", "tool": rec})
+                            try:
+                                async for ping in _wait(fut, CLIENT_TIMEOUT):
+                                    yield ping
+                            finally:
+                                _pending.pop(key, None)
+                            if fut.done():
+                                r = fut.result()
+                                o = lumna_tools.Outcome(r["content"] or r["summary"], r["summary"] or tool.label, status="ok" if r["ok"] else "error")
+                            else:
+                                o = lumna_tools.Outcome("Erro: o celular não respondeu a tempo.", "O celular não respondeu", status="error")
+                        elif allowed:
                             try:
                                 o = await tool.run(c.args)
                             except Exception as e:

@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { AlertTriangle, Ban, ChevronRight, Globe, Loader2, Search, ShieldQuestion, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
 
-const ICONS: Record<string, typeof Search> = { web_search: Search, web_fetch: Globe };
+export const TOOL_ICONS: Record<string, typeof Search> = {
+  web_search: Search, web_fetch: Globe, open_app: AppWindow, open_link: Link2, set_alarm: AlarmClock, set_timer: Timer,
+  add_calendar_event: CalendarPlus, flashlight: Flashlight, set_brightness: Sun, set_volume: Volume2, open_settings: Settings,
+};
 const host = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -16,10 +19,11 @@ const host = (url: string) => {
 const running = (t: ToolUse) => {
   if (t.name === "web_search") return `Pesquisando "${t.args.query ?? ""}"…`;
   if (t.name === "web_fetch") return `Lendo ${host(String(t.args.url ?? ""))}…`;
-  return `Usando ${t.name}…`;
+  if (t.name === "open_app") return `Abrindo ${t.args.name ?? "app"}…`;
+  return "No celular…";
 };
 const argsPreview = (t: ToolUse) =>
-  t.name === "web_search" ? `"${t.args.query ?? ""}"` : t.name === "web_fetch" ? String(t.args.url ?? "") : JSON.stringify(t.args);
+  t.name === "web_search" ? `"${t.args.query ?? ""}"` : t.name === "web_fetch" || t.name === "open_link" ? String(t.args.url ?? "") : t.name === "open_app" ? String(t.args.name ?? "") : JSON.stringify(t.args);
 
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
 const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
@@ -57,7 +61,7 @@ const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null })
 
 const ToolRow = ({ t }: { t: ToolUse }) => {
   const [open, setOpen] = useState(false);
-  const Icon = t.status === "denied" ? Ban : t.status === "error" ? AlertTriangle : ICONS[t.name] ?? Wrench;
+  const Icon = t.status === "denied" ? Ban : t.status === "error" ? AlertTriangle : TOOL_ICONS[t.name] ?? Wrench;
   const color = t.status === "error" ? "text-rose-300" : t.status === "denied" ? "text-amber-300" : "text-slate-400";
   const sources = t.sources ?? [];
   return (

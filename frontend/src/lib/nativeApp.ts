@@ -5,14 +5,17 @@ export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 
 export type NativeAction =
   | "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`
-  | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`;
+  | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`
+  | "tools-query" | `tool:${string}`;
 
 /** Replies from the app, as JSON objects with a "type". */
 export type NativeMessage =
   | { type: "bio"; supported: boolean; enrolled: boolean }
   | { type: "bio-credentials"; email: string; password: string }
   | { type: "bio-cancel" }
-  | { type: "bio-error"; message: string };
+  | { type: "bio-error"; message: string }
+  | { type: "tools"; names: string[] }
+  | { type: "tool-result"; id: string; ok: boolean; summary: string; content: string };
 
 const listeners = new Set<(m: NativeMessage) => void>();
 export const onNativeMessage = (f: (m: NativeMessage) => void) => {
