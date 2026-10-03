@@ -43,10 +43,12 @@ object KeepAlive {
     }
 }
 
-/** Starts the backend when the phone boots or the app was updated, if "Manter a LUMNA ativa" is on. */
+/** When the phone boots or the app was updated: the reminders' alarms again, and the backend if
+ * "Manter a LUMNA ativa" is on. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        runCatching { Reminders.scheduleAll(context) }
         if (KeepAlive.enabled(context)) runCatching { HarnessService.start(context) }
     }
 }

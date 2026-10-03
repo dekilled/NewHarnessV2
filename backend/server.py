@@ -23,6 +23,7 @@ from routes_config import router as config_router  # noqa: E402
 from routes_projects import router as projects_router  # noqa: E402
 from search import router as search_router  # noqa: E402
 from diagnose import router as diagnose_router  # noqa: E402
+from reminders import router as reminders_router  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
 from workspace_runtime import ROOT, own_tree  # noqa: E402
@@ -48,6 +49,7 @@ app.include_router(voice_router)
 app.include_router(backup_router)
 app.include_router(search_router)
 app.include_router(diagnose_router)
+app.include_router(reminders_router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
 # there is no dev server. Registered after the API routers, so /api/* keeps precedence.

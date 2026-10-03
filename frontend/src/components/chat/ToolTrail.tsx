@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, ListChecks, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -7,6 +7,7 @@ import type { ToolUse } from "@/lib/types";
 export const TOOL_ICONS: Record<string, typeof Search> = {
   web_search: Search, web_fetch: Globe, open_app: AppWindow, open_link: Link2, set_alarm: AlarmClock, set_timer: Timer,
   add_calendar_event: CalendarPlus, flashlight: Flashlight, set_brightness: Sun, set_volume: Volume2, open_settings: Settings,
+  create_reminder: Bell, list_reminders: ListChecks, cancel_reminder: BellOff,
 };
 const host = (url: string) => {
   try {

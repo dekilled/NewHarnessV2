@@ -386,6 +386,7 @@ class MainActivity : Activity() {
         if (action.startsWith("bio-offer:")) return offerBiometric(action.removePrefix("bio-offer:"))
         if (action.startsWith("bio-enroll:")) return enrollBiometric(action.removePrefix("bio-enroll:"))
         if (action.startsWith("tool:")) return runDeviceTool(action.removePrefix("tool:"))
+        if (action.startsWith("reminders:")) return Reminders.sync(this, action.removePrefix("reminders:"))
         if (action.startsWith("tts:")) {
             val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
             return voice().speak(json.optString("id"), json.optString("text"), json.optString("engine"))

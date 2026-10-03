@@ -49,4 +49,7 @@
     <string name="assist_failed">A LUMNA não conseguiu iniciar. Abra o app para ver o que houve.</string>
     <string name="assist_open_app">Abra o LUMNA uma vez para ligar o assistente.</string>
     <string name="assist_mic_permission">Permita o microfone no LUMNA (use o modo voz no app uma vez).</string>
+    <string name="reminders_channel">Lembretes</string>
+    <string name="reminders_channel_description">Os lembretes que a Lumna criou para você</string>
+    <string name="reminders_title">Lembrete da Lumna</string>
 </resources>

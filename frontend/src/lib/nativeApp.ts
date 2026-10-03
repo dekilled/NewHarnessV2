@@ -6,7 +6,7 @@ export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 export type NativeAction =
   | "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`
   | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`
-  | "tools-query" | `tool:${string}`
+  | "tools-query" | `tool:${string}` | `reminders:${string}`
   | "voice-query" | "stt-start" | "stt-stop" | "stt-cancel" | `tts:${string}` | "tts-stop" | "tts-engines"
   | "assist-close" | "assist-open-app"
   | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings";

@@ -133,6 +133,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
                 val reply = tools.run(call.optString("name"), call.optJSONObject("args") ?: JSONObject(), call.optBoolean("check"))
                 send(JSONObject().put("type", "tool-result").put("id", call.optString("id")).put("ok", reply.ok).put("summary", reply.summary).put("content", reply.content))
             }
+            action.startsWith("reminders:") -> Reminders.sync(context, action.removePrefix("reminders:"))
             action.startsWith("tts:") -> {
                 val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
                 voice.speak(json.optString("id"), json.optString("text"), json.optString("engine"))

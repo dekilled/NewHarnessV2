@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { remindersChanged } from "@/lib/reminders";
 import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
@@ -147,6 +148,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
             api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
         }
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
+          if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
           patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)) }));
         }

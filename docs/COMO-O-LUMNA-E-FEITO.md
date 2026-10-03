@@ -47,6 +47,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `routes_chat.py` | conversa com a IA, laço de ferramentas (até 6 rodadas), streaming (SSE) |
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
+  | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
   | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
   | `llm.py` | fala com o provider de IA (formato OpenAI) |
   | `voice.py` | Fish Audio: voz (TTS) e transcrição (ASR) |
@@ -63,6 +64,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `MainActivity.kt` | tela principal com a WebView; recebe as mensagens da página | a "Bridge" |
 | `HarnessService.kt` | serviço em primeiro plano: instala e liga o Ubuntu (PRoot), vigia o backend | — |
 | `RootfsExtractor.kt` | extrai o Ubuntu do APK com segurança | — |
+| `Reminders.kt` | agenda a notificação de cada lembrete (`AlarmManager`), funciona com o app fechado e volta depois de reiniciar | um plugin |
 | `KeepAlive.kt` | "Manter a LUMNA ativa": libera da economia de bateria, liga o backend com o celular (`BootReceiver`) e o religa se cair | — |
 | `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
 | `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
@@ -103,6 +105,16 @@ acontecer, e a página executa **depois**:
 
 No AIO, o painel fecha depois de uma ação que deu certo; se algo falhou, ele continua aberto e ouve de novo.
 
+## Lembretes
+
+"Me lembra de ligar pro dentista amanhã às 10" → a Emma chama `create_reminder` → o backend guarda.
+Quem **avisa** é o aparelho:
+- **Celular:** a página entrega a lista ao Kotlin (`Reminders.kt`), que agenda uma notificação no horário.
+  Funciona com o app fechado e depois de reiniciar o celular.
+- **PC:** a página mostra o aviso (notificação do navegador + aviso na tela) enquanto o LUMNA estiver aberto.
+
+A lista fica em Configurações → Lembretes.
+
 ## A voz da Emma
 
 - **Fish Audio (nuvem):** a voz configurada em Configurações → Voz. Precisa de internet.
@@ -113,8 +125,9 @@ No AIO, o painel fecha depois de uma ação que deu certo; se algo falhou, ele c
   voz leva até começar a soar.
 - No AIO a fala começa **na primeira frase**, enquanto o resto da resposta ainda está chegando.
 
-O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas. São **2 da web +
-9 do celular = 11**. Se aparecer só 2, a lista do celular não chegou.
+O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas: **2 da web + 3 de
+lembretes + 9 do celular = 14** (no PC, sem as do celular: 5). Se no celular aparecer só 5, a lista
+do celular não chegou.
 
 ## O que o projeto NÃO usa (e já pareceu que usava)
 

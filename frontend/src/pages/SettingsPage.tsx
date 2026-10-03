@@ -12,6 +12,7 @@ import { PersonaSection } from "@/components/settings/PersonaSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
+import { RemindersSection } from "@/components/settings/RemindersSection";
 
 const TABS = [
   { key: "appearance", label: "Aparência", el: <AppearanceSection /> },
@@ -22,6 +23,7 @@ const TABS = [
   { key: "voice", label: "Voz", el: <VoiceSection /> },
   { key: "persona", label: "Personalidade", el: <PersonaSection /> },
   { key: "sandbox", label: "Sandbox", el: <SandboxSection /> },
+  { key: "reminders", label: "Lembretes", el: <RemindersSection /> },
   { key: "github", label: "GitHub", el: <GitHubSection /> },
   { key: "account", label: "Conta", el: <AccountSection /> },
   { key: "backup", label: "Backup", el: <BackupSection /> },

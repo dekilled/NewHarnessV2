@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import quick
+import reminders  # registers the reminder tools
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
@@ -493,6 +494,8 @@ async def chat(sid: str, body: ChatIn):
                             else:
                                 o = lumna_tools.Outcome("Erro: o celular não respondeu a tempo.", "O celular não respondeu", status="error")
                         elif allowed:
+                            # Reminders read the user's UTC offset from the page's clock.
+                            reminders.CLIENT_OFFSET.set(reminders.offset_from(body.client_now))
                             try:
                                 o = await tool.run(c.args)
                             except Exception as e:

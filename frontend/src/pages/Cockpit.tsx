@@ -13,6 +13,7 @@ import { CommandPalette } from "@/components/shell/CommandPalette";
 import { ChatView } from "@/components/chat/ChatView";
 import { WorkspaceView } from "@/components/workspace/WorkspaceView";
 import { MobileShell } from "@/components/mobile/MobileShell";
+import { useReminderSync } from "@/lib/reminders";
 
 const DesktopShell = () => {
   const { panels, mode } = useApp();
@@ -54,6 +55,7 @@ const DesktopShell = () => {
 
 export default function Cockpit() {
   const isMobile = useIsMobile();
+  useReminderSync();
   return (
     <>
       {isMobile ? <MobileShell /> : <DesktopShell />}

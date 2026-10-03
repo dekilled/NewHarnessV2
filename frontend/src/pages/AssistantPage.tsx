@@ -3,6 +3,7 @@ import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-rea
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { remindersChanged } from "@/lib/reminders";
 import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
@@ -119,6 +120,7 @@ const Assistant = () => {
           const t = ev.tool;
           runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
         } else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
+          if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
           const t: ToolUse = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
           patch((a) => ({ ...a, tools: a.tools.map((o) => (o.id === t.id ? t : o)) }));
         } else if (ev.type === "error") patch((a) => ({ ...a, error: ev.error }));
@@ -139,7 +141,7 @@ const Assistant = () => {
   /**
    * Listen → answer (spoken as it comes) → then:
    *  - an app/link to open: it opens after she finished speaking, and the panel closes;
-   *  - a phone action that worked (flashlight, timer…): the panel closes after she spoke;
+   *  - a phone action or a reminder that worked (flashlight, timer…): the panel closes after she spoke;
    *  - something failed: the panel stays and listens again, to fix it;
    *  - just talk: it listens once more for a follow-up (silence closes it).
    * A tap while she speaks cuts the speech and goes on.
@@ -191,7 +193,7 @@ const Assistant = () => {
           continue; // listen again to fix it
         }
         const phone = new Set(clientTools());
-        const acted = res.tools.filter((t) => phone.has(t.name));
+        const acted = res.tools.filter((t) => phone.has(t.name) || t.name === "create_reminder" || t.name === "cancel_reminder");
         if (acted.length && acted.every((t) => t.status === "ok")) {
           close();
           break;
