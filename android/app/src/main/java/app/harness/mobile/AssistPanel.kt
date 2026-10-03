@@ -118,6 +118,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         port = appPort
         view.postWebMessage(WebMessage(MainActivity.CHANNEL_HELLO, arrayOf(pagePort)), Uri.parse(HarnessService.BASE_URL))
         sendTools() // unasked too: a query the page sent on an older channel may have been lost
+        send(JSONObject().put("type", "voice").put("stt", voice.sttAvailable))
     }
 
     private fun sendTools() = send(JSONObject().put("type", "tools").put("names", JSONArray(DeviceTools.NAMES)))

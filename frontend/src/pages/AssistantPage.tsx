@@ -76,6 +76,7 @@ const Assistant = () => {
   const speech = useRef<SpeechQueue | null>(null);
   const running = useRef(false);
   const typingRef = useRef(false);
+  const autoTyping = useRef(false); // typing because no recognizer was known yet (not the user's choice)
   typingRef.current = typing;
 
   useEffect(() => {
@@ -221,7 +222,10 @@ const Assistant = () => {
   useEffect(() => {
     if (!engine) {
       // The app says which recognizer it has a moment after the page loads; without any, type.
-      const t = setTimeout(() => setTyping(true), 1500);
+      const t = setTimeout(() => {
+        autoTyping.current = true;
+        setTyping(true);
+      }, 4000);
       const off = onNativeMessage((m) => {
         if (m.type === "assist-shown" && !running.current) fresh();
       });
@@ -229,6 +233,12 @@ const Assistant = () => {
         clearTimeout(t);
         off();
       };
+    }
+    // The recognizer showed up after the keyboard was offered for lack of one: back to listening.
+    if (autoTyping.current) {
+      autoTyping.current = false;
+      typingRef.current = false;
+      setTyping(false);
     }
     const t = setTimeout(() => converse(), 150);
     const off = onNativeMessage((m) => {
@@ -272,6 +282,7 @@ const Assistant = () => {
     }
   };
   const toKeyboard = () => {
+    autoTyping.current = false;
     setTyping(true);
     current.current?.cancel();
     speech.current?.stop();

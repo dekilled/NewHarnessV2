@@ -13,6 +13,7 @@ import type { Skill } from "@/lib/types";
 import { toast } from "@/components/ui/sonner";
 import { errMsg, uploadAttachment } from "@/lib/api";
 import { transcribe } from "@/lib/voice";
+import { listen, useVoiceEngine, type Engine, type Listening } from "@/lib/voiceMode";
 import { FileChip } from "@/components/common/FileViewer";
 import { ComposerInput, ComposerInputHandle, TOUCH } from "./ComposerInput";
 
@@ -83,12 +84,26 @@ export const IMAGE_CMD = /^\/imagem(\s+|$)/i;
 const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 const RECORD_TYPE = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => CAN_RECORD && MediaRecorder.isTypeSupported(t));
 
-type Rec = { state: "idle" } | { state: "recording"; recorder: MediaRecorder } | { state: "transcribing" };
+type Rec = { state: "idle" } | { state: "recording"; recorder?: MediaRecorder; live?: Listening } | { state: "transcribing" };
 
-// Mic: records while on, then the transcription is appended to the text for review before sending.
-const useDictation = (onText: (t: string) => void) => {
+// Mic: the text heard is appended to the message for review before sending. The device's own
+// recognition when there is one (Android app: the system recognizer; browser: its SpeechRecognition),
+// live and free; otherwise records until tapped again and transcribes with Fish Audio.
+const useDictation = (onText: (t: string) => void, engine: Engine | null) => {
   const [rec, setRec] = useState<Rec>({ state: "idle" });
+  const startLive = (e: Engine) => {
+    const live = listen(e, {});
+    setRec({ state: "recording", live });
+    live.done
+      .then((r) => {
+        if (r.cancelled) return;
+        r.text.trim() ? onText(r.text.trim()) : toast.message("Não entendi nada");
+      })
+      .catch((err) => toast.error(errMsg(err)))
+      .finally(() => setRec({ state: "idle" }));
+  };
   const start = async () => {
+    if (engine === "native" || engine === "browser") return startLive(engine);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -115,7 +130,10 @@ const useDictation = (onText: (t: string) => void) => {
     recorder.start();
     setRec({ state: "recording", recorder });
   };
-  const toggle = () => (rec.state === "recording" ? rec.recorder.stop() : rec.state === "idle" && start());
+  const toggle = () => {
+    if (rec.state === "recording") rec.live ? rec.live.finish() : rec.recorder?.stop();
+    else if (rec.state === "idle") start();
+  };
   return { rec, toggle };
 };
 
@@ -128,10 +146,11 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
   const input = useRef<ComposerInputHandle | null>(null);
+  const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
   const { rec, toggle: toggleMic } = useDictation((t) => {
     setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
     input.current?.focus();
-  });
+  }, voiceEngine);
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<Pending[]>([]);
@@ -291,7 +310,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
           )}
           {mode === "workspace" && activeFile && <span className="ml-1 min-w-0 text-[11px] font-mono text-cyan-300/80 truncate max-w-[140px]" data-testid="composer-active-file" title={activeFile}>@{activeFile.split("/").pop()}</span>}
           <span className="flex-1" />
-          {CAN_RECORD && settings?.voice.has_key && (
+          {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.has_key)) && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
               aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
               className={`${icon} transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>

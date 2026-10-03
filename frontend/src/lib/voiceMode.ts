@@ -23,12 +23,21 @@ if (IN_ANDROID_APP) {
     watchers.forEach((w) => w());
   });
   runNativeAction("voice-query");
+  // The answer can be lost when the native channel reconnects: ask again until it comes.
+  for (const ms of [1000, 3000]) setTimeout(() => nativeStt === null && runNativeAction("voice-query"), ms);
 }
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
-export const pickEngine = (fishKey: boolean): Engine | null =>
-  IN_ANDROID_APP && nativeStt ? "native" : !IN_ANDROID_APP && SR ? "browser" : fishKey && CAN_RECORD ? "fish" : null;
+/** In the Android app the system recognizer, unless the app said it has none (not merely "not
+ * answered yet": then null, and the page waits); in a browser its own recognition; Fish otherwise. */
+export const pickEngine = (fishKey: boolean): Engine | null => {
+  if (IN_ANDROID_APP) {
+    if (nativeStt) return "native";
+    return nativeStt === false && fishKey && CAN_RECORD ? "fish" : null;
+  }
+  return SR ? "browser" : fishKey && CAN_RECORD ? "fish" : null;
+};
 
 /** The engine voice mode would use now (re-renders when the Android app answers). */
 export const useVoiceEngine = (fishKey: boolean) => {

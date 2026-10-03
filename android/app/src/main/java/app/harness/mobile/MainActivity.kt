@@ -379,6 +379,9 @@ class MainActivity : Activity() {
         nativePort?.close()
         nativePort = appPort
         view.postWebMessage(WebMessage(CHANNEL_HELLO, arrayOf(pagePort)), Uri.parse(HarnessService.BASE_URL))
+        // Unasked too: a query the page sent on an older channel may have been lost.
+        sendToPage(JSONObject().put("type", "voice").put("stt", SystemRecognizer.find(this) != null))
+        sendToPage(JSONObject().put("type", "tools").put("names", org.json.JSONArray(DeviceTools.NAMES)))
     }
 
     private fun runNativeAction(action: String) {
