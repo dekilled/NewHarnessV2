@@ -3,7 +3,7 @@ import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-rea
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
-import { clientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speakReply, stopReply, useVoiceEngine, type Listening } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { Markdown } from "@/components/chat/Markdown";
@@ -11,34 +11,18 @@ import { ToolTrail } from "@/components/chat/ToolTrail";
 import type { ToolUse } from "@/lib/types";
 
 // The assistant panel over any app (Android: assistant gesture / "Falar com Lumna", see AssistPanel.kt).
-// It listens right away, answers in a short chat kept in the "Assistente" session, speaks the answer
+// It listens right away, answers in a short chat (a new "Assistente" session per opening), speaks the answer
 // and listens once more for a follow-up; silence, a tap outside or an app opened by a tool closes it.
 type Phase = "listening" | "thinking" | "speaking" | "idle";
 type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
 
-const SESSION_KEY = "lumna.assistant.session";
 // Tools that put another screen in front: the panel gets out of the way when they work.
 const LAUNCHERS = new Set(["open_app", "open_link", "add_calendar_event", "open_settings"]);
 const close = () => runNativeAction("assist-close");
 
-const assistantSession = async () => {
-  const known = (() => {
-    try {
-      return localStorage.getItem(SESSION_KEY);
-    } catch {
-      return null;
-    }
-  })();
-  const { data } = await api.get<{ id: string }[]>("/sessions", { params: { project_id: "none" } });
-  if (known && data.some((s) => s.id === known)) return known;
-  const created = await api.post<{ id: string }>("/sessions", { title: "Assistente", mode: "chat" });
-  try {
-    localStorage.setItem(SESSION_KEY, created.data.id);
-  } catch {
-    /* remembered next time, then */
-  }
-  return created.data.id;
-};
+// Each opening of the panel is a new conversation: its own "Assistente" session (kept, to continue in
+// the app), created only when something is actually said.
+const newSession = async () => (await api.post<{ id: string }>("/sessions", { title: "Assistente", mode: "chat" })).data.id;
 
 export default function AssistantPage() {
   const { user } = useAuth();
@@ -88,18 +72,27 @@ const Assistant = () => {
 
   useEffect(() => {
     api.get("/settings").then(({ data }) => setFishKey(!!data.voice?.has_key)).catch(() => {});
-    assistantSession().then((id) => (sid.current = id)).catch((e) => setError(errMsg(e)));
+  }, []);
+
+  /** The panel opened again: what was on screen belongs to the last conversation. */
+  const fresh = useCallback(() => {
+    sid.current = null;
+    setAnswer(null);
+    setHeard("");
+    setDraft("");
+    setError("");
+    setOffered((offeredRef.current = null));
   }, []);
 
   /** Sends one message and follows the answer (tools included); null if it failed. */
   const ask = useCallback(async (text: string) => {
-    const id = sid.current ?? (sid.current = await assistantSession());
+    const id = sid.current ?? (sid.current = await newSession());
     let result: { id: string; content: string; launched: boolean } | null = null;
     let launched = false;
     setAnswer({ id: "", content: "", tools: [], streaming: true });
     const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
     try {
-      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: clientTools(), client_now: localNow() }, (ev) => {
+      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow() }, (ev) => {
         if (ev.type === "meta") setOffered((offeredRef.current = ev.tools ?? []));
         else if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
         else if (ev.type === "rewrite") patch((a) => ({ ...a, content: ev.content }));
@@ -181,17 +174,25 @@ const Assistant = () => {
     if (!engine) {
       // The app says which recognizer it has a moment after the page loads; without any, type.
       const t = setTimeout(() => setTyping(true), 1500);
-      return () => clearTimeout(t);
+      const off = onNativeMessage((m) => {
+        if (m.type === "assist-shown" && !running.current) fresh();
+      });
+      return () => {
+        clearTimeout(t);
+        off();
+      };
     }
     const t = setTimeout(() => converse(), 150);
     const off = onNativeMessage((m) => {
-      if (m.type === "assist-shown" && !running.current) converse();
+      if (m.type !== "assist-shown" || running.current) return;
+      fresh();
+      converse();
     });
     return () => {
       clearTimeout(t);
       off();
     };
-  }, [engine, converse]);
+  }, [engine, converse, fresh]);
 
   useEffect(() => () => {
     current.current?.cancel();

@@ -13,6 +13,25 @@ if (IN_ANDROID_APP) {
 /** Phone tools this app can run (none in a browser, or in an older app without them). */
 export const clientTools = () => available;
 
+/** clientTools(), asking the app again first when the list is still empty: its first reply can be
+ * lost when the native channel reconnects (the assistant panel), and then every answer went out
+ * without the phone tools. Waits at most a moment; an older app without tools never answers. */
+export const readyClientTools = () =>
+  new Promise<string[]>((resolve) => {
+    if (!IN_ANDROID_APP || available.length) return resolve(available);
+    const timer = setTimeout(() => {
+      off();
+      resolve(available);
+    }, 1200);
+    const off = onNativeMessage((m) => {
+      if (m.type !== "tools") return;
+      clearTimeout(timer);
+      off();
+      resolve(m.names);
+    });
+    runNativeAction("tools-query");
+  });
+
 export type DeviceResult = { ok: boolean; summary: string; content: string };
 
 export const runDeviceTool = (id: string, name: string, args: Record<string, unknown>) =>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { readyClientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
@@ -133,7 +133,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     }
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
-        client_tools: clientTools(), client_now: localNow() }, (ev) => {
+        client_tools: await readyClientTools(), client_now: localNow() }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));

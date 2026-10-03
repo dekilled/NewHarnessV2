@@ -117,7 +117,10 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         port?.close()
         port = appPort
         view.postWebMessage(WebMessage(MainActivity.CHANNEL_HELLO, arrayOf(pagePort)), Uri.parse(HarnessService.BASE_URL))
+        sendTools() // unasked too: a query the page sent on an older channel may have been lost
     }
+
+    private fun sendTools() = send(JSONObject().put("type", "tools").put("names", JSONArray(DeviceTools.NAMES)))
 
     private fun send(message: JSONObject) {
         port?.postMessage(WebMessage(message.toString()))
@@ -134,7 +137,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
                 val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
                 voice.speak(json.optString("id"), json.optString("text"))
             }
-            action == "tools-query" -> send(JSONObject().put("type", "tools").put("names", JSONArray(DeviceTools.NAMES)))
+            action == "tools-query" -> sendTools()
             action == "voice-query" -> send(JSONObject().put("type", "voice").put("stt", voice.sttAvailable))
             action == "stt-start" -> if (!voice.listen(MainActivity.VOICE_LANGUAGE)) {
                 // No microphone permission yet: it can only be asked from the app.
@@ -152,8 +155,11 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         }
     }
 
-    /** The panel came (back) on screen: the page starts listening. */
-    fun shown() = send(JSONObject().put("type", "assist-shown"))
+    /** The panel came (back) on screen: the page starts a new conversation and listens. */
+    fun shown() {
+        sendTools()
+        send(JSONObject().put("type", "assist-shown"))
+    }
 
     /** Off screen: stop the microphone and the voice. */
     fun hidden() {
