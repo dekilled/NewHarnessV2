@@ -116,7 +116,8 @@ export const EditorPane = () => {
   };
 
   const tabBar = openFiles.length > 0 && (
-    <div className="h-8 flex items-stretch border-b border-slate-800 bg-slate-950/40 overflow-x-auto overflow-y-hidden thin-scroll shrink-0" data-testid="editor-tabs" role="tablist">
+    <div className="h-8 flex items-stretch border-b border-slate-800 bg-slate-950/40 overflow-x-auto overflow-y-hidden no-scrollbar shrink-0" data-testid="editor-tabs" role="tablist"
+      onWheel={(e) => { if (!e.deltaX && e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}>
       {openFiles.map((p, i) => {
         const active = p === activeFile;
         const tabDirty = isDirty(entries[p]);

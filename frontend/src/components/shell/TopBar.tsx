@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { LogOut, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { LogOut, MonitorDown, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { useInstallPrompt } from "@/lib/pwa";
 import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
@@ -28,6 +29,7 @@ const PanelToggle = ({ k, icon: Icon, label }: { k: "left" | "right" | "bottom";
 export const TopBar = () => {
   const { activeProject, mode, routeFor } = useApp();
   const { user, logout } = useAuth();
+  const { canInstall, install } = useInstallPrompt();
   const r = routeFor(mode, true);
   const m = MODES[mode];
   return (
@@ -51,6 +53,16 @@ export const TopBar = () => {
           <span className="text-slate-600">@ {r.provider}</span>
         </div>
         <PanelToggle k="right" icon={PanelRight} label="Contexto RAG" />
+        {canInstall && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button data-testid="install-app-btn" onClick={install} className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs text-indigo-200 hover:text-white hover:bg-indigo-500/20 border border-indigo-500/30 transition-colors">
+                <MonitorDown className="w-4 h-4" /> <span className="hidden xl:inline">Instalar</span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Instalar o LUMNA como app no computador</TooltipContent>
+          </Tooltip>
+        )}
         <Link to="/config" data-testid="open-settings-link" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
           <Settings2 className="w-4 h-4" />
         </Link>

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare } from "lucide-react";
+import { Code2, Download, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 import { MODES } from "@/lib/modes";
 import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
+import { useInstallPrompt } from "@/lib/pwa";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MobileChromeContext } from "./MobileChrome";
 import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
@@ -54,6 +55,13 @@ const AndroidAppMenu = () => (
 
 const NeedProject = () => <div className="p-6 text-sm text-slate-500">Selecione um projeto na aba Projetos.</div>;
 
+// Only in a phone browser that offers installing LUMNA (never inside the Android app).
+const InstallButton = () => {
+  const { canInstall, install } = useInstallPrompt();
+  if (!canInstall) return null;
+  return <button data-testid="mobile-install-app-btn" aria-label="Instalar app" onClick={install} className="w-11 h-11 grid place-items-center text-indigo-300"><Download className="w-4 h-4" /></button>;
+};
+
 export const MobileShell = () => {
   const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen } = useApp();
   const { logout } = useAuth();
@@ -91,6 +99,7 @@ export const MobileShell = () => {
           </button>
           <div className="ml-auto flex items-center">
             <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-slate-400"><Search className="w-4 h-4" /></button>
+            <InstallButton />
             <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
             <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>
             {IN_ANDROID_APP && <AndroidAppMenu />}

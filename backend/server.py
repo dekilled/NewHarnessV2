@@ -56,7 +56,9 @@ if FRONTEND_DIST and (FRONTEND_DIST / "index.html").is_file():
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         target = (FRONTEND_DIST / path).resolve()
         if path and target.is_file() and FRONTEND_DIST in target.parents:
-            return FileResponse(target)
+            # The service worker and manifest must be revalidated so app updates reach installed copies.
+            fresh = path in ("sw.js", "manifest.json")
+            return FileResponse(target, headers={"Cache-Control": "no-cache"} if fresh else None)
         return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
 
