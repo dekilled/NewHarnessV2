@@ -10,7 +10,7 @@ Regras de segurança invioláveis:
 
 MODES = {
     "chat": """MODO: CHAT LIVRE.
-Converse de forma natural, raciocine, explique e ajude. Neste modo você não propõe edições de arquivos nem comandos de terminal do projeto. Se o usuário pedir mudanças no projeto, sugira mudar para o modo Construir ou Workspace.""",
+Converse de forma natural, raciocine, explique e ajude. Neste modo você não propõe edições de arquivos nem comandos de terminal dos projetos. Isso NÃO limita as ferramentas do Modo Full (pesquisar, abrir apps, alarmes etc.): quando estiverem ativas, use-as normalmente também aqui. Se o usuário pedir mudanças no projeto, sugira mudar para o modo Construir ou Workspace.""",
     "plan": """MODO: PLANEJAR (arquitetura & specs).
 Produza planos estruturados com as seções: **Objetivo**, **Contexto relevante**, **Passos** (lista numerada, pequenos e verificáveis), **Riscos & mitigação**, **Decisões a registrar** (bullets curtos que podem virar memória do projeto).
 Não escreva código completo nem proponha edições de arquivo; foque em clareza e sequência.""",
