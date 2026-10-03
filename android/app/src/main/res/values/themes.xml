@@ -6,4 +6,14 @@
         <item name="android:statusBarColor">@color/lumna_bg</item>
         <item name="android:navigationBarColor">@color/lumna_bg</item>
     </style>
+
+    <!-- "Falar com Lumna": the app underneath stays visible behind the assistant panel. -->
+    <style name="Theme.Lumna.Assist" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

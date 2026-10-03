@@ -1,0 +1,271 @@
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import { api, errMsg, streamChat } from "@/lib/api";
+import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { clientTools, localNow, runDeviceTool } from "@/lib/deviceTools";
+import { listen, speakReply, stopReply, useVoiceEngine, type Listening } from "@/lib/voiceMode";
+import { Crystal, Wordmark } from "@/components/common/Brand";
+import { Markdown } from "@/components/chat/Markdown";
+import { ToolTrail } from "@/components/chat/ToolTrail";
+import type { ToolUse } from "@/lib/types";
+
+// The assistant panel over any app (Android: assistant gesture / "Falar com Lumna", see AssistPanel.kt).
+// It listens right away, answers in a short chat kept in the "Assistente" session, speaks the answer
+// and listens once more for a follow-up; silence, a tap outside or an app opened by a tool closes it.
+type Phase = "listening" | "thinking" | "speaking" | "idle";
+type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; streaming: boolean };
+
+const SESSION_KEY = "lumna.assistant.session";
+// Tools that put another screen in front: the panel gets out of the way when they work.
+const LAUNCHERS = new Set(["open_app", "open_link", "add_calendar_event", "open_settings"]);
+const close = () => runNativeAction("assist-close");
+
+const assistantSession = async () => {
+  const known = (() => {
+    try {
+      return localStorage.getItem(SESSION_KEY);
+    } catch {
+      return null;
+    }
+  })();
+  const { data } = await api.get<{ id: string }[]>("/sessions", { params: { project_id: "none" } });
+  if (known && data.some((s) => s.id === known)) return known;
+  const created = await api.post<{ id: string }>("/sessions", { title: "Assistente", mode: "chat" });
+  try {
+    localStorage.setItem(SESSION_KEY, created.data.id);
+  } catch {
+    /* remembered next time, then */
+  }
+  return created.data.id;
+};
+
+export default function AssistantPage() {
+  const { user } = useAuth();
+  useEffect(() => {
+    document.documentElement.classList.add("assist-page");
+    return () => document.documentElement.classList.remove("assist-page");
+  }, []);
+  if (user === null) return null;
+  if (!user) {
+    return (
+      <Sheet>
+        <p className="text-sm text-slate-300 py-2" data-testid="assist-login">Entre no LUMNA primeiro para usar o assistente.</p>
+        <button onClick={() => runNativeAction("assist-open-app")} className="w-full h-11 rounded-lg bg-indigo-600 text-white text-sm font-medium">Abrir o LUMNA</button>
+      </Sheet>
+    );
+  }
+  return <Assistant />;
+}
+
+const Sheet = ({ children }: { children: React.ReactNode }) => (
+  <div className="fixed inset-0 flex flex-col justify-end" data-testid="assist-page">
+    <div className="flex-1" onClick={close} data-testid="assist-backdrop" />
+    <div className="rounded-t-3xl border-t border-x border-indigo-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_-12px_50px_-10px_rgba(99,102,241,0.35)] px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
+      {children}
+    </div>
+  </div>
+);
+
+const Assistant = () => {
+  const [fishKey, setFishKey] = useState(false);
+  const engine = useVoiceEngine(fishKey);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [heard, setHeard] = useState("");
+  const [level, setLevel] = useState(0);
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const sid = useRef<string | null>(null);
+  const current = useRef<Listening | null>(null);
+  const running = useRef(false);
+  const typingRef = useRef(false);
+  typingRef.current = typing;
+
+  useEffect(() => {
+    api.get("/settings").then(({ data }) => setFishKey(!!data.voice?.has_key)).catch(() => {});
+    assistantSession().then((id) => (sid.current = id)).catch((e) => setError(errMsg(e)));
+  }, []);
+
+  /** Sends one message and follows the answer (tools included); null if it failed. */
+  const ask = useCallback(async (text: string) => {
+    const id = sid.current ?? (sid.current = await assistantSession());
+    let result: { id: string; content: string; launched: boolean } | null = null;
+    let launched = false;
+    setAnswer({ id: "", content: "", tools: [], streaming: true });
+    const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
+    try {
+      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: clientTools(), client_now: localNow() }, (ev) => {
+        if (ev.type === "delta") patch((a) => ({ ...a, content: a.content + ev.content }));
+        else if (ev.type === "tool_start") patch((a) => ({ ...a, tools: [...a.tools, ev.tool] }));
+        else if (ev.type === "tool_client") {
+          runDeviceTool(ev.tool.id, ev.tool.name, ev.tool.args).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: ev.tool.id, ...r }).catch(() => {}));
+        } else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
+          const t: ToolUse = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
+          if (ev.type === "tool_end" && t.status === "ok" && LAUNCHERS.has(t.name)) launched = true;
+          patch((a) => ({ ...a, tools: a.tools.map((o) => (o.id === t.id ? t : o)) }));
+        } else if (ev.type === "error") patch((a) => ({ ...a, error: ev.error }));
+        else if (ev.type === "done") {
+          patch((a) => ({ ...a, id: ev.message.id, content: ev.message.content, streaming: false }));
+          result = { id: ev.message.id, content: ev.message.content, launched };
+        }
+      });
+    } catch (e) {
+      patch((a) => ({ ...a, error: errMsg(e) }));
+    }
+    patch((a) => ({ ...a, streaming: false }));
+    return result as { id: string; content: string; launched: boolean } | null;
+  }, []);
+
+  /** Listen → answer → speak → listen once more; ends idle (silence closes the panel). */
+  const converse = useCallback(async (firstText?: string) => {
+    if (running.current) return;
+    running.current = true;
+    setError("");
+    try {
+      let text = firstText ?? "";
+      for (let turn = 0; turn < 20; turn++) {
+        if (!text) {
+          if (!engine || typingRef.current) break;
+          setHeard("");
+          setLevel(0);
+          setPhase("listening");
+          const l = listen(engine, { onPartial: setHeard, onLevel: setLevel });
+          current.current = l;
+          let r;
+          try {
+            r = await l.done;
+          } finally {
+            current.current = null;
+          }
+          if (r.cancelled) break;
+          text = r.text.trim();
+          if (!text) {
+            if (!typingRef.current) close(); // nothing said: the panel goes away, like the system assistant
+            break;
+          }
+        }
+        setHeard(text);
+        setPhase("thinking");
+        const res = await ask(text);
+        text = "";
+        if (!res) break;
+        if (res.launched) {
+          close();
+          break;
+        }
+        if (res.content.trim()) {
+          setPhase("speaking");
+          await speakReply(res.id, res.content, fishKey).catch(() => {});
+        }
+        if (typingRef.current) break;
+      }
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      running.current = false;
+      setPhase("idle");
+      setLevel(0);
+    }
+  }, [ask, engine, fishKey]);
+
+  // Starts listening as soon as the panel opens (and again whenever the system shows it again).
+  useEffect(() => {
+    if (!engine) {
+      // The app says which recognizer it has a moment after the page loads; without any, type.
+      const t = setTimeout(() => setTyping(true), 1500);
+      return () => clearTimeout(t);
+    }
+    const t = setTimeout(() => converse(), 150);
+    const off = onNativeMessage((m) => {
+      if (m.type === "assist-shown" && !running.current) converse();
+    });
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [engine, converse]);
+
+  useEffect(() => () => {
+    current.current?.cancel();
+    stopReply();
+  }, []);
+
+  const tapOrb = () => {
+    if (phase === "listening") current.current?.finish();
+    else if (phase === "speaking") stopReply();
+    else if (phase === "idle") {
+      setTyping(false);
+      converse();
+    }
+  };
+  const toKeyboard = () => {
+    setTyping(true);
+    current.current?.cancel();
+    stopReply();
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = draft.trim();
+    if (!t || running.current) return;
+    setDraft("");
+    converse(t);
+  };
+
+  const label = error ? error : phase === "listening" ? "Ouvindo…" : phase === "thinking" ? "Pensando…" : phase === "speaking" ? "Falando… toque para parar" : engine ? "Toque para falar" : "Digite sua mensagem";
+  return (
+    <Sheet>
+      <div className="flex items-center gap-2 mb-2">
+        <Crystal size={20} />
+        <Wordmark className="text-[12px] text-slate-300" />
+        <div className="ml-auto flex items-center">
+          <button onClick={() => runNativeAction("assist-open-app")} aria-label="Abrir no app" title="Continuar no app" data-testid="assist-open-app" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
+            <Maximize2 className="w-4 h-4" />
+          </button>
+          <button onClick={close} aria-label="Fechar" data-testid="assist-close" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+      {(heard || answer) && (
+        <div className="max-h-[42vh] overflow-y-auto thin-scroll space-y-2 mb-3" data-testid="assist-exchange">
+          {heard && <p className="text-[15px] text-slate-400 leading-snug" data-testid="assist-heard">{heard}</p>}
+          {answer && (
+            <div className="text-[15px] text-slate-100 leading-relaxed" data-testid="assist-answer">
+              <ToolTrail tools={answer.tools} sessionId={sid.current} />
+              {answer.content ? <Markdown>{answer.content}</Markdown> : answer.streaming && !answer.tools.length ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : null}
+              {answer.error && <p className="text-sm text-rose-300 mt-1">{answer.error}</p>}
+            </div>
+          )}
+        </div>
+      )}
+      {typing ? (
+        <form onSubmit={submit} className="flex items-center gap-2" data-testid="assist-type-form">
+          <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Pergunte ou peça algo…" data-testid="assist-input" enterKeyHint="send"
+            className="flex-1 h-11 rounded-xl bg-slate-950/80 border border-slate-700 px-3 text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500" />
+          {engine && (
+            <button type="button" onClick={() => { setTyping(false); converse(); }} aria-label="Falar" className="w-11 h-11 grid place-items-center rounded-xl text-slate-300 hover:bg-slate-800">
+              <Mic className="w-5 h-5" />
+            </button>
+          )}
+          <button type="submit" disabled={!draft.trim() || phase === "thinking"} aria-label="Enviar" data-testid="assist-send" className="w-11 h-11 grid place-items-center rounded-xl bg-indigo-600 text-white disabled:opacity-40">
+            <SendHorizontal className="w-5 h-5" />
+          </button>
+        </form>
+      ) : (
+        <div className="flex items-center gap-3">
+          <button onClick={toKeyboard} aria-label="Digitar" data-testid="assist-keyboard" className="w-11 h-11 grid place-items-center rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+            <Keyboard className="w-5 h-5" />
+          </button>
+          <button onClick={tapOrb} aria-label={label} data-testid="assist-orb" data-phase={phase} className="relative w-14 h-14 grid place-items-center rounded-full transition-transform duration-100"
+            style={{ transform: `scale(${phase === "listening" ? 1 + level * 0.3 : 1})` }}>
+            <span className={`absolute inset-0 rounded-full blur-lg ${phase === "thinking" || phase === "speaking" ? "animate-pulse" : ""}`} style={{ background: phase === "idle" ? "#64748b33" : "#818cf855" }} />
+            <Crystal size={40} glow={phase === "speaking" ? "#a78bfa" : "#818cf8"} />
+          </button>
+          <div className={`flex-1 text-[12px] leading-snug ${error ? "text-rose-300" : "text-slate-400"}`} data-testid="assist-status">{label}</div>
+        </div>
+      )}
+    </Sheet>
+  );
+};

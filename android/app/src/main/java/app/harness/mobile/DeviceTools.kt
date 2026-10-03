@@ -1,6 +1,5 @@
 package app.harness.mobile
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -23,7 +22,7 @@ import java.util.Calendar
  * (see MainActivity "tool:"), this runs it and the answer goes back the same way. Everything here
  * uses public intents/APIs; nothing reads the user's data from other apps.
  */
-class DeviceTools(private val activity: Activity) {
+class DeviceTools(private val context: Context) {
     class Reply(val ok: Boolean, val summary: String, val content: String = summary)
 
     fun run(name: String, args: JSONObject): Reply = try {
@@ -46,7 +45,7 @@ class DeviceTools(private val activity: Activity) {
     }
 
     private fun launch(intent: Intent, ok: String, missing: String): Reply = try {
-        activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Reply(true, ok)
     } catch (e: ActivityNotFoundException) {
         Reply(false, missing)
@@ -54,11 +53,11 @@ class DeviceTools(private val activity: Activity) {
 
     // ---- apps ----
     private fun installedApps(): List<AppMatcher.App> {
-        val pm = activity.packageManager
+        val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
             .map { AppMatcher.App(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
-            .filter { it.pkg != activity.packageName }
+            .filter { it.pkg != context.packageName }
             .distinctBy { it.pkg }
     }
 
@@ -66,7 +65,7 @@ class DeviceTools(private val activity: Activity) {
         if (name.isBlank()) return Reply(false, "Diga o nome do app")
         return when (val m = AppMatcher.find(name, installedApps())) {
             is AppMatcher.Match.Found -> {
-                val intent = activity.packageManager.getLaunchIntentForPackage(m.app.pkg) ?: return Reply(false, "${m.app.label} não pode ser aberto")
+                val intent = context.packageManager.getLaunchIntentForPackage(m.app.pkg) ?: return Reply(false, "${m.app.label} não pode ser aberto")
                 launch(intent, "Abriu ${m.app.label}", "${m.app.label} não pode ser aberto")
             }
             is AppMatcher.Match.Ambiguous -> Reply(
@@ -138,7 +137,7 @@ class DeviceTools(private val activity: Activity) {
 
     // ---- hardware ----
     private fun flashlight(on: Boolean): Reply {
-        val cameras = activity.getSystemService(CameraManager::class.java)
+        val cameras = context.getSystemService(CameraManager::class.java)
         val id = cameras.cameraIdList.firstOrNull { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
             ?: return Reply(false, "Este aparelho não tem lanterna")
         cameras.setTorchMode(id, on)
@@ -147,12 +146,12 @@ class DeviceTools(private val activity: Activity) {
 
     private fun setBrightness(percent: Int): Reply {
         if (percent !in 0..100) return Reply(false, "Brilho deve ser de 0 a 100%")
-        if (!Settings.System.canWrite(activity)) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${activity.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (!Settings.System.canWrite(context)) {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return Reply(false, "Falta permissão para mudar o brilho",
                 "Abri a tela de permissão \"Modificar configurações do sistema\" do LUMNA. O usuário precisa ativar e pedir de novo.")
         }
-        val resolver = activity.contentResolver
+        val resolver = context.contentResolver
         Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, (percent * 255 / 100).coerceIn(1, 255))
         return Reply(true, "Brilho em $percent%")
@@ -166,7 +165,7 @@ class DeviceTools(private val activity: Activity) {
             "notification", "notificacao", "notificacoes" -> AudioManager.STREAM_NOTIFICATION to "das notificações"
             else -> AudioManager.STREAM_MUSIC to "da mídia"
         }
-        val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = audio.getStreamMaxVolume(type)
         audio.setStreamVolume(type, (percent * max + 50) / 100, AudioManager.FLAG_SHOW_UI)
         return Reply(true, "Volume $label em $percent%")

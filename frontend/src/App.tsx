@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import Cockpit from "@/pages/Cockpit";
 import SettingsPage from "@/pages/SettingsPage";
 import LoginPage from "@/pages/LoginPage";
+import AssistantPage from "@/pages/AssistantPage";
 
 const Protected = ({ children }: { children: ReactElement }) => {
   const { user } = useAuth();
@@ -28,6 +29,7 @@ const AppRouter = () => {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/assistant" element={<AssistantPage />} />
       <Route path="/" element={<Protected><Cockpit /></Protected>} />
       <Route path="/config" element={<Protected><SettingsPage /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />

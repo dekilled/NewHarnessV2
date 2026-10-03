@@ -1,7 +1,7 @@
 package app.harness.mobile
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -18,26 +18,28 @@ import java.util.Locale
  * detected by itself) and the system text-to-speech, driven by the page through the native channel.
  * Replies: stt-ready, stt-level, stt-partial, stt-final (text may be empty), stt-error; tts-end.
  */
-class VoiceBridge(private val activity: Activity, private val send: (JSONObject) -> Unit) {
+class VoiceBridge(private val context: Context, private val send: (JSONObject) -> Unit) {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: Pair<String, String>? = null
     private var lastLevel = 0L
 
-    val sttAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(activity)
+    val sttAvailable: Boolean get() = SystemRecognizer.find(context) != null
 
     private fun msg(type: String) = JSONObject().put("type", type)
 
     /** Returns false when the microphone permission still has to be asked (the page retries after it). */
     fun listen(language: String): Boolean {
-        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!sttAvailable) {
-            send(msg("stt-error").put("message", activity.getString(R.string.voice_no_recognizer)))
+            send(msg("stt-error").put("message", context.getString(R.string.voice_no_recognizer)))
             return true
         }
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(activity).apply { setRecognitionListener(listener) }
+        // The system's real recognizer, named explicitly: when LUMNA is the default assistant, the
+        // "default" one is LUMNA's own (a relay, see LumnaRecognitionService).
+        recognizer = SpeechRecognizer.createSpeechRecognizer(context, SystemRecognizer.find(context)).apply { setRecognitionListener(listener) }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
@@ -84,10 +86,10 @@ class VoiceBridge(private val activity: Activity, private val send: (JSONObject)
                 // Nothing (understandable) was said: an empty result, the page decides what to do.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> send(msg("stt-final").put("text", ""))
                 SpeechRecognizer.ERROR_CLIENT -> Unit // after cancel()
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> send(msg("stt-error").put("message", activity.getString(R.string.no_mic_permission)))
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> send(msg("stt-error").put("message", context.getString(R.string.no_mic_permission)))
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
-                    send(msg("stt-error").put("message", activity.getString(R.string.voice_network)))
-                else -> send(msg("stt-error").put("message", activity.getString(R.string.voice_failed, error)))
+                    send(msg("stt-error").put("message", context.getString(R.string.voice_network)))
+                else -> send(msg("stt-error").put("message", context.getString(R.string.voice_failed, error)))
             }
         }
     }
@@ -95,7 +97,7 @@ class VoiceBridge(private val activity: Activity, private val send: (JSONObject)
     fun speak(id: String, text: String) {
         if (tts == null) {
             // The engine starts asynchronously; what arrives before it is ready waits in pendingSpeech.
-            tts = TextToSpeech(activity) { status ->
+            tts = TextToSpeech(context) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
                 val waiting = pendingSpeech
                 pendingSpeech = null

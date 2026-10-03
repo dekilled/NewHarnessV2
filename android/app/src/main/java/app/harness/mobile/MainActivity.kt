@@ -638,7 +638,7 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private companion object {
+    companion object {
         const val CHANNEL_HELLO = "harness-app-port"
         const val REQUEST_FILE = 42
         const val REQUEST_MIC = 43
