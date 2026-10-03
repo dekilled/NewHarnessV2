@@ -52,6 +52,8 @@ const Sheet = ({ children }: { children: React.ReactNode }) => (
 const Assistant = () => {
   const [fishKey, setFishKey] = useState(false);
   const engine = useVoiceEngine(fishKey);
+  const fishRef = useRef(false);
+  fishRef.current = fishKey;
   const [phase, setPhase] = useState<Phase>("idle");
   const [heard, setHeard] = useState("");
   const [level, setLevel] = useState(0);
@@ -101,10 +103,11 @@ const Assistant = () => {
           const cue = LAUNCHERS.has(t.name) ? launchCue(t.name, t.args) : "";
           if (!cue) go();
           else {
-            // The app will cover the panel before the answer comes: say what's happening first.
+            // The app will cover the panel before the answer comes: say what's happening first, in the
+            // Lumna's own voice (Fish when set up); a slow voice never holds the app more than 2.5 s.
             patch((a) => ({ ...a, content: a.content.trim() ? a.content : cue }));
             const wait = new Promise((r) => setTimeout(r, 2500));
-            Promise.race([Promise.all([speakReply(`cue-${t.id}`, cue, false), new Promise((r) => setTimeout(r, LAUNCH_DELAY_MS))]), wait]).catch(() => {}).then(go);
+            Promise.race([Promise.all([speakReply(`cue-${t.id}`, cue, fishRef.current), new Promise((r) => setTimeout(r, LAUNCH_DELAY_MS))]), wait]).catch(() => {}).then(go);
           }
         } else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           const t: ToolUse = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
