@@ -161,9 +161,12 @@ A lista fica em Configurações → Lembretes.
   voz leva até começar a soar.
 - No AIO a fala começa **na primeira frase**, enquanto o resto da resposta ainda está chegando.
 
-O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas: **2 da web + 3 de
-lembretes + 9 do celular = 14** (no PC, sem as do celular: 5). Se no celular aparecer só 5, a lista
-do celular não chegou.
+O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas:
+- **no celular:** 2 da web + 3 de lembretes + 4 das lâmpadas + 9 do celular = **18**. Se aparecer só 9,
+  a lista do celular não chegou;
+- **no PC:** 2 da web + 3 de lembretes + 4 das lâmpadas + 5 do PC = **14**.
+
+(Ferramentas desligadas em Configurações → Sandbox saem da conta.)
 
 ## O que o projeto NÃO usa (e já pareceu que usava)
 
