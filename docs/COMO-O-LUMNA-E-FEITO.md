@@ -48,6 +48,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
+  | `pc_actions.py` | ações no computador (G7): desligar/reiniciar, bloquear, volume, abrir programas/links, notificar |
   | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
   | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
   | `llm.py` | fala com o provider de IA (formato OpenAI) |
@@ -115,6 +116,17 @@ Cada abertura do AIO é uma sessão nova, marcada como "do assistente":
 - **Você responde de volta no AIO:** vira conversa de verdade e vai para a barra lateral.
 - **"Abrir como conversa"** (no registro) e **⤢ "Continuar no app"** (no AIO) fazem isso na hora; o ⤢
   ainda abre o app já nessa conversa.
+
+## Ações do PC
+
+Quando o backend roda **direto no computador** (Linux, Windows ou macOS), a Emma ganha 5 ferramentas
+`pc_*`: desligar/reiniciar (agora ou com timer) e cancelar, bloquear a tela, volume/mudo, abrir um
+programa instalado (aceita nome aproximado e apelidos como "vscode") ou um link, e mostrar uma
+notificação. É uma **lista fechada** de comandos do sistema, nunca um shell livre, e **cada uma pede
+confirmação** (Permitir/Negar), o que dá para afrouxar em Configurações → Sandbox.
+
+Não aparecem no celular (lá o backend está no Android) nem num container Docker (agiriam no servidor).
+`LUMNA_PC_ACTIONS=1` ou `0` força ligar/desligar.
 
 ## Lembretes
 

@@ -20,6 +20,7 @@ SETTINGS = {
     "tela": "tela", "localizacao": "localizacao", "gps": "localizacao", "modo aviao": "modo aviao", "dados moveis": "dados",
     "armazenamento": "armazenamento", "aplicativos": "apps", "apps": "apps",
 }
+PC = r"(?:o )?(?:pc|computador|notebook)"
 UNITS = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "minuto": 60, "minutos": 60, "h": 3600, "hora": 3600, "horas": 3600}
 
 
@@ -63,6 +64,21 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
         if hour < 24 and minute < 60:
             return "set_alarm", {"hour": hour, "minute": minute}
 
+    if "pc_power" in available:
+        if re.fullmatch(r"cancela(?:r)? (?:o )?(?:desligamento|reinicio|desligar)(?: do pc| do computador)?", t):
+            return "pc_power", {"action": "cancel"}
+        if m := re.fullmatch(rf"(desliga|desligar|reinicia|reiniciar) {PC}(?: (?:em|daqui a|daqui|dentro de) (\d{{1,4}}) ?(m|min|minutos?|h|horas?))?", t):
+            minutes = int(m.group(2)) * (60 if m.group(3) and m.group(3).startswith("h") else 1) if m.group(2) else 0
+            if minutes <= 1440:
+                return "pc_power", {"action": "shutdown" if m.group(1).startswith("deslig") else "restart", "minutes": minutes}
+    if "pc_lock" in available and re.fullmatch(rf"(?:bloqueia|bloquear|trava|travar) (?:a tela(?: do pc| do computador)?|{PC})", t):
+        return "pc_lock", {}
+    if "pc_volume" in available and "set_volume" not in available:
+        if re.fullmatch(rf"(?:muta|mutar|silencia|deixa (?:o )?(?:pc|computador|som) (?:no|em) mudo)(?: {PC})?", t):
+            return "pc_volume", {"mute": True}
+        if (m := re.fullmatch(r"(?:(?:coloca|poe|bota|deixa|muda|ajusta)(?: o)? )?volume(?: do (?:pc|computador))?(?: (?:em|pra|para|no|a))? (\d{1,3}) ?(?:%|por ?cento)?", t)) and int(m.group(1)) <= 100:
+            return "pc_volume", {"percent": int(m.group(1))}
+
     if "set_volume" in available and (m := re.fullmatch(
             r"(?:(?:coloca|poe|bota|deixa|muda|ajusta)(?: o)? )?volume(?: (?:em|pra|para|no|a))? (\d{1,3}) ?(?:%|por ?cento)?", t)):
         if int(m.group(1)) <= 100:
@@ -78,10 +94,12 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
         screen = SETTINGS.get(m.group(1).strip(), "")
         return "open_settings", {"screen": screen}
 
-    if "open_app" in available and (m := re.fullmatch(
-            rf"{OPEN_VERB}(?: (?:o|a|os|as))?(?: (?:app|aplicativo))?(?: (?:do|da|de))? (.+)", t)):
+    # On the phone an app; on the computer a program.
+    opener = "open_app" if "open_app" in available else "pc_open" if "pc_open" in available else None
+    if opener and (m := re.fullmatch(
+            rf"{OPEN_VERB}(?: (?:o|a|os|as))?(?: (?:app|aplicativo|programa))?(?: (?:do|da|de))? (.+)", t)):
         name = m.group(1).strip()
         # "liga a lanterna"/"abre o link…" were handled above or aren't apps; long names are sentences.
-        if name and len(name.split()) <= 3 and not re.search(r"\b(lanterna|flash|volume|brilho|link|site|pagina|e|pra|para|que|novo|ela|ele|isso|essa)\b", name):
-            return "open_app", {"name": name}
+        if name and len(name.split()) <= 3 and not re.search(r"\b(lanterna|flash|volume|brilho|link|site|pagina|e|pra|para|que|novo|ela|ele|isso|essa|pc|computador|notebook|tela)\b", name):
+            return opener, {"name": name}
     return None

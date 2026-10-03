@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import quick
+import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
 import tools as lumna_tools
 import workspace_runtime as wr
@@ -468,7 +469,7 @@ async def chat(sid: str, body: ChatIn):
                         if lumna_tools.permission(settings.tools, c.name) == "ask" or (tool.risk == "act" and tainted):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
-                            reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "você pediu para confirmar esta ferramenta"
+                            reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)"
                             yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
                             try:
                                 async for ping in _wait(fut, CONFIRM_TIMEOUT):
@@ -477,7 +478,7 @@ async def chat(sid: str, body: ChatIn):
                             finally:
                                 _pending.pop(key, None)
                         deferred = allowed and body.defer_launch and c.name in lumna_tools.LAUNCHERS
-                        if allowed and tool.where != "server":
+                        if allowed and tool.where == "android":
                             # Runs on the phone: the page hands it to the app and posts the result back.
                             # Deferred: the phone only checks it now; the page runs it after the answer.
                             fut = asyncio.get_running_loop().create_future()

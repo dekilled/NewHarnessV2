@@ -57,7 +57,7 @@ class Tool:
     run: Optional[Callable[[dict], Awaitable[Outcome]]]  # None: runs on the client (the Android app)
     risk: str = "read"          # read | act
     default: str = "auto"
-    where: str = "server"       # server | android
+    where: str = "server"       # server | android | pc (runs on the server, which is the user's computer)
 
     def spec(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.params}}
@@ -339,7 +339,7 @@ def permission(cfg, name: str) -> str:
 
 def enabled_tools(cfg, client_tools: list[str] = ()) -> list[Tool]:
     """Server tools always; phone tools only when the request comes from the app that can run them."""
-    return [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where == "server" or t.name in client_tools)]
+    return [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where != "android" or t.name in client_tools)]
 
 
 def describe() -> list[dict]:
@@ -373,6 +373,10 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
         lines.append("- Você está no app LUMNA do celular Android do usuário e pode agir nele (abrir apps e links, despertador, timer, "
                      "agenda, lanterna, brilho, volume, configurações). Quando pedirem, faça direto, sem perguntar de novo, e "
                      "confirme em uma frase curta o que fez. Se a ferramenta falhar, explique o motivo.")
+    if any(t.where == "pc" for t in tools):
+        lines.append("- O LUMNA roda no computador do usuário e você pode agir nele com as ferramentas pc_* (desligar/reiniciar com "
+                     "timer, bloquear a tela, volume, abrir programas e links, notificação). O usuário confirma cada uma antes; "
+                     "\"abre o X\" aqui é um programa do computador.")
     example = _example(tools)
     if native:
         lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "

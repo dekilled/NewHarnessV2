@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Lock, ShieldCheck, Smartphone, Wrench } from "lucide-react";
+import { Lock, ShieldCheck, Smartphone, Wrench, Monitor } from "lucide-react";
 import { TOOL_ICONS } from "@/components/chat/ToolTrail";
 import { ToolsDiagnostics } from "./ToolsDiagnostics";
 import { toast } from "@/components/ui/sonner";
@@ -54,7 +54,7 @@ export const SandboxSection = () => {
   );
 };
 
-type ToolInfo = { name: string; label: string; description: string; risk: "read" | "act"; default: "auto" | "ask" | "off"; where: "server" | "android" };
+type ToolInfo = { name: string; label: string; description: string; risk: "read" | "act"; default: "auto" | "ask" | "off"; where: "server" | "android" | "pc" };
 const PERMS = [["auto", "Automático"], ["ask", "Perguntar"], ["off", "Desligada"]] as const;
 const PROTOCOLS = [
   ["auto", "Automático", "Usa as tools nativas do provider; se o modelo não aceitar, troca sozinho para o protocolo de texto."],
@@ -101,6 +101,7 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
                   <div className="text-sm text-slate-200 flex items-center gap-1.5">
                     {t.label}
                     {t.where === "android" && <span className="inline-flex items-center gap-0.5 text-[10px] uppercase tracking-wider text-emerald-300/80"><Smartphone className="w-3 h-3" /> celular</span>}
+                    {t.where === "pc" && <span className="inline-flex items-center gap-0.5 text-[10px] uppercase tracking-wider text-sky-300/80"><Monitor className="w-3 h-3" /> computador</span>}
                   </div>
                   <div className="text-[11px] text-slate-500 leading-snug">{t.description}</div>
                 </div>

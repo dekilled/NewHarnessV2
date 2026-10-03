@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, ListChecks, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, ListChecks, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -8,6 +8,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   web_search: Search, web_fetch: Globe, open_app: AppWindow, open_link: Link2, set_alarm: AlarmClock, set_timer: Timer,
   add_calendar_event: CalendarPlus, flashlight: Flashlight, set_brightness: Sun, set_volume: Volume2, open_settings: Settings,
   create_reminder: Bell, list_reminders: ListChecks, cancel_reminder: BellOff,
+  pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
 };
 const host = (url: string) => {
   try {
@@ -21,10 +22,24 @@ const running = (t: ToolUse) => {
   if (t.name === "web_search") return `Pesquisando "${t.args.query ?? ""}"…`;
   if (t.name === "web_fetch") return `Lendo ${host(String(t.args.url ?? ""))}…`;
   if (t.name === "open_app") return `Abrindo ${t.args.name ?? "app"}…`;
+  if (t.name.startsWith("pc_")) return "No computador…";
   return "No celular…";
 };
-const argsPreview = (t: ToolUse) =>
-  t.name === "web_search" ? `"${t.args.query ?? ""}"` : t.name === "web_fetch" || t.name === "open_link" ? String(t.args.url ?? "") : t.name === "open_app" ? String(t.args.name ?? "") : JSON.stringify(t.args);
+const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");
+const argsPreview = (t: ToolUse) => {
+  const a = t.args;
+  switch (t.name) {
+    case "web_search": return `"${a.query ?? ""}"`;
+    case "web_fetch": case "open_link": return String(a.url ?? "");
+    case "open_app": return String(a.name ?? "");
+    case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
+    case "pc_lock": return "bloquear a tela do computador";
+    case "pc_volume": return [a.percent != null ? `volume em ${a.percent}%` : "", a.mute === true ? "mudo" : a.mute === false ? "tirar do mudo" : ""].filter(Boolean).join(", ");
+    case "pc_open": return a.url ? String(a.url) : `abrir ${a.name ?? "programa"} no computador`;
+    case "pc_notify": return `"${a.text ?? ""}"`;
+    default: return JSON.stringify(a);
+  }
+};
 
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
 const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
