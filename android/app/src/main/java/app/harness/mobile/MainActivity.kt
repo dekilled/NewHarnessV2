@@ -66,6 +66,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppUpdater.listener = { sendToPage(it) }
         buildViews()
         drawBehindSystemBars()
         getSharedPreferences(UI_PREFS, MODE_PRIVATE).getString(UI_BG, null)?.let { applyBackground(it, save = false) }
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        AppUpdater.listener = null
         voiceBridge?.destroy()
         unobserve?.invoke()
         super.onDestroy()
@@ -390,6 +392,10 @@ class MainActivity : Activity() {
         if (action.startsWith("bio-enroll:")) return enrollBiometric(action.removePrefix("bio-enroll:"))
         if (action.startsWith("tool:")) return runDeviceTool(action.removePrefix("tool:"))
         if (action.startsWith("reminders:")) return Reminders.sync(this, action.removePrefix("reminders:"))
+        if (action.startsWith("update-install:")) {
+            val file = runCatching { JSONObject(action.removePrefix("update-install:")).optString("file") }.getOrDefault("")
+            return AppUpdater.install(this, file)
+        }
         if (action.startsWith("tts:")) {
             val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
             return voice().speak(json.optString("id"), json.optString("text"), json.optString("engine"))

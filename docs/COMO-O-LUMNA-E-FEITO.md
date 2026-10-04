@@ -48,6 +48,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
+  | `app_update.py` | "Atualizar o app" (celular): acha o build mais novo no GitHub, lista o que mudou e baixa o APK |
   | `isolated_shell.py` | terminal do perfil Full no PC (G9b): qualquer comando, isolado em Docker ou bubblewrap |
   | `terminal_log.py` | guarda as últimas saídas do terminal de cada projeto e a ferramenta `read_terminal` (G9a) |
   | `yeelight.py` | lâmpadas Yeelight (G8): busca na rede, acender/apagar, agendamentos e a tela Dispositivos |
@@ -70,6 +71,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `HarnessService.kt` | serviço em primeiro plano: instala e liga o Ubuntu (PRoot), vigia o backend | — |
 | `RootfsExtractor.kt` | extrai o Ubuntu do APK com segurança | — |
 | `Reminders.kt` | agenda a notificação de cada lembrete (`AlarmManager`), funciona com o app fechado e volta depois de reiniciar | um plugin |
+| `AppUpdater.kt` | "Atualizar o app": instala o APK novo pelo `PackageInstaller` e mostra o motivo real se o Android recusar | — |
 | `KeepAlive.kt` | "Manter a LUMNA ativa": libera da economia de bateria, liga o backend com o celular (`BootReceiver`) e o religa se cair | — |
 | `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
 | `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
@@ -88,6 +90,16 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 - Backend e interface são atualizados **juntos**, a cada APK novo.
 
 ### 5. Build e entrega
+
+**Atualizar pelo próprio app (Configurações → Conta → Atualizar o app):** o APK sabe de que repositório e
+branch veio (`/opt/harness/SOURCE`) e qual é o seu número (`/opt/harness/BUILD`). Com o token salvo em
+Configurações → GitHub (precisa ler as Actions do repositório), o backend acha o build mais novo daquele
+branch, mostra o que mudou (os commits), confere o espaço livre e baixa o APK para o armazenamento da
+própria LUMNA. O Android instala pelo `PackageInstaller`: na primeira vez pede "Instalar apps
+desconhecidos" para a LUMNA, e se recusar diz o motivo real (sem espaço, assinatura diferente, arquivo
+corrompido…). O arquivo é apagado depois da atualização. Só funciona a partir da primeira versão que
+tem o botão (as anteriores não sabem de onde vieram).
+
 - **GitHub Actions** (`.github/workflows/android.yml`) monta o Ubuntu e o APK a cada push.
 - O APK sai em *Actions → Artifacts* como `harness-apk-N`.
 - A assinatura vem do secret `HARNESS_SIGNING_SEED`: mesma chave sempre, então as atualizações

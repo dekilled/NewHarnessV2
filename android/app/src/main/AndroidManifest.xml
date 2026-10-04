@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Reminders at their exact time (Reminders.kt): granted by default to apps with reminders. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- "Atualizar": the app installs its own newer APK (AppUpdater.kt); the user allows it once. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Mic for voice input; granted to the local Harness page only (MainActivity.onPermissionRequest). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -80,6 +82,10 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".UpdateReceiver"
             android:exported="false" />
 
         <!-- Digital assistant: Settings → Default apps → Digital assistant app → LUMNA. -->

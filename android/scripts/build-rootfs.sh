@@ -13,7 +13,9 @@ IMAGE="harness-rootfs:arm64"
 [ -f "$ROOT/frontend/build/index.html" ] || { echo "Rode antes: (cd frontend && yarn install && yarn build)" >&2; exit 1; }
 
 BUILD_ID="${GITHUB_RUN_NUMBER:-local}-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
-docker buildx build --platform linux/arm64 --load --build-arg HARNESS_BUILD="$BUILD_ID" -t "$IMAGE" -f "$ROOT/android/rootfs/Dockerfile" "$ROOT"
+# Where this build comes from: the app's "Atualizar" looks for newer builds there.
+SOURCE="${GITHUB_REPOSITORY:-}@${GITHUB_REF_NAME:-}"
+docker buildx build --platform linux/arm64 --load --build-arg HARNESS_BUILD="$BUILD_ID" --build-arg HARNESS_SOURCE="$SOURCE" -t "$IMAGE" -f "$ROOT/android/rootfs/Dockerfile" "$ROOT"
 cid="$(docker create --platform linux/arm64 "$IMAGE")"
 trap 'docker rm -f "$cid" >/dev/null' EXIT
 

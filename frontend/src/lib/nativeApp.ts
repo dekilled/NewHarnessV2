@@ -9,7 +9,8 @@ export type NativeAction =
   | "tools-query" | `tool:${string}` | `reminders:${string}`
   | "voice-query" | "stt-start" | "stt-stop" | "stt-cancel" | `tts:${string}` | "tts-stop" | "tts-engines"
   | "assist-close" | "assist-open-app"
-  | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings";
+  | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings"
+  | `update-install:${string}`;
 
 /** Replies from the app, as JSON objects with a "type". */
 export type NativeMessage =
@@ -28,7 +29,8 @@ export type NativeMessage =
   | { type: "tts-end"; id: string; error?: boolean }
   | { type: "tts-engines"; engines: { name: string; label: string }[]; default: string }
   | { type: "assist-shown" }
-  | { type: "keep-alive"; on: boolean; battery_exempt: boolean };
+  | { type: "keep-alive"; on: boolean; battery_exempt: boolean }
+  | { type: "update"; state: "installing" | "permission" | "confirm" | "done" | "error"; message: string };
 
 const listeners = new Set<(m: NativeMessage) => void>();
 export const onNativeMessage = (f: (m: NativeMessage) => void) => {
