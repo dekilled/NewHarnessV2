@@ -160,7 +160,9 @@ ligado no app Yeelight, em cada lâmpada). Funciona no celular e no PC.
 - **Achar:** Configurações → Dispositivos → "Procurar lâmpadas" (ou cadastrar pelo IP). Dê nomes
   ("luz do quarto") para chamar cada uma.
 - **Usar:** "acende a luz do quarto", "apaga as luzes", "apaga a luz daqui a 30 minutos", "acende a sala
-  às 18h", "quais luzes estão acesas?".
+  às 18h", "quais luzes estão acesas?", **"luz do quarto em 30%"**, **"deixa a luz azul"**, **"luz quente"**
+  (cores pelo nome ou #RRGGBB; branco quente/neutro/frio). Lâmpada que só faz branco avisa em vez de fingir.
+  Na tela Dispositivos, cada lâmpada acesa tem brilho, cores e tons de branco.
 - **Agendamentos** ficam no backend (a lâmpada só sabe apagar sozinha, não acender num horário): o
   LUMNA precisa estar rodando na hora. No celular, ligue "Manter a LUMNA ativa".
 - Só endereços da rede local são contatados.
@@ -186,9 +188,9 @@ A lista fica em Configurações → Lembretes.
 - No AIO a fala começa **na primeira frase**, enquanto o resto da resposta ainda está chegando.
 
 O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas:
-- **no celular:** 2 da web + 3 de lembretes + 4 das lâmpadas + 9 do celular = **18**. Se aparecer só 9,
-  a lista do celular não chegou;
-- **no PC:** 2 da web + 3 de lembretes + 4 das lâmpadas + 5 do PC = **14**;
+- **no celular:** 2 da web + 3 de lembretes + 9 do celular = **14**, + 5 das lâmpadas quando houver
+  lâmpada cadastrada (**19**). Se aparecer bem menos, a lista do celular não chegou;
+- **no PC:** 2 da web + 3 de lembretes + 5 do PC = **10**, + 5 das lâmpadas quando houver (**15**);
 - **+1 (`read_terminal`)** nas conversas de um projeto.
 
 (Ferramentas desligadas em Configurações → Sandbox saem da conta.)

@@ -6,7 +6,11 @@ import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 
 // Configurações → Dispositivos: the Yeelight lamps the Lumna controls (backend yeelight.py).
-type Lamp = { id: string; name: string; custom_name: string; ip: string; model: string; power?: string; bright?: number | null; online?: boolean; error?: string };
+type Lamp = { id: string; name: string; custom_name: string; ip: string; model: string; power?: string; bright?: number | null; online?: boolean; error?: string;
+  color_mode?: string; rgb?: number | null; ct?: number | null; colors?: boolean; temps?: boolean };
+const SWATCHES: [string, string][] = [["vermelho", "#ff0000"], ["laranja", "#ff6a00"], ["amarelo", "#ffd000"], ["verde", "#00ff00"], ["ciano", "#00ffff"],
+  ["azul", "#0000ff"], ["roxo", "#8000ff"], ["rosa", "#ff4fa3"]];
+const WHITES: [string, string][] = [["quente", "Quente"], ["neutra", "Neutra"], ["fria", "Fria"]];
 type Job = { id: string; on: boolean; label: string; names: string[] };
 
 export const DevicesSection = () => {
@@ -60,6 +64,17 @@ export const DevicesSection = () => {
       setBusy(null);
     }
   };
+  const adjust = async (l: Lamp, body: { brightness?: number; color?: string }) => {
+    setBusy(l.id);
+    try {
+      const { data } = await api.post(`/devices/${l.id}/adjust`, body);
+      setLamps((prev) => prev?.map((x) => (x.id === l.id ? { ...x, ...data, online: true } : x)) ?? null);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(null);
+    }
+  };
   const rename = async (e: FormEvent, l: Lamp) => {
     e.preventDefault();
     try {
@@ -104,7 +119,8 @@ export const DevicesSection = () => {
           {lamps.map((l) => {
             const on = l.power === "on";
             return (
-              <div key={l.id} className="flex items-center gap-3 rounded-lg border border-slate-800 px-3 py-2.5" data-testid="device-item">
+              <div key={l.id} className="rounded-lg border border-slate-800 px-3 py-2.5 space-y-2.5" data-testid="device-item">
+              <div className="flex items-center gap-3">
                 {on ? <Lightbulb className="w-5 h-5 text-amber-300 shrink-0" /> : <LightbulbOff className="w-5 h-5 text-slate-500 shrink-0" />}
                 <div className="flex-1 min-w-0">
                   {editing === l.id ? (
@@ -125,6 +141,30 @@ export const DevicesSection = () => {
                   {busy === l.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : on ? "Apagar" : "Acender"}
                 </Button>
                 <button onClick={() => remove(l)} aria-label="Remover" title="Remover" className="w-8 h-8 grid place-items-center rounded text-slate-600 hover:text-rose-300"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+              {on && (
+                <div className="pl-8 space-y-2" data-testid="device-controls">
+                  <label className="flex items-center gap-3 text-xs text-slate-400">
+                    Brilho
+                    <input type="range" min={1} max={100} defaultValue={l.bright ?? 50} key={`${l.id}-${l.bright}`} disabled={busy === l.id}
+                      onPointerUp={(e) => adjust(l, { brightness: Number((e.target as HTMLInputElement).value) })}
+                      onKeyUp={(e) => adjust(l, { brightness: Number((e.target as HTMLInputElement).value) })}
+                      className="flex-1 accent-amber-300" data-testid="device-bright" />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {l.colors !== false && SWATCHES.map(([name, hex]) => (
+                      <button key={name} onClick={() => adjust(l, { color: name })} disabled={busy === l.id} title={name} aria-label={name}
+                        className="w-6 h-6 rounded-full border border-white/20 hover:scale-110 transition-transform" style={{ background: hex }} data-testid={`device-color-${name}`} />
+                    ))}
+                    {l.temps !== false && WHITES.map(([key, label]) => (
+                      <button key={key} onClick={() => adjust(l, { color: key })} disabled={busy === l.id}
+                        className="px-2 h-6 rounded-full text-[11px] border border-slate-700 text-slate-300 hover:border-amber-300/60" data-testid={`device-white-${key}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               </div>
             );
           })}

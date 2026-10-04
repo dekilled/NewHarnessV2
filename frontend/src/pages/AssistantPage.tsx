@@ -20,7 +20,7 @@ type Answer = { id: string; content: string; tools: ToolUse[]; error?: string; s
 
 const close = () => runNativeAction("assist-close");
 // Actions run by the backend that count as "done" for closing the panel (like the phone's own).
-const SERVER_ACTIONS = new Set(["create_reminder", "cancel_reminder", "light_power", "light_schedule", "light_cancel"]);
+const SERVER_ACTIONS = new Set(["create_reminder", "cancel_reminder", "light_power", "light_set", "light_schedule", "light_cancel"]);
 // Shared with the app's own page (same storage): the session to open there (useOpenFromAssistant).
 const OPEN_KEY = "lumna.open-session";
 

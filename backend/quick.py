@@ -21,6 +21,10 @@ SETTINGS = {
     "armazenamento": "armazenamento", "aplicativos": "apps", "apps": "apps",
 }
 PC = r"(?:o )?(?:pc|computador|notebook)"
+COLOR_WORDS = ["vermelho", "vermelha", "verde", "azul", "amarelo", "amarela", "laranja", "roxo", "roxa", "lilas", "violeta", "rosa", "pink",
+               "magenta", "ciano", "turquesa", "azul claro", "azul escuro", "verde claro", "verde escuro", "dourado", "salmao", "coral",
+               "quente", "neutra", "fria", "branca", "branco", "aconchegante"]
+COLOR_WORDS += ["azuis", "lilases", "quentes", "frias", "neutras"] + [w + "s" for w in COLOR_WORDS if w[-1] in "aeo" and " " not in w]
 UNITS = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "minuto": 60, "minutos": 60, "h": 3600, "hora": 3600, "horas": 3600}
 
 
@@ -84,6 +88,17 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
                 return "light_schedule", {"on": on, "minutes": minutes, "device": device}
         else:
             return "light_power", {"on": on, "device": device}
+
+    # Lamp brightness / color: "luz do quarto em 30%", "deixa a luz azul", "luz quente".
+    if "light_set" in available:
+        lamp = r"(?:(?:deixa|coloca|poe|muda|bota|ajusta) )?(?:a |as )?(luz|luzes|lampada|lampadas)(?: (?:do|da|de|dos|das) ([a-z ]+?))?"
+        which = lambda m: (m.group(2) or "").strip() or ("todas" if m.group(1).endswith("s") else "")  # noqa: E731
+        if m := re.fullmatch(lamp + r"(?: (?:em|no|pra|para|a|com))? (\d{1,3}) ?(?:%|por ?cento)?(?: de brilho)?", t):
+            if 1 <= int(m.group(3)) <= 100:
+                return "light_set", {"brightness": int(m.group(3)), "device": which(m)}
+        colors = "|".join(sorted(COLOR_WORDS, key=len, reverse=True))
+        if m := re.fullmatch(lamp + rf"(?: (?:em|no|pra|para|de))? ((?:branco |branca )?(?:{colors}))", t):
+            return "light_set", {"color": m.group(3), "device": which(m)}
 
     if "pc_power" in available:
         if re.fullmatch(r"cancela(?:r)? (?:o )?(?:desligamento|reinicio|desligar)(?: do pc| do computador)?", t):

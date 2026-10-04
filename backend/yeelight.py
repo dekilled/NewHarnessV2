@@ -191,8 +191,63 @@ async def find_lamps(name: str = "") -> tuple[list[dict], str]:
 
 
 async def state(d: dict) -> dict:
-    power, bright = await send(d, "get_prop", ["power", "bright"])
-    return {"power": power, "bright": int(bright) if str(bright).isdigit() else None}
+    power, bright, mode, rgb, ct = (list(await send(d, "get_prop", ["power", "bright", "color_mode", "rgb", "ct"])) + [""] * 5)[:5]
+    num = lambda v: int(v) if str(v).isdigit() else None  # noqa: E731
+    return {"power": power, "bright": num(bright), "color_mode": {"1": "rgb", "2": "ct"}.get(str(mode), ""), "rgb": num(rgb), "ct": num(ct),
+            "colors": _supports(d, "set_rgb"), "temps": _supports(d, "set_ct_abx")}
+
+
+COLORS = {  # pt-BR color names → RGB
+    "vermelho": 0xFF0000, "vermelha": 0xFF0000, "verde": 0x00FF00, "azul": 0x0000FF, "amarelo": 0xFFD000, "amarela": 0xFFD000,
+    "laranja": 0xFF6A00, "roxo": 0x8000FF, "roxa": 0x8000FF, "lilas": 0xB57EDC, "violeta": 0x7F00FF, "rosa": 0xFF4FA3,
+    "pink": 0xFF1493, "magenta": 0xFF00FF, "ciano": 0x00FFFF, "turquesa": 0x30D5C8, "azul claro": 0x4FC3FF, "azul escuro": 0x0010A0,
+    "verde claro": 0x7CFF6B, "verde escuro": 0x007A1E, "dourado": 0xFFB300, "salmao": 0xFA8072, "coral": 0xFF6F50,
+}
+TEMPERATURES = {"quente": 2700, "amarelada": 2700, "aconchegante": 2200, "neutra": 4000, "natural": 4000, "branca": 4000, "branco": 4000,
+                "fria": 6000, "clara": 6000, "azulada": 6500}
+
+
+def parse_color(value: str) -> tuple[Optional[int], Optional[int], str]:
+    """'azul' / '#FF8800' → (rgb, None); 'branco quente' / 'fria' → (None, kelvin); else an error."""
+    v = _fold(value).replace("luz ", "").strip()
+    if m := re.fullmatch(r"#?([0-9a-f]{6})", v):
+        return int(m.group(1), 16), None, ""
+    if v in COLORS:
+        return COLORS[v], None, ""
+    words = v.replace("brancos ", "").replace("brancas ", "").replace("branco ", "").replace("branca ", "")
+    plural = {"azuis": "azul", "lilases": "lilas"}.get(v) or (v[:-1] if v.endswith("s") else v)  # "as luzes roxas"
+    if plural in COLORS:
+        return COLORS[plural], None, ""
+    words = plural if plural in TEMPERATURES else words
+    if words in TEMPERATURES:
+        return None, TEMPERATURES[words], ""
+    return None, None, f"não conheço a cor \"{value}\" (use um nome como azul, vermelho, roxo, quente, fria, ou #RRGGBB)"
+
+
+def _supports(d: dict, method: str) -> bool:
+    sup = d.get("support") or []
+    return not sup or method in sup  # added by IP: unknown, try it
+
+
+async def adjust(d: dict, bright: Optional[int] = None, rgb: Optional[int] = None, ct: Optional[int] = None) -> list[str]:
+    """Brightness / color / white temperature; turns the lamp on first if needed. What was done."""
+    if rgb is not None and not _supports(d, "set_rgb"):
+        raise LampError("essa lâmpada não faz cores (só branco)")
+    if ct is not None and not _supports(d, "set_ct_abx"):
+        raise LampError("essa lâmpada não muda a temperatura do branco")
+    if (await state(d))["power"] != "on":
+        await set_power(d, True)
+    done = []
+    if rgb is not None:
+        await send(d, "set_rgb", [rgb, "smooth", 400])
+        done.append(next((k for k, v in COLORS.items() if v == rgb), f"#{rgb:06X}"))
+    if ct is not None:
+        await send(d, "set_ct_abx", [max(1700, min(6500, ct)), "smooth", 400])
+        done.append(next((k for k, v in TEMPERATURES.items() if v == ct), f"{ct} K"))
+    if bright is not None:
+        await send(d, "set_bright", [max(1, min(100, bright)), "smooth", 400])
+        done.append(f"{max(1, min(100, bright))}%")
+    return done
 
 
 async def set_power(d: dict, on: bool) -> None:
@@ -270,7 +325,8 @@ async def light_list(args: dict) -> Outcome:
     for d in all_:
         try:
             s = await state(d)
-            lines.append(f"- {_label(d)}: {'acesa' if s['power'] == 'on' else 'apagada'}" + (f", brilho {s['bright']}%" if s["bright"] is not None and s["power"] == "on" else ""))
+            lines.append(f"- {_label(d)}: {'acesa' if s['power'] == 'on' else 'apagada'}" + (f", brilho {s['bright']}%" if s["bright"] is not None and s["power"] == "on" else "")
+                         + ("" if _supports(d, "set_rgb") else " (só branco)"))
         except LampError as e:
             lines.append(f"- {_label(d)}: sem resposta ({e})")
     jobs = sorted((j for j in await db.light_jobs.find({"status": "pending"}).to_list(200)), key=lambda j: j["at"])
@@ -296,6 +352,34 @@ async def light_power(args: dict) -> Outcome:
     if not done:
         return Outcome("Erro: " + "; ".join(errors), f"Não consegui {'acender' if on else 'apagar'}", status="error")
     return Outcome(f"{verb}: {', '.join(done)}." + (f" Falhou: {'; '.join(errors)}" if errors else ""), f"{verb} {', '.join(done)}")
+
+
+async def light_set(args: dict) -> Outcome:
+    bright = args.get("brightness")
+    try:
+        bright = int(bright) if bright not in (None, "") else None
+    except (TypeError, ValueError):
+        return Outcome("Erro: brightness deve ser de 1 a 100.", "Brilho inválido", status="error")
+    rgb = ct = None
+    if (color := str(args.get("color") or "").strip()):
+        rgb, ct, err = parse_color(color)
+        if err:
+            return Outcome(f"Erro: {err}.", "Cor desconhecida", status="error")
+    if bright is None and rgb is None and ct is None:
+        return Outcome("Erro: informe brightness (1-100) e/ou color.", "Faltou brilho ou cor", status="error")
+    targets, msg = await find_lamps(str(args.get("device") or ""))
+    if not targets:
+        return Outcome(msg, "Qual lâmpada?" if "Diga qual" in msg else "Lâmpada não encontrada", status="error")
+    done, errors = [], []
+    for d in targets:
+        try:
+            what = await adjust(d, bright, rgb, ct)
+            done.append(f"{_label(d)} ({', '.join(what)})")
+        except LampError as e:
+            errors.append(f"{_label(d)}: {e}")
+    if not done:
+        return Outcome("Erro: " + "; ".join(errors), errors[0][:120] if len(errors) == 1 else "Não consegui ajustar a luz", status="error")
+    return Outcome(f"Ajustei: {'; '.join(done)}." + (f" Falhou: {'; '.join(errors)}" if errors else ""), f"Luz: {'; '.join(done)}")
 
 
 async def light_schedule(args: dict) -> Outcome:
@@ -334,6 +418,15 @@ for _t in [
     Tool("light_power", "Lâmpadas: acender/apagar", "Acende ou apaga lâmpadas Yeelight da casa (mesma rede Wi-Fi).",
          {"type": "object", "properties": {"on": {"type": "boolean", "description": "true acende, false apaga"}, "device": _DEVICE}, "required": ["on"]},
          light_power, risk="act"),
+    Tool("light_set", "Lâmpadas: brilho e cor",
+         "Muda o brilho e/ou a cor de lâmpadas Yeelight (acende se estiver apagada). color: nome da cor (azul, vermelho, roxo, rosa, "
+         "laranja…), #RRGGBB, ou o tom do branco: quente, neutra, fria.",
+         {"type": "object", "properties": {
+             "brightness": {"type": "integer", "description": "1 a 100"},
+             "color": {"type": "string", "description": "azul, vermelho, #FF8800, quente, fria…"},
+             "device": _DEVICE,
+         }, "required": []},
+         light_set, risk="act"),
     Tool("light_schedule", "Lâmpadas: agendar", "Agenda acender ou apagar lâmpadas Yeelight num horário (when, hora local) ou daqui a N minutos.",
          {"type": "object", "properties": {
              "on": {"type": "boolean", "description": "true acende, false apaga"},
@@ -346,7 +439,7 @@ for _t in [
          {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}, light_cancel, risk="act"),
 ]:
     REGISTRY[_t.name] = _t
-LIGHT_TOOLS = {"light_list", "light_power", "light_schedule", "light_cancel"}
+LIGHT_TOOLS = {"light_list", "light_power", "light_set", "light_schedule", "light_cancel"}
 
 
 # ---------- routes: Configurações → Dispositivos ----------
@@ -421,6 +514,28 @@ async def device_power(did: str, body: PowerIn):
         raise HTTPException(404, "Dispositivo não encontrado")
     try:
         await set_power(d, body.on)
+        return {"ok": True, **(await state(d))}
+    except LampError as e:
+        raise HTTPException(502, str(e))
+
+
+class AdjustIn(BaseModel):
+    brightness: Optional[int] = Field(default=None, ge=1, le=100)
+    color: Optional[str] = Field(default=None, max_length=40)
+
+
+@router.post("/devices/{did}/adjust")
+async def device_adjust(did: str, body: AdjustIn):
+    d = await db.devices.find_one({"_id": oid(did)})
+    if not d:
+        raise HTTPException(404, "Dispositivo não encontrado")
+    rgb = ct = None
+    if body.color:
+        rgb, ct, err = parse_color(body.color)
+        if err:
+            raise HTTPException(400, err)
+    try:
+        await adjust(d, body.brightness, rgb, ct)
         return {"ok": True, **(await state(d))}
     except LampError as e:
         raise HTTPException(502, str(e))

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -9,7 +9,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   add_calendar_event: CalendarPlus, flashlight: Flashlight, set_brightness: Sun, set_volume: Volume2, open_settings: Settings,
   create_reminder: Bell, list_reminders: ListChecks, cancel_reminder: BellOff,
   pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
-  light_list: Lightbulb, light_power: Lightbulb, light_schedule: CalendarClock, light_cancel: CalendarX,
+  light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
   read_terminal: SquareTerminal,
 };
 const host = (url: string) => {
@@ -42,6 +42,7 @@ const argsPreview = (t: ToolUse) => {
     case "pc_open": return a.url ? String(a.url) : `abrir ${a.name ?? "programa"} no computador`;
     case "pc_notify": return `"${a.text ?? ""}"`;
     case "light_power": return `${a.on ? "acender" : "apagar"} ${a.device || "a luz"}`;
+    case "light_set": return `${a.device || "a luz"}: ${[a.color, a.brightness != null ? `${a.brightness}%` : ""].filter(Boolean).join(", ")}`;
     case "light_schedule": return `${a.on ? "acender" : "apagar"} ${a.device || "a luz"} ${a.minutes ? `em ${a.minutes} min` : a.when ? `às ${String(a.when).slice(11, 16)}` : ""}`;
     default: return JSON.stringify(a);
   }
