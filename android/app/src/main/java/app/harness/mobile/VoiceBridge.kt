@@ -33,13 +33,21 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
 
     private fun msg(type: String) = JSONObject().put("type", type)
 
+    private var language = ""
+    private var offline = false // the online recognizer failed for lack of network: this turn uses the on-device one
+    private var heard = false   // the recognizer already got speech this turn (a retry would lose it)
+    private val hints by lazy { biasingWords() }
+
     /** Returns false when the microphone permission still has to be asked (the page retries after it). */
-    fun listen(language: String): Boolean {
+    fun listen(language: String, offline: Boolean = false): Boolean {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!sttAvailable) {
             send(msg("stt-error").put("message", context.getString(R.string.voice_no_recognizer)))
             return true
         }
+        this.language = language
+        this.offline = offline
+        heard = false
         recognizer?.destroy()
         // The system's real recognizer, named explicitly: when LUMNA is the default assistant, the
         // "default" one is LUMNA's own (a relay, see LumnaRecognitionService).
@@ -48,11 +56,28 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-            // On-device when the language pack is downloaded (free, private, no network); online otherwise.
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            // The online model understands names and running speech much better; the on-device one is the
+            // fallback when there is no network (see onError).
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline)
+        // Words it should lean towards: her name, the app's, the phone's apps (Android 13+, where the recognizer supports it).
+        if (android.os.Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, hints)
         recognizer?.startListening(intent)
         return true
+    }
+
+    private fun biasingWords(): ArrayList<String> {
+        val words = linkedSetOf("Emma", "Oi Emma", "LUMNA", "Lumna", "lanterna", "Yeelight", "lembrete")
+        runCatching {
+            val pm = context.packageManager
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.loadLabel(pm).toString().trim() }
+                .filter { it.length in 3..24 }
+                .sorted()
+                .forEach { if (words.size < 60) words += it }
+        }
+        return ArrayList(words)
     }
 
     /** "I'm done": the recognizer finishes with what it heard so far. */
@@ -66,7 +91,7 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) = send(msg("stt-ready"))
-        override fun onBeginningOfSpeech() = Unit
+        override fun onBeginningOfSpeech() { heard = true }
         override fun onRmsChanged(rmsdB: Float) {
             val now = System.currentTimeMillis()
             if (now - lastLevel < 90) return
@@ -80,7 +105,10 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
-            if (text.isNotBlank()) send(msg("stt-partial").put("text", text))
+            if (text.isNotBlank()) {
+                heard = true
+                send(msg("stt-partial").put("text", text))
+            }
         }
 
         override fun onResults(results: Bundle?) {
@@ -93,8 +121,11 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> send(msg("stt-final").put("text", ""))
                 SpeechRecognizer.ERROR_CLIENT -> Unit // after cancel()
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> send(msg("stt-error").put("message", context.getString(R.string.no_mic_permission)))
+                // No network for the online model: once, the on-device one listens instead (before any
+                // speech was heard; after it, the words are gone and the page asks again).
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
-                    send(msg("stt-error").put("message", context.getString(R.string.voice_network)))
+                    if (!offline && !heard) android.os.Handler(android.os.Looper.getMainLooper()).post { listen(language, offline = true) }
+                    else send(msg("stt-error").put("message", context.getString(R.string.voice_network)))
                 else -> send(msg("stt-error").put("message", context.getString(R.string.voice_failed, error)))
             }
         }

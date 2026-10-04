@@ -162,8 +162,17 @@ const listenFish = (h: Hooks): Listening => {
   return { done, finish: () => stopNow?.(), cancel: () => ((cancelled = true), stopNow?.()) };
 };
 
-export const listen = (engine: Engine, h: Hooks): Listening =>
-  engine === "native" ? listenNative(h) : engine === "browser" ? listenBrowser(h) : listenFish(h);
+/** The recognizers' usual mistakes on her name ("Oh iema", "oi ema") → "Oi Emma". */
+export const fixHeard = (text: string) =>
+  text
+    .replace(/^\s*(?:oh?|oi|hi|hey)[,!]?\s+(?=(?:i?e|h?e|ê|é)mm?a(?!\p{L}))/iu, "Oi ")
+    .replace(/(?<!\p{L})(?:i?ema|iemma|hema|emma|êma|éma)(?!\p{L})/giu, "Emma");
+
+export const listen = (engine: Engine, h: Hooks): Listening => {
+  const hooks = { ...h, onPartial: h.onPartial && ((t: string) => h.onPartial!(fixHeard(t))) };
+  const l = engine === "native" ? listenNative(hooks) : engine === "browser" ? listenBrowser(hooks) : listenFish(hooks);
+  return { ...l, done: l.done.then((r) => ({ ...r, text: fixHeard(r.text) })) };
+};
 
 /** Markdown read aloud by a plain voice: no symbols, code or URLs. */
 export const plainSpeech = (md: string) =>
