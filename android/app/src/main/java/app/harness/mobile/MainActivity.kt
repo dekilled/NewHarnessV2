@@ -400,6 +400,7 @@ class MainActivity : Activity() {
             val json = runCatching { JSONObject(action.removePrefix("tts:")) }.getOrNull() ?: return
             return voice().speak(json.optString("id"), json.optString("text"), json.optString("engine"))
         }
+        if (action.startsWith("barge-start:")) return voice().bargeStart(action.removePrefix("barge-start:").toFloatOrNull() ?: 12f)
         if (action == "password-changed") {
             Credentials(this).passwordChanged = true
             biometric.clear()
@@ -412,6 +413,7 @@ class MainActivity : Activity() {
             "stt-stop" -> voiceBridge?.finish()
             "stt-cancel" -> voiceBridge?.cancel()
             "tts-stop" -> voiceBridge?.stopSpeaking()
+            "barge-stop" -> voiceBridge?.bargeStop()
             "tts-engines" -> sendToPage(voice().engines())
             "keep-alive-query" -> sendToPage(KeepAlive.status(this))
             "keep-alive-on" -> {

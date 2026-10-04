@@ -19,7 +19,7 @@ import java.util.Locale
  * Voice mode on the phone: the system speech recognizer (live partial results, end of speech
  * detected by itself) and the system text-to-speech, driven by the page through the native channel.
  * Replies: stt-ready, stt-level, stt-partial, stt-final (text may be empty), stt-error; tts-start, tts-end;
- * tts-engines (the installed speech engines, e.g. PocketTTS with a cloned voice).
+ * tts-engines (the installed speech engines, e.g. PocketTTS with a cloned voice); barge-in (the user talked over her).
  */
 class VoiceBridge(private val context: Context, private val send: (JSONObject) -> Unit) {
     private var recognizer: SpeechRecognizer? = null
@@ -37,6 +37,15 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
     private var offline = false // the online recognizer failed for lack of network: this turn uses the on-device one
     private var heard = false   // the recognizer already got speech this turn (a retry would lose it)
     private val hints by lazy { biasingWords() }
+    private val barge = BargeIn { send(msg("barge-in")) }
+
+    /** While she speaks: the microphone waits for the user to talk over her (see BargeIn). */
+    fun bargeStart(margin: Float) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        barge.start(margin.coerceIn(4f, 30f))
+    }
+
+    fun bargeStop() = barge.stop()
 
     /** Returns false when the microphone permission still has to be asked (the page retries after it). */
     fun listen(language: String, offline: Boolean = false): Boolean {
@@ -45,6 +54,7 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
             send(msg("stt-error").put("message", context.getString(R.string.voice_no_recognizer)))
             return true
         }
+        barge.stop() // one user of the microphone at a time
         this.language = language
         this.offline = offline
         heard = false
@@ -84,6 +94,7 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
     fun finish() = recognizer?.stopListening()
 
     fun cancel() {
+        barge.stop()
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null

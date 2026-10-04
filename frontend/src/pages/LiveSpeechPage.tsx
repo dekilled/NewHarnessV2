@@ -4,7 +4,8 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { localNow, readyClientTools, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { remindersChanged } from "@/lib/reminders";
-import { listen, plainSpeech, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
+import { BARGE_MARGIN, bargePref, listen, plainSpeech, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
+import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 import type { GlobePhase } from "@/components/voice/Globe";
 import { LiveSpeechView } from "@/components/voice/LiveSpeechView";
 import type { ToolUse } from "@/lib/types";
@@ -147,13 +148,28 @@ export default function LiveSpeechPage() {
     };
   }, []);
 
+  /** She stops talking and stops writing (what she said so far is kept); the loop then listens. */
+  const interrupt = () => {
+    speech.current?.stop();
+    stream.current?.abort();
+  };
+
+  // Talking over her (Android): while she speaks, the phone's microphone waits for a voice louder than
+  // her echo; then she stops and listens, as with a tap. Settings → Voz turns it off or tunes it.
+  useEffect(() => {
+    const pref = bargePref();
+    if (!IN_ANDROID_APP || phase !== "speaking" || pref === "off") return;
+    const off = onNativeMessage((m) => m.type === "barge-in" && interrupt());
+    runNativeAction(`barge-start:${BARGE_MARGIN[pref]}`);
+    return () => {
+      off();
+      runNativeAction("barge-stop");
+    };
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** The crystal or the microphone: her speech → cut it (she listens again); your turn → end it now; paused → resume. */
   const tap = () => {
-    if (phase === "speaking" || phase === "thinking") {
-      // Interrupted: she stops talking and stops writing (what she said so far is kept), then listens.
-      speech.current?.stop();
-      stream.current?.abort();
-    }
+    if (phase === "speaking" || phase === "thinking") interrupt();
     else if (phase === "listening") listening.current?.finish();
     else if (!running.current) loop();
   };

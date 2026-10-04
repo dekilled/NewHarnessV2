@@ -210,6 +210,28 @@ export const setVoicePref = (p: VoicePref) => {
     /* only for this session, then */
   }
 };
+// ---- talking over her (Android): off, or how loud you must be above her echo ----
+export type BargePref = "off" | "low" | "mid" | "high";
+const BARGE_KEY = "lumna.voice.barge";
+/** dB above what the microphone hears of her: higher sensitivity = smaller margin. */
+export const BARGE_MARGIN: Record<Exclude<BargePref, "off">, number> = { low: 16, mid: 12, high: 8 };
+export const bargePref = (): BargePref => {
+  try {
+    const v = localStorage.getItem(BARGE_KEY);
+    if (v === "off" || v === "low" || v === "mid" || v === "high") return v;
+  } catch {
+    /* default below */
+  }
+  return "mid";
+};
+export const setBargePref = (p: BargePref) => {
+  try {
+    localStorage.setItem(BARGE_KEY, p);
+  } catch {
+    /* only for this session, then */
+  }
+};
+
 /** Fish Audio speaks only with a key and unless this device chose its own voice. */
 const usesFish = (fishKey: boolean) => fishKey && voicePref().engine !== "device";
 /** The Android speech engine to ask for ("" = the system's default). */

@@ -157,6 +157,8 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
             action == "stt-stop" -> voice.finish()
             action == "stt-cancel" -> voice.cancel()
             action == "tts-stop" -> voice.stopSpeaking()
+            action.startsWith("barge-start:") -> voice.bargeStart(action.removePrefix("barge-start:").toFloatOrNull() ?: 12f)
+            action == "barge-stop" -> voice.bargeStop()
             action == "tts-engines" -> send(voice.engines())
             action == "bio-query" -> send(JSONObject().put("type", "bio").put("supported", false).put("enrolled", false))
             action == "assist-close" -> close()

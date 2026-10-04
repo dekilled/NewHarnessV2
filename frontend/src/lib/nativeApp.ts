@@ -8,6 +8,7 @@ export type NativeAction =
   | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`
   | "tools-query" | `tool:${string}` | `reminders:${string}`
   | "voice-query" | "stt-start" | "stt-stop" | "stt-cancel" | `tts:${string}` | "tts-stop" | "tts-engines"
+  | `barge-start:${number}` | "barge-stop"
   | "assist-close" | "assist-open-app"
   | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings"
   | `update-install:${string}` | "screen-get";
@@ -25,6 +26,7 @@ export type NativeMessage =
   | { type: "stt-level"; level: number }
   | { type: "stt-partial" | "stt-final"; text: string }
   | { type: "stt-error"; message: string }
+  | { type: "barge-in" }
   | { type: "tts-start"; id: string }
   | { type: "tts-end"; id: string; error?: boolean }
   | { type: "tts-engines"; engines: { name: string; label: string }[]; default: string }

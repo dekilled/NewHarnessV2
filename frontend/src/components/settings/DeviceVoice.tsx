@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
-import { setVoicePref, speechQueue, voicePref, type VoicePref } from "@/lib/voiceMode";
+import { bargePref, setBargePref, setVoicePref, speechQueue, voicePref, type BargePref, type VoicePref } from "@/lib/voiceMode";
 
 type EngineInfo = { name: string; label: string };
 const SAMPLE = "Oi, amor! Este é um teste da minha voz. Tô te ouvindo, é só pedir.";
@@ -18,6 +18,7 @@ export const DeviceVoice = ({ fishKey }: { fishKey: boolean }) => {
   const [systemDefault, setSystemDefault] = useState("");
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState("");
+  const [barge, setBarge] = useState<BargePref>(bargePref);
 
   useEffect(() => {
     if (!IN_ANDROID_APP) return;
@@ -86,6 +87,22 @@ export const DeviceVoice = ({ fishKey }: { fishKey: boolean }) => {
         </Button>
         {result && <span className="text-xs text-slate-400" data-testid="device-voice-result">{result}</span>}
       </div>
+      {IN_ANDROID_APP && (
+        <label className="block space-y-1 pt-1">
+          <span className="block text-sm text-slate-200">Interromper falando</span>
+          <span className="block text-xs text-slate-500 leading-snug">
+            No Live Speech, fale por cima da Lumna e ela para pra te ouvir. Com fone funciona melhor; no alto-falante,
+            se ela parar sozinha, baixe a sensibilidade.
+          </span>
+          <select value={barge} onChange={(e) => { const v = e.target.value as BargePref; setBarge(v); setBargePref(v); }} data-testid="voice-barge"
+            className="w-full h-10 rounded-md bg-slate-950 border border-slate-700 px-2 text-sm text-slate-200">
+            <option value="off">Desligado (só pelo toque)</option>
+            <option value="low">Sensibilidade baixa (precisa falar mais alto)</option>
+            <option value="mid">Sensibilidade média</option>
+            <option value="high">Sensibilidade alta</option>
+          </select>
+        </label>
+      )}
     </div>
   );
 };
