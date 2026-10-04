@@ -24,7 +24,7 @@ import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
-from prompts import DEEP_RE, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
+from prompts import DEEP_RE, SCREEN_CONTEXT, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
 router = APIRouter(prefix="/api")
@@ -102,6 +102,10 @@ class ChatIn(BaseModel):
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
+    # What the user is looking at (assistant panel, 👁 on): the screen's text and a screenshot (an uploaded attachment).
+    screen: str = Field(default="", max_length=14000)
+    screen_url: str = Field(default="", max_length=500)
+    screen_image: Optional[str] = None
 
 
 MAX_FILE_CONTEXT = 120_000
@@ -283,7 +287,12 @@ async def chat(sid: str, body: ChatIn):
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
     task = "rag" if (mode == "chat" and body.use_rag and project) else MODE_TASK[mode]
-    docs = [await load_attachment(a) for a in body.attachments]
+    # The screen goes along only when the message needs it: a plain command ("abre o Spotify") doesn't.
+    screen, screen_image = body.screen.strip(), body.screen_image
+    if (screen or screen_image) and quick.match(body.content, set(lumna_tools.REGISTRY), []):
+        screen, screen_image = "", None
+    attach_ids = body.attachments + ([screen_image] if screen_image else [])
+    docs = [await load_attachment(a) for a in attach_ids]
     images = [((ATTACH_DIR / d["_id"]).read_bytes(), d) for d in docs if d.get("type", "image") == "image"]
     files = [d for d in docs if d.get("type", "image") != "image"]
     # Turns with images go to the "vision" route when one is configured (the chat model may not see).
@@ -296,7 +305,7 @@ async def chat(sid: str, body: ChatIn):
         await cut_session(sid, body.replace_from)
     history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
     history.reverse()
-    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=body.attachments)
+    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=attach_ids)
     res = await db.messages.insert_one(user_msg.to_mongo())
     user_msg.id = str(res.inserted_id)
 
@@ -319,6 +328,8 @@ async def chat(sid: str, body: ChatIn):
         deep = bool(re.search(DEEP_RE, unicodedata.normalize("NFKD", body.content.lower()).encode("ascii", "ignore").decode()))
         system += "\n\n" + VOICE_RULES + ("\n" + VOICE_DEEP if deep else "")
         max_tokens = 900 if deep else 320
+    if screen:
+        system += "\n\n" + SCREEN_CONTEXT.format(url=f"página/app: {body.screen_url[:300]}" if body.screen_url else "app aberto", text=screen.replace("</tela>", ""))
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
     past = [{"role": m["role"], "content": ((_tool_note(m) + "\n\n" if m.get("tools") else "") + m["content"]).strip()} for m in history]
     ids = [a for m in history for a in m.get("attachments") or []]
@@ -346,7 +357,7 @@ async def chat(sid: str, body: ChatIn):
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
-    direct = quick.match(body.content, names, last_tools) if names and not body.attachments else None
+    direct = quick.match(body.content, names, last_tools) if names and not attach_ids else None
     proto = settings.tools.protocol
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
@@ -375,7 +386,7 @@ async def chat(sid: str, body: ChatIn):
         yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary), "tools": [x.name for x in tool_list]})
         acc = {"text": "", "round": ""}
         trail: list[dict] = []
-        tainted = False
+        tainted = bool(screen)  # what is on the screen came from outside: actions after it ask first
 
         def show(piece: str) -> Optional[str]:
             """A piece of visible answer; a new round after tools starts on its own paragraph."""

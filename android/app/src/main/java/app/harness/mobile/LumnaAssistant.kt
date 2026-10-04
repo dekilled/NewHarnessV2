@@ -1,6 +1,9 @@
 package app.harness.mobile
 
+import android.app.assist.AssistContent
+import android.app.assist.AssistStructure
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
@@ -32,6 +35,17 @@ class LumnaSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         panel?.shown()
+    }
+
+    // The text and the screenshot of what was on screen when the panel opened (delivered by the system
+    // only if the user allows it for the assistant); the panel keeps them while it is open, for the 👁.
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onHandleAssist(data: Bundle?, structure: AssistStructure?, content: AssistContent?) {
+        panel?.setScreenText(ScreenCapture.text(structure), content?.webUri?.toString() ?: "")
+    }
+
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        panel?.setScreenshot(screenshot)
     }
 
     override fun onHide() {

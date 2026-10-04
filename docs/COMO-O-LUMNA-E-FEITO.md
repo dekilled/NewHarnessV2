@@ -205,6 +205,20 @@ A lista fica em Configurações → Lembretes.
   um teto de tamanho. Quando o pedido tem "explica", "detalha", "por quê", "como funciona"… ela pode falar
   mais naquele turno (`VOICE_DEEP`).
 
+## Ver a tela (👁 no AIO)
+
+No painel do assistente o botão **👁** deixa a Emma ver o que está aberto embaixo dele ("Emma, me explica
+isso"). Funciona com o LUMNA como assistente digital e com **"Usar texto da tela"** e **"Usar captura de
+tela"** ligados nas configurações do assistente (Apps padrão → Assistente digital → LUMNA → engrenagem);
+sem isso o Android não entrega nada e o painel avisa.
+- O Android entrega o **texto** da tela (sem campos de senha nem janelas que o app marcou como privadas) e uma
+  **captura** (`ScreenCapture.kt`). Ficam **só na memória, só enquanto o painel está aberto**.
+- Ligado, cada mensagem daquela abertura leva o texto (`screen`, mais o endereço da página quando há) e a
+  imagem (anexo, vai para o modelo de visão). Começa **desligado** a cada abertura.
+- **Comandos simples** ("abre o Spotify") não levam a tela.
+- O texto da tela é **conteúdo de terceiros**: entra no prompt entre `<tela>` como dado, e as ações com
+  efeito que a Emma tentar depois **pedem a sua confirmação**.
+
 ## A voz da Emma
 
 - **Fish Audio (nuvem):** a voz configurada em Configurações → Voz. Precisa de internet.

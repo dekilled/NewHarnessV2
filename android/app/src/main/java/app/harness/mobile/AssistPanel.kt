@@ -36,6 +36,11 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
     private var port: WebMessagePort? = null
     private var loaded = false
     private val tools = DeviceTools(context)
+
+    // The screen under the panel (see ScreenCapture): in memory only, cleared when the panel closes.
+    @Volatile private var screenText: String? = null
+    @Volatile private var screenUrl = ""
+    @Volatile private var screenImage = ""
     private val voice = VoiceBridge(context) { m -> main.post { send(m) } }
 
     private val status = TextView(context).apply {
@@ -140,6 +145,10 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
                 voice.speak(json.optString("id"), json.optString("text"), json.optString("engine"))
             }
             action == "tools-query" -> sendTools()
+            action == "screen-get" -> send(
+                JSONObject().put("type", "screen").put("available", screenText != null || screenImage.isNotEmpty())
+                    .put("text", screenText ?: "").put("url", screenUrl).put("image", screenImage),
+            )
             action == "voice-query" -> send(JSONObject().put("type", "voice").put("stt", voice.sttAvailable))
             action == "stt-start" -> if (!voice.listen(MainActivity.VOICE_LANGUAGE)) {
                 // No microphone permission yet: it can only be asked from the app.
@@ -158,6 +167,23 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         }
     }
 
+    fun setScreenText(text: String, url: String) {
+        screenText = text
+        screenUrl = url
+    }
+
+    /** JPEG-compressing takes a moment: off the main thread. */
+    fun setScreenshot(bitmap: android.graphics.Bitmap?) {
+        val copy = bitmap?.takeIf { !it.isRecycled }?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        kotlin.concurrent.thread(name = "screen-jpeg") { screenImage = ScreenCapture.jpegBase64(copy); copy?.recycle() }
+    }
+
+    private fun forgetScreen() {
+        screenText = null
+        screenUrl = ""
+        screenImage = ""
+    }
+
     /** The panel came (back) on screen: the page starts a new conversation and listens. */
     fun shown() {
         sendTools()
@@ -166,6 +192,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
 
     /** Off screen: stop the microphone and the voice. */
     fun hidden() {
+        forgetScreen()
         voice.cancel()
         voice.stopSpeaking()
         send(JSONObject().put("type", "stt-cancelled"))

@@ -1,13 +1,14 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-react";
+import { Eye, Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
-import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 import { remindersChanged } from "@/lib/reminders";
 import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { Globe } from "@/components/voice/Globe";
+import { captureScreen, type Screen } from "@/lib/screen";
 import { Markdown } from "@/components/chat/Markdown";
 import { ToolTrail } from "@/components/chat/ToolTrail";
 import type { ToolUse } from "@/lib/types";
@@ -77,6 +78,12 @@ const Assistant = () => {
   const speech = useRef<SpeechQueue | null>(null);
   const running = useRef(false);
   const typingRef = useRef(false);
+  // 👁: the screen under the panel goes along with every message of this opening (off by default).
+  const [screen, setScreen] = useState<Screen | null>(null);
+  const [screenBusy, setScreenBusy] = useState(false);
+  const [screenHint, setScreenHint] = useState("");
+  const screenRef = useRef<Screen | null>(null);
+  screenRef.current = screen;
   const autoTyping = useRef(false); // typing because no recognizer was known yet (not the user's choice)
   typingRef.current = typing;
 
@@ -92,6 +99,8 @@ const Assistant = () => {
     setDraft("");
     setError("");
     setOffered((offeredRef.current = null));
+    setScreen(null);
+    setScreenHint("");
   }, []);
 
   /**
@@ -111,7 +120,8 @@ const Assistant = () => {
     setAnswer({ id: "", content: "", tools: [], streaming: true });
     const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
     try {
-      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true, voice: true }, (ev) => {
+      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true, voice: true,
+        ...(screenRef.current ? { screen: screenRef.current.text, screen_url: screenRef.current.url, screen_image: screenRef.current.imageId } : {}) }, (ev) => {
         if (ev.type === "meta") setOffered((offeredRef.current = ev.tools ?? []));
         else if (ev.type === "delta") {
           content += ev.content;
@@ -274,6 +284,22 @@ const Assistant = () => {
     runNativeAction("assist-open-app");
   };
 
+  const toggleScreen = async () => {
+    if (screen) return setScreen(null);
+    setScreenBusy(true);
+    setScreenHint("");
+    const got = await captureScreen();
+    setScreenBusy(false);
+    if (got) setScreen(got);
+    else setScreenHint("Não consegui ver a tela. Ligue \"Usar texto da tela\" e \"Usar captura de tela\" nas configurações do assistente (Apps padrão → Assistente digital → LUMNA → engrenagem).");
+  };
+  const eye = (
+    <button onClick={toggleScreen} disabled={screenBusy} aria-label={screen ? "Parar de ver a tela" : "Ver a tela"} aria-pressed={!!screen} title={screen ? "Vendo a tela (toque para parar)" : "Deixar a Lumna ver a tela"} data-testid="assist-eye"
+      className={`w-11 h-11 grid place-items-center rounded-xl transition-colors ${screen ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/50" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+      {screenBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Eye className="w-5 h-5" />}
+    </button>
+  );
+
   const tapOrb = () => {
     if (phase === "listening") current.current?.finish();
     else if (phase === "speaking") speech.current?.stop();
@@ -296,7 +322,7 @@ const Assistant = () => {
     converse(t);
   };
 
-  const label = error ? error : phase === "listening" ? "Ouvindo…" : phase === "thinking" ? "Pensando…" : phase === "speaking" ? "Falando… toque para parar" : engine ? "Toque para falar" : "Digite sua mensagem";
+  const label = error ? error : screenHint ? screenHint : screen && phase === "idle" ? "Vendo a tela. Pode perguntar." : phase === "listening" ? "Ouvindo…" : phase === "thinking" ? "Pensando…" : phase === "speaking" ? "Falando… toque para parar" : engine ? "Toque para falar" : "Digite sua mensagem";
   return (
     <Sheet>
       <div className="flex items-center gap-2 mb-2">
@@ -337,6 +363,7 @@ const Assistant = () => {
         <form onSubmit={submit} className="flex items-center gap-2" data-testid="assist-type-form">
           <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Pergunte ou peça algo…" data-testid="assist-input" enterKeyHint="send"
             className="flex-1 h-11 rounded-xl bg-slate-950/80 border border-slate-700 px-3 text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500" />
+          {IN_ANDROID_APP && eye}
           {engine && (
             <button type="button" onClick={() => { setTyping(false); converse(); }} aria-label="Falar" className="w-11 h-11 grid place-items-center rounded-xl text-slate-300 hover:bg-slate-800">
               <Mic className="w-5 h-5" />
@@ -351,6 +378,7 @@ const Assistant = () => {
           <button onClick={toKeyboard} aria-label="Digitar" data-testid="assist-keyboard" className="w-11 h-11 grid place-items-center rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800">
             <Keyboard className="w-5 h-5" />
           </button>
+          {IN_ANDROID_APP && eye}
           <div data-testid="assist-orb" data-phase={phase} className="-my-3 shrink-0">
             <Globe phase={phase} level={level} size={84} onClick={tapOrb} label={label} />
           </div>
