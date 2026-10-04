@@ -13,6 +13,7 @@ import CommandsPage from "@/pages/CommandsPage";
 import LiveSpeechPage from "@/pages/LiveSpeechPage";
 import LoginPage from "@/pages/LoginPage";
 import AssistantPage from "@/pages/AssistantPage";
+import { WakeWord } from "@/components/voice/WakeWord";
 
 const Protected = ({ children }: { children: ReactElement }) => {
   const { user } = useAuth();
@@ -28,7 +29,10 @@ const Protected = ({ children }: { children: ReactElement }) => {
 };
 
 const AppRouter = () => {
+  const { user } = useAuth();
   return (
+    <>
+    {user && <WakeWord />}
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/assistant" element={<AssistantPage />} />
@@ -38,6 +42,7 @@ const AppRouter = () => {
       <Route path="/conversa" element={<Protected><LiveSpeechPage /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 };
 

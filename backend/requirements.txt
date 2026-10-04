@@ -13,3 +13,8 @@ pypdf>=4.0  # text of PDF attachments
 openai>=1.40.0
 numpy>=1.26.0
 pymongo==4.6.3  # only for bson.ObjectId and the one-off Mongo migration
+
+# Opcional, só no PC: "Oi Emma" (palavra de ativação, backend/wake.py). O modelo de voz é baixado em
+# Configurações → Voz.
+# vosk>=0.3.45
+# sounddevice>=0.4.6

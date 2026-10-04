@@ -28,6 +28,7 @@ from reminders import router as reminders_router  # noqa: E402
 from commands import migrate as migrate_commands, router as commands_router  # noqa: E402
 import yeelight  # noqa: E402
 import app_update  # noqa: E402
+import wake  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
 from workspace_runtime import ROOT, own_tree  # noqa: E402
@@ -57,6 +58,7 @@ app.include_router(reminders_router)
 app.include_router(commands_router)
 app.include_router(yeelight.router)
 app.include_router(app_update.router)
+app.include_router(wake.router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
 # there is no dev server. Registered after the API routers, so /api/* keeps precedence.
@@ -117,6 +119,7 @@ async def startup():
     await seed()
     await migrate_commands()
     app_update.on_start()
+    await wake.on_start()
     app.state.light_scheduler = asyncio.create_task(yeelight.run_scheduler())
     await encrypt_secrets_at_rest()
     own_tree(ROOT)
@@ -125,5 +128,6 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     from processes import stop_all
+    wake.stop()
     await stop_all()
     db.close()
