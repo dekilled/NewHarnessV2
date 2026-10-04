@@ -189,6 +189,19 @@ Quem **avisa** é o aparelho:
 
 A lista fica em Configurações → Lembretes.
 
+## Conversa por voz
+
+- **Tela de conversa** (botão de onda na caixa de mensagem → `/conversa`): tela cheia com um globo animado
+  pelo áudio. Você fala, ela responde (começando já na primeira frase) e volta a ouvir sozinha. Tocar no
+  globo **interrompe** (ela para de falar e de escrever e volta a ouvir). Dois silêncios seguidos pausam.
+  É uma conversa normal da barra lateral.
+- **O AIO** usa o mesmo globo, pulsando no painel.
+- **Tamanho da fala:** nesse modo (e no AIO) a mensagem vai com `voice: true` e o backend acrescenta regras
+  de conversa falada (`prompts.VOICE_RULES`: 1 a 3 frases curtas, sem listas/markdown/emoji, aprofundar só
+  quando pedirem, coisas longas = resumo + oferecer passo a passo, não terminar toda fala com pergunta) e
+  um teto de tamanho. Quando o pedido tem "explica", "detalha", "por quê", "como funciona"… ela pode falar
+  mais naquele turno (`VOICE_DEEP`).
+
 ## A voz da Emma
 
 - **Fish Audio (nuvem):** a voz configurada em Configurações → Voz. Precisa de internet.

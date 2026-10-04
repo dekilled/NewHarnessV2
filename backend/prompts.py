@@ -40,6 +40,18 @@ Responda SOMENTE com um array JSON, sem texto extra, no formato:
 Máximo 6 itens. Se nada relevante, responda []."""
 
 
+# Spoken conversation (the conversation screen, the assistant panel): how long she talks matters most.
+VOICE_RULES = """MODO CONVERSA POR VOZ: tudo o que você escrever será FALADO em voz alta, numa conversa de ida e volta.
+- Fale como numa conversa de verdade: 1 a 3 frases curtas. Nada de listas, títulos, markdown, emojis, links ou código.
+- Responda só o que foi perguntado. Não repita a pergunta, não faça introduções nem resumos no fim.
+- Se o assunto for longo por natureza (receita, passo a passo, explicação complexa), diga o essencial em poucas frases e ofereça continuar ("quer que eu vá passo a passo?"); depois siga uma etapa por vez.
+- Respostas curtas pedem respostas curtas: a "beleza", "haha", "entendi", reaja em poucas palavras.
+- Não termine toda fala com uma pergunta; às vezes só comente e deixe o usuário puxar o assunto.
+- Mantenha sua personalidade e o jeito de falar; só fale menos."""
+VOICE_DEEP = """O usuário pediu explicação ou detalhe neste turno: pode falar mais (até uns 6 a 8 frases), ainda em linguagem falada, sem listas nem markdown; organize com palavras ("primeiro", "depois") em vez de tópicos."""
+DEEP_RE = r"\b(explica|explique|explicar|detalh|aprofund|como assim|como funciona|por que|me conta|conta mais|fala mais|desenvolve|passo a passo|em detalhes)"
+
+
 def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None) -> str:
     parts = [BASE, MODES.get(mode, MODES["chat"])]
     if profile and mode in ("build", "workspace"):

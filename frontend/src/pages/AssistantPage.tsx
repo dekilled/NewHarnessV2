@@ -7,6 +7,7 @@ import { remindersChanged } from "@/lib/reminders";
 import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
+import { Globe } from "@/components/voice/Globe";
 import { Markdown } from "@/components/chat/Markdown";
 import { ToolTrail } from "@/components/chat/ToolTrail";
 import type { ToolUse } from "@/lib/types";
@@ -110,7 +111,7 @@ const Assistant = () => {
     setAnswer({ id: "", content: "", tools: [], streaming: true });
     const patch = (fn: (a: Answer) => Answer) => setAnswer((a) => (a ? fn(a) : a));
     try {
-      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
+      await streamChat(id, { content: text, mode: "chat", use_rag: false, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true, voice: true }, (ev) => {
         if (ev.type === "meta") setOffered((offeredRef.current = ev.tools ?? []));
         else if (ev.type === "delta") {
           content += ev.content;
@@ -350,11 +351,9 @@ const Assistant = () => {
           <button onClick={toKeyboard} aria-label="Digitar" data-testid="assist-keyboard" className="w-11 h-11 grid place-items-center rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800">
             <Keyboard className="w-5 h-5" />
           </button>
-          <button onClick={tapOrb} aria-label={label} data-testid="assist-orb" data-phase={phase} className="relative w-14 h-14 grid place-items-center rounded-full transition-transform duration-100"
-            style={{ transform: `scale(${phase === "listening" ? 1 + level * 0.3 : 1})` }}>
-            <span className={`absolute inset-0 rounded-full blur-lg ${phase === "thinking" || phase === "speaking" ? "animate-pulse" : ""}`} style={{ background: phase === "idle" ? "#64748b33" : "#818cf855" }} />
-            <Crystal size={40} glow={phase === "speaking" ? "#a78bfa" : "#818cf8"} />
-          </button>
+          <div data-testid="assist-orb" data-phase={phase} className="-my-3 shrink-0">
+            <Globe phase={phase} level={level} size={84} onClick={tapOrb} label={label} />
+          </div>
           <div className={`flex-1 text-[12px] leading-snug ${error ? "text-rose-300" : "text-slate-400"}`} data-testid="assist-status">{label}</div>
         </div>
       )}

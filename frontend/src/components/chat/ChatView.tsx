@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { remindersChanged } from "@/lib/reminders";
 import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
@@ -8,12 +9,11 @@ import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { MessageItem } from "./MessageItem";
-import { VoiceMode } from "./VoiceMode";
 import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
-import type { Action, Message, Mode, ToolUse } from "@/lib/types";
+import type { Action, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
@@ -23,12 +23,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const [useRag, setUseRag] = useState(true);
   const [extracting, setExtracting] = useState(false);
   const skipLoad = useRef(false);
-  // Voice mode: the last finished answer (read aloud by VoiceMode instead of auto-read).
-  const [voiceOn, setVoiceOn] = useState(false);
+  // The wave button opens the full-screen voice conversation (pages/ConversationPage) on this session.
   const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
-  const lastAnswer = useRef<{ id: string; text: string; tools: ToolUse[]; sessionId: string } | null>(null);
-  const voiceRef = useRef(false);
-  voiceRef.current = voiceOn;
+  const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
   const session = sessions.find((s) => s.id === activeSessionId);
 
@@ -158,10 +155,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
-          lastAnswer.current = { id: ev.message.id, text: ev.message.content, tools: ev.message.tools ?? [], sessionId: sid! };
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
-          if (!voiceRef.current) runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
-          if (!voiceRef.current && settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
+          runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
+          if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
           if (ev.actions.length) {
             bumpActions();
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
@@ -228,16 +224,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-          {voiceOn && voiceEngine ? (
-            <VoiceMode engine={voiceEngine} fishKey={!!settings?.voice.has_key} onClose={() => setVoiceOn(false)}
-              ask={async (t) => {
-                lastAnswer.current = null;
-                await send(t);
-                return lastAnswer.current;
-              }} />
-          ) : (
-            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} onVoice={voiceEngine ? () => setVoiceOn(true) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
-          )}
+            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

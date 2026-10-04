@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import re
+import unicodedata
 import uuid
 from collections import deque
 from contextlib import aclosing
@@ -23,7 +24,7 @@ import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
-from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
+from prompts import DEEP_RE, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
 router = APIRouter(prefix="/api")
@@ -100,6 +101,7 @@ class ChatIn(BaseModel):
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
+    voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
 
 
 MAX_FILE_CONTEXT = 120_000
@@ -311,6 +313,12 @@ async def chat(sid: str, body: ChatIn):
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     system = build_system(settings, project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
+    # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
+    max_tokens = None
+    if body.voice:
+        deep = bool(re.search(DEEP_RE, unicodedata.normalize("NFKD", body.content.lower()).encode("ascii", "ignore").decode()))
+        system += "\n\n" + VOICE_RULES + ("\n" + VOICE_DEEP if deep else "")
+        max_tokens = 900 if deep else 320
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
     past = [{"role": m["role"], "content": ((_tool_note(m) + "\n\n" if m.get("tools") else "") + m["content"]).strip()} for m in history]
     ids = [a for m in history for a in m.get("attachments") or []]
@@ -416,7 +424,7 @@ async def chat(sid: str, body: ChatIn):
                 if offer and state["native"] and not forced:
                     for attempt in range(2):
                         try:
-                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
+                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list], max_tokens)) as it:
                                 async for kind, val in it:
                                     if kind == "text":
                                         st["raw"] += val
@@ -458,7 +466,7 @@ async def chat(sid: str, body: ChatIn):
                             msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
                             break
                 if not native_round and not forced:
-                    async with aclosing(stream_chat(provider, model, msgs)) as it:
+                    async with aclosing(stream_chat(provider, model, msgs, max_tokens)) as it:
                         async for piece in it:
                             st["raw"] += piece
                             events, wc = scan()

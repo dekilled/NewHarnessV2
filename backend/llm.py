@@ -51,11 +51,11 @@ async def resolve(task: str) -> tuple[Provider, str]:
     return p, target.model or (p.models[0] if p.models else "")
 
 
-async def stream_chat(p: Provider, model: str, messages: list[dict]) -> AsyncIterator[str]:
+async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens: Optional[int] = None) -> AsyncIterator[str]:
     c = client_for(p)
     got = False
     try:
-        stream = await c.chat.completions.create(model=model, messages=messages, stream=True)
+        stream = await c.chat.completions.create(model=model, messages=messages, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
         async for ev in stream:
             if not ev.choices:
                 continue
@@ -69,7 +69,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict]) -> AsyncIte
         if got:
             raise
     # Fallback for partially compatible endpoints without streaming
-    resp = await c.chat.completions.create(model=model, messages=messages)
+    resp = await c.chat.completions.create(model=model, messages=messages, **({"max_tokens": max_tokens} if max_tokens else {}))
     yield resp.choices[0].message.content or ""
 
 
@@ -77,12 +77,12 @@ def _calls(slots: dict) -> list[dict]:
     return [{"id": s["id"], "name": s["name"], "arguments": s["args"]} for _, s in sorted(slots.items()) if s["name"]]
 
 
-async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list[dict]) -> AsyncIterator[tuple[str, object]]:
+async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list[dict], max_tokens: Optional[int] = None) -> AsyncIterator[tuple[str, object]]:
     """One model turn with native tools: yields ("text", piece) while it writes and, at the end,
     ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
     so the caller can fall back to the text protocol (endpoints/models without tool support)."""
     c = client_for(p)
-    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True)
+    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
     slots: dict = {}
     async for ev in stream:
         if not ev.choices:
