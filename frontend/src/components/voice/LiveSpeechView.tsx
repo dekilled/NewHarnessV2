@@ -32,7 +32,7 @@ export const LiveSpeechView = ({ phase, level, status, captions, partial, onTap,
   const live = useRef({ phase, level, energy: 0, color: COLORS[phase] as RGB });
   live.current.phase = phase;
   live.current.level = level;
-  const S = Math.round(Math.min(window.innerWidth * 0.88, window.innerHeight * 0.44, 440));
+  const S = Math.round(Math.min(window.innerWidth * 1.04, window.innerHeight * 0.52, 520));
   const W = Math.round(window.innerWidth);
   const H = 190;
 
@@ -73,74 +73,103 @@ export const LiveSpeechView = ({ phase, level, status, captions, partial, onTap,
       const speed = (L.phase === "thinking" ? 2.1 : L.phase === "idle" ? 0.26 : 0.55 + e * 0.9) * (reduced ? 0.3 : 1);
       spin += dt * speed;
 
-      // ---- orbit: halo, two rings, two travelling dots
+      // ---- orbit: three centred rings around the crystal; two "planets" travel on the middle one and
+      // light it up on both sides (like a comet), the rest of each ring stays faint and see-through.
       const c = S / 2;
+      const R1 = S * 0.26;   // inner ring: thin, bright edge
+      const R2 = S * 0.335;  // middle ring: the planets' orbit
+      const R3 = S * 0.42;   // outer ring: larger, very faint
       o.clearRect(0, 0, S, S);
-      const halo = o.createRadialGradient(c, c, S * 0.2, c, c, S * 0.5);
-      halo.addColorStop(0, rgba(col, 0.1 + e * 0.12));
+      const halo = o.createRadialGradient(c, c, R1 * 0.6, c, c, R3 * 1.15);
+      halo.addColorStop(0, rgba(col, 0.07 + e * 0.08));
+      halo.addColorStop(0.75, rgba(col, 0.04 + e * 0.04));
       halo.addColorStop(1, rgba(col, 0));
       o.fillStyle = halo;
       o.fillRect(0, 0, S, S);
 
-      const ring = (r: number, rot: number, base: number, width: number, wob: number, dx = 0, dy = 0) => {
-        const seg = 140;
-        for (let i = 0; i < seg; i++) {
-          const a0 = (i / seg) * Math.PI * 2;
-          const a1 = ((i + 1.4) / seg) * Math.PI * 2;
-          const bright = Math.pow((Math.sin(a0 - rot) + 1) / 2, 3.2); // an arc of the ring glows, the rest is faint
-          o.strokeStyle = rgba(col, base + bright * (0.45 + e * 0.35));
-          o.lineWidth = width + bright * 0.7;
-          const rr = r + Math.sin(a0 * 3 + t * 1.7) * wob * e;
-          o.beginPath();
-          o.arc(c + dx, c + dy, rr, a0, a1);
-          o.stroke();
-        }
-      };
-      ring(S * 0.40, spin * 0.8, 0.05, 0.9, S * 0.01, -S * 0.012, -S * 0.016);
-      ring(S * 0.375, -spin * 0.6 + 2, 0.03, 0.8, S * 0.008, S * 0.008, S * 0.01);
+      // outer ring: barely there (a hairline plus a wide, soft band)
+      o.strokeStyle = rgba(col, 0.03 + e * 0.03);
+      o.lineWidth = 16;
+      o.beginPath();
+      o.arc(c, c, R3, 0, Math.PI * 2);
+      o.stroke();
+      o.strokeStyle = rgba(col, 0.1 + e * 0.08);
+      o.lineWidth = 1;
+      o.beginPath();
+      o.arc(c, c, R3, 0, Math.PI * 2);
+      o.stroke();
 
-      // the inner ring: a dark disc with a bright edge, swelling with the audio
-      const r2 = S * 0.31 * (1 + e * 0.035);
-      const disc = o.createRadialGradient(c, c, r2 * 0.4, c, c, r2);
-      disc.addColorStop(0, "rgba(4,3,16,0.96)");
-      disc.addColorStop(0.82, "rgba(8,7,32,0.9)");
-      disc.addColorStop(1, rgba(col, 0.14 + e * 0.14));
+      // middle ring, lit by the planets
+      const planets = [spin * 1.1 - 2.25, spin * 1.1 - 2.25 + Math.PI];
+      const reach = L.phase === "thinking" ? 0.85 : 0.6; // how far along the orbit each planet's light goes
+      const seg = 180;
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * Math.PI * 2;
+        const a1 = ((i + 1.3) / seg) * Math.PI * 2;
+        let light = 0;
+        for (const p of planets) {
+          let d = Math.abs(((a0 - p) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+          light = Math.max(light, Math.exp(-((d / reach) ** 2)));
+        }
+        o.strokeStyle = rgba(mix(col, [255, 255, 255], light * 0.35), 0.06 + light * (0.7 + e * 0.2));
+        o.lineWidth = 1 + light * 1.4;
+        o.beginPath();
+        o.arc(c, c, R2, a0, a1);
+        o.stroke();
+      }
+
+      // inner ring: a dark, see-through disc with a thin glowing edge, swelling with the audio
+      const r1 = R1 * (1 + e * 0.035);
+      const disc = o.createRadialGradient(c, c, r1 * 0.3, c, c, r1);
+      disc.addColorStop(0, "rgba(4,3,16,0.55)");
+      disc.addColorStop(0.85, "rgba(8,7,30,0.45)");
+      disc.addColorStop(1, rgba(col, 0.1 + e * 0.1));
       o.fillStyle = disc;
       o.beginPath();
-      o.arc(c, c, r2, 0, Math.PI * 2);
+      o.arc(c, c, r1, 0, Math.PI * 2);
       o.fill();
       o.shadowColor = rgba(col, 0.9);
-      o.shadowBlur = 8 + e * 16;
-      o.strokeStyle = rgba(mix(col, [255, 255, 255], 0.35), 0.75 + e * 0.2);
-      o.lineWidth = 1.6;
+      o.shadowBlur = 10 + e * 14;
+      o.strokeStyle = rgba(mix(col, [255, 255, 255], 0.3), 0.55 + e * 0.3);
+      o.lineWidth = 1.4;
       o.stroke();
       o.shadowBlur = 0;
 
-      const core = o.createRadialGradient(c, c, 0, c, c, S * 0.22);
-      core.addColorStop(0, rgba(col, 0.22 + e * 0.25));
+      // a soft glow behind the crystal
+      const core = o.createRadialGradient(c, c, 0, c, c, R1 * 0.9);
+      core.addColorStop(0, rgba(col, 0.2 + e * 0.25));
       core.addColorStop(1, rgba(col, 0));
       o.fillStyle = core;
       o.fillRect(0, 0, S, S);
 
-      // the two dots on the outer ring, with a tail behind each
-      const trail = L.phase === "thinking" ? 0.9 : 0.45;
-      for (const base of [0, Math.PI]) {
-        const a = spin * 1.1 + base - 2.2;
-        for (let i = 0; i < 26; i++) {
-          const f = i / 26;
-          o.strokeStyle = rgba(col, (1 - f) * 0.5);
-          o.lineWidth = 2.4 * (1 - f) + 0.4;
-          o.beginPath();
-          o.arc(c - S * 0.012, c - S * 0.016, S * 0.40, a - f * trail, a - (f + 0.04) * trail);
-          o.stroke();
+      // the planets: a bright core, a halo, and a comet glow along the orbit on both sides
+      for (const a of planets) {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 18; i++) {
+            const f = i / 18;
+            o.strokeStyle = rgba(mix(col, [255, 255, 255], 0.5 * (1 - f)), (1 - f) ** 1.6 * 0.75);
+            o.lineWidth = 3.2 * (1 - f) + 0.6;
+            o.beginPath();
+            const from = a + side * f * 0.32;
+            const to = a + side * (f + 0.06) * 0.32;
+            o.arc(c, c, R2, Math.min(from, to), Math.max(from, to));
+            o.stroke();
+          }
         }
-        const x = c - S * 0.012 + Math.cos(a) * S * 0.40;
-        const y = c - S * 0.016 + Math.sin(a) * S * 0.40;
+        const x = c + Math.cos(a) * R2;
+        const y = c + Math.sin(a) * R2;
+        const glow = o.createRadialGradient(x, y, 0, x, y, 20 + e * 10);
+        glow.addColorStop(0, rgba(mix(col, [255, 255, 255], 0.4), 0.55));
+        glow.addColorStop(1, rgba(col, 0));
+        o.fillStyle = glow;
+        o.beginPath();
+        o.arc(x, y, 20 + e * 10, 0, Math.PI * 2);
+        o.fill();
         o.shadowColor = rgba(col, 1);
-        o.shadowBlur = 16 + e * 14;
+        o.shadowBlur = 12 + e * 10;
         o.fillStyle = "#fff";
         o.beginPath();
-        o.arc(x, y, 5.2 + e * 1.6, 0, Math.PI * 2);
+        o.arc(x, y, 4.6 + e * 1.2, 0, Math.PI * 2);
         o.fill();
         o.shadowBlur = 0;
       }
@@ -213,7 +242,7 @@ export const LiveSpeechView = ({ phase, level, status, captions, partial, onTap,
         <button onClick={onTap} aria-label={aria} data-testid="voice-globe" data-phase={phase} className="relative grid place-items-center focus:outline-none" style={{ width: S, height: S }}>
           <canvas ref={orbit} className="absolute inset-0" style={{ width: S, height: S }} />
           <img ref={crystal} src={`${process.env.PUBLIC_URL || ""}/lumna-crystal.webp`} alt="" draggable={false}
-            className="relative object-contain will-change-transform" style={{ width: S * 0.4, height: S * 0.4 }} />
+            className="relative object-contain will-change-transform" style={{ width: S * 0.33, height: S * 0.33 }} />
         </button>
 
         <div className="mt-3 h-7 text-[17px] text-slate-200/90 tracking-wide" data-testid="conversation-status">{status}</div>
