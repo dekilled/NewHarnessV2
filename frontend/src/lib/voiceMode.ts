@@ -280,15 +280,19 @@ export const speechQueue = (fishKey: boolean, onStart?: () => void): SpeechQueue
     poke();
   };
   // A piece ends at a sentence end or line break; the first piece goes as soon as it ends (to be heard
-  // early), the next ones gather a little more (fewer, more natural requests).
-  const cut = (final: boolean) => {
+  // early), the next ones gather a little (fewer requests) — but never so long that the voice would run
+  // dry while the answer is still being written: when it pauses, what is complete goes (idle flush).
+  const MIN_NEXT = 28;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const cut = (final: boolean, force = false) => {
     for (;;) {
+      if ((buffer.match(/```/g) || []).length % 2) break; // inside a code block that hasn't closed yet
       const re = /[.!?…]+["'”)\]]*\s+|\n+/g;
       let m: RegExpExecArray | null;
       let at = -1;
       while ((m = re.exec(buffer))) {
         const end = m.index + m[0].length;
-        if (pieces === 0 ? end >= 2 : end >= 60) {
+        if (pieces === 0 || force ? end >= 2 : end >= MIN_NEXT) {
           at = end;
           break;
         }
@@ -328,15 +332,19 @@ export const speechQueue = (fishKey: boolean, onStart?: () => void): SpeechQueue
       if (stopped || finished) return;
       buffer += text;
       cut(false);
+      clearTimeout(idle);
+      idle = setTimeout(() => !stopped && !finished && cut(false, true), 600);
     },
     finish: () => {
       if (finished) return;
+      clearTimeout(idle);
       cut(true);
       finished = true;
       poke();
     },
     stop: () => {
       stopped = true;
+      clearTimeout(idle);
       stopCurrent?.();
       poke();
     },

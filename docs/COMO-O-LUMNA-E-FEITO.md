@@ -196,6 +196,9 @@ A lista fica em Configurações → Lembretes.
   globo **interrompe** (ela para de falar e de escrever e volta a ouvir). Dois silêncios seguidos pausam.
   É uma conversa normal da barra lateral.
 - **O AIO** usa o mesmo globo, pulsando no painel.
+- **Leitura automática no chat escrito** (Configurações → Voz → "Ler as respostas automaticamente"): também
+  começa na primeira frase, enquanto a resposta ainda está sendo escrita. Cada frase vai para a voz assim
+  que termina; se a resposta pausa, o que já está completo é lido (sem buracos na fala). "Parar" silencia.
 - **Tamanho da fala:** nesse modo (e no AIO) a mensagem vai com `voice: true` e o backend acrescenta regras
   de conversa falada (`prompts.VOICE_RULES`: 1 a 3 frases curtas, sem listas/markdown/emoji, aprofundar só
   quando pedirem, coisas longas = resumo + oferecer passo a passo, não terminar toda fala com pergunta) e

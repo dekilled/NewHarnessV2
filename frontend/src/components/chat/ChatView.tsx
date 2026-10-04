@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { speak, stopSpeaking } from "@/lib/voice";
+import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
 import { MessageItem } from "./MessageItem";
 import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
@@ -84,8 +85,27 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const stop = () => abortRef.current?.abort();
   const patch = (id: string, fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
 
-  // Reading stops when leaving the session.
-  useEffect(() => stopSpeaking, [activeSessionId]);
+  // Automatic reading: the answer is read while it streams in (each sentence as soon as it is complete),
+  // so she starts speaking at the first sentence instead of after the whole answer.
+  const reader = useRef<SpeechQueue | null>(null);
+  const readingSession = useRef<string | null>(null);
+  const stopReading = () => {
+    reader.current?.stop();
+    reader.current = null;
+  };
+  // Reading stops when leaving the session being read (not when a new conversation gets its id on the
+  // first message: that is the same conversation) and when the chat closes.
+  useEffect(() => {
+    if (readingSession.current && readingSession.current !== activeSessionId) {
+      stopReading();
+      readingSession.current = null;
+    }
+    stopSpeaking();
+  }, [activeSessionId]);
+  useEffect(() => () => {
+    stopSpeaking();
+    stopReading();
+  }, []);
 
   const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
     const m = opts.mode || mode;
@@ -129,14 +149,24 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       }
       return;
     }
+    stopReading();
+    const hasVoice = !!settings?.voice.auto_read && (!!settings.voice.has_key || voicePref().engine === "device");
+    const voice = hasVoice ? speechQueue(!!settings?.voice.has_key) : null;
+    reader.current = voice;
+    readingSession.current = sid ?? null;
+    let spoken = 0; // how much of the answer was handed to the voice
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
-        } else if (ev.type === "delta") patchTmp((x) => ({ ...x, content: x.content + ev.content }));
-        else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));
+        } else if (ev.type === "delta") {
+          patchTmp((x) => ({ ...x, content: x.content + ev.content }));
+          voice?.push(ev.content);
+          spoken += ev.content.length;
+        }
+        else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));  // (a cut tool call: not re-read)
         else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
         else if (ev.type === "tool_client") {
           // Actions that open another screen come with check: only confirmed now, run after the answer.
@@ -157,7 +187,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
           runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
-          if (settings?.voice.auto_read && settings.voice.has_key && ev.message.content.trim()) speak(ev.message.id, ev.message.content).catch((e) => toast.error(e.message));
+          // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
+          if (voice && !spoken && ev.message.content.trim()) voice.push(ev.message.content);
+          voice?.finish();
           if (ev.actions.length) {
             bumpActions();
             toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
@@ -165,9 +197,12 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         }
       }, ctrl.signal);
     } catch (e) {
-      if (stopped(e)) patchTmp((x) => ({ ...x, interrupted: true }));
-      else patchTmp((x) => ({ ...x, error: errMsg(e) }));
+      if (stopped(e)) {
+        patchTmp((x) => ({ ...x, interrupted: true }));
+        voice?.stop();  // "Parar" also silences her
+      } else patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
+      voice?.finish();  // (a no-op if already closed or stopped)
       if (abortRef.current === ctrl) abortRef.current = null;
       setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
       setBusy(false);
