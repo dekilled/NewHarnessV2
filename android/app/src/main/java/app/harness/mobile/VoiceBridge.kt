@@ -55,6 +55,7 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
             return true
         }
         barge.stop() // one user of the microphone at a time
+        Mic.take("stt")
         this.language = language
         this.offline = offline
         heard = false
@@ -95,6 +96,7 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
 
     fun cancel() {
         barge.stop()
+        Mic.release("stt")
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
@@ -123,10 +125,13 @@ class VoiceBridge(private val context: Context, private val send: (JSONObject) -
         }
 
         override fun onResults(results: Bundle?) {
+            Mic.release("stt")
             send(msg("stt-final").put("text", results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""))
         }
 
         override fun onError(error: Int) {
+            val retry = !offline && !heard && error in listOf(SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER)
+            if (!retry) Mic.release("stt")
             when (error) {
                 // Nothing (understandable) was said: an empty result, the page decides what to do.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> send(msg("stt-final").put("text", ""))

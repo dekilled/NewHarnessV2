@@ -9,6 +9,7 @@ export type NativeAction =
   | "tools-query" | `tool:${string}` | `reminders:${string}`
   | "voice-query" | "stt-start" | "stt-stop" | "stt-cancel" | `tts:${string}` | "tts-stop" | "tts-engines"
   | `barge-start:${number}` | "barge-stop"
+  | "wake-query" | "wake-on" | "wake-off" | "assistant-settings"
   | "assist-close" | "assist-open-app"
   | "keep-alive-query" | "keep-alive-on" | "keep-alive-off" | "battery-exemption" | "app-settings"
   | `update-install:${string}` | "screen-get";
@@ -27,6 +28,7 @@ export type NativeMessage =
   | { type: "stt-partial" | "stt-final"; text: string }
   | { type: "stt-error"; message: string }
   | { type: "barge-in" }
+  | { type: "wake"; on: boolean; running: boolean; model: boolean; assistant: boolean; progress: number; error: string }
   | { type: "tts-start"; id: string }
   | { type: "tts-end"; id: string; error?: boolean }
   | { type: "tts-engines"; engines: { name: string; label: string }[]; default: string }

@@ -15,7 +15,22 @@ import android.view.WindowManager
  * LUMNA as the phone's digital assistant (Settings → Default apps → Digital assistant app):
  * the assistant gesture opens the panel (AssistPanel) over whatever app is on screen.
  */
-class LumnaAssistService : VoiceInteractionService()
+class LumnaAssistService : VoiceInteractionService() {
+    // The running service (when LUMNA is the default assistant): "Oi Emma" opens the panel through it.
+    override fun onReady() {
+        super.onReady()
+        instance = this
+    }
+
+    override fun onShutdown() {
+        if (instance === this) instance = null
+        super.onShutdown()
+    }
+
+    companion object {
+        @Volatile var instance: LumnaAssistService? = null
+    }
+}
 
 class LumnaSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = LumnaSession(this)

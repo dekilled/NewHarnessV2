@@ -38,6 +38,16 @@ class BargeIn(private val onBarge: () -> Unit) {
 
     @SuppressLint("MissingPermission")
     private fun run(margin: Float) {
+        Mic.take("barge")
+        try {
+            capture(margin)
+        } finally {
+            Mic.release("barge")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun capture(margin: Float) {
         val rate = 16000
         val frame = rate * 30 / 1000 // 30 ms
         val size = max(AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), frame * 4)

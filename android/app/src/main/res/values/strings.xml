@@ -52,4 +52,12 @@
     <string name="reminders_channel">Lembretes</string>
     <string name="reminders_channel_description">Os lembretes que a Lumna criou para você</string>
     <string name="reminders_title">Lembrete da Lumna</string>
+    <string name="wake_channel">Ouvindo \"Oi Emma\"</string>
+    <string name="wake_notification">LUMNA ouvindo \"Oi Emma\"</string>
+    <string name="wake_turn_off">Desligar</string>
+    <string name="wake_heard_channel">\"Oi Emma\" ouvido</string>
+    <string name="wake_heard">Oi! Pode falar.</string>
+    <string name="wake_heard_tap">Toque para falar com a Emma.</string>
+    <string name="wake_download_failed">Não consegui baixar o modelo de voz: %1$s</string>
+    <string name="wake_model_failed">O modelo de voz não abriu: %1$s</string>
 </resources>

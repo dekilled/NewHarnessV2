@@ -188,12 +188,14 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
 
     /** The panel came (back) on screen: the page starts a new conversation and listens. */
     fun shown() {
+        Mic.take("panel") // "Oi Emma" steps aside while the panel is up
         sendTools()
         send(JSONObject().put("type", "assist-shown"))
     }
 
     /** Off screen: stop the microphone and the voice. */
     fun hidden() {
+        Mic.release("panel")
         forgetScreen()
         voice.cancel()
         voice.stopSpeaking()
@@ -201,6 +203,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
     }
 
     fun destroy() {
+        Mic.release("panel")
         unobserve()
         voice.destroy()
         port?.close()

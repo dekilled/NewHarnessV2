@@ -61,5 +61,8 @@ kotlin {
 
 dependencies {
     implementation("org.apache.commons:commons-compress:1.28.0")
+    // "Oi Emma" (WakeWord.kt): offline speech recognition; its native library loads through JNA.
+    implementation("com.alphacephei:vosk-android:0.3.75")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     testImplementation("junit:junit:4.13.2")
 }

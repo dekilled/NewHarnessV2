@@ -95,6 +95,11 @@ class MainActivity : Activity() {
         redraw()
         // Back from the battery dialog or the system settings: the page shows the new state.
         sendToPage(KeepAlive.status(this))
+        // "Oi Emma" comes back after a restart (Android doesn't let it start from the background), and
+        // the page learns whether LUMNA became the assistant meanwhile.
+        WakeWord.listener = { m -> runOnUiThread { sendToPage(m) } }
+        WakeWord.resume(this)
+        sendToPage(WakeWord.status(this))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -110,6 +115,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         AppUpdater.listener = null
+        WakeWord.listener = null
         voiceBridge?.destroy()
         unobserve?.invoke()
         super.onDestroy()
@@ -176,6 +182,11 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == REQUEST_WAKE) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) WakeWord.turnOn(this)
+            else sendToPage(WakeWord.status(this).put("error", getString(R.string.no_mic_permission)))
+            return
+        }
         if (requestCode == REQUEST_VOICE) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) voice().listen(VOICE_LANGUAGE)
             else sendToPage(JSONObject().put("type", "stt-error").put("message", getString(R.string.no_mic_permission)))
@@ -416,6 +427,12 @@ class MainActivity : Activity() {
             "barge-stop" -> voiceBridge?.bargeStop()
             "tts-engines" -> sendToPage(voice().engines())
             "keep-alive-query" -> sendToPage(KeepAlive.status(this))
+            "wake-query" -> sendToPage(WakeWord.status(this))
+            "wake-on" -> if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) WakeWord.turnOn(this)
+                else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_WAKE)
+            "wake-off" -> WakeWord.turnOff(this)
+            "assistant-settings" -> runCatching { startActivity(Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                .recoverCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
             "keep-alive-on" -> {
                 KeepAlive.setEnabled(this, true)
                 HarnessService.start(this)
@@ -674,6 +691,7 @@ class MainActivity : Activity() {
         const val REQUEST_CAMERA = 45
         const val REQUEST_UNLOCK = 46
         const val REQUEST_VOICE = 47
+        const val REQUEST_WAKE = 48
         const val VOICE_LANGUAGE = "pt-BR"
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"

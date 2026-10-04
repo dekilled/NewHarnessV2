@@ -77,6 +77,8 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `DeviceTools.kt` | abrir apps e links, alarme, timer, agenda, lanterna, brilho, volume, configurações | um plugin |
 | `AppMatcher.kt` | acha o app pelo nome falado ("spotfy" → Spotify) | — |
 | `VoiceBridge.kt` | reconhecimento de fala do sistema + motores de voz do Android (o do sistema ou um escolhido, ex.: PocketTTS) | um plugin |
+| `BargeIn.kt` | interromper a Emma falando por cima dela (só mede o volume, com o cancelamento de eco) | — |
+| `WakeWord.kt` | "Oi Emma": serviço que ouve só o nome dela (Vosk, offline) e abre o painel do assistente; um usuário do microfone por vez (`Mic`) | um plugin |
 | `BiometricLogin.kt` | entrar com digital (Keystore + BiometricPrompt) | um plugin |
 | `LumnaAssistant.kt` | registra o LUMNA como **assistente digital** do Android (gesto da borda) | — |
 | `AssistPanel.kt` | o **AIO**: WebView transparente com `/assistant`, por cima de qualquer app | — |
