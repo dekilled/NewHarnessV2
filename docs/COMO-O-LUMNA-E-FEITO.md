@@ -191,11 +191,14 @@ A lista fica em Configurações → Lembretes.
 
 ## Conversa por voz
 
-- **Tela de conversa** (botão de onda na caixa de mensagem → `/conversa`): tela cheia com um globo animado
-  pelo áudio. Você fala, ela responde (começando já na primeira frase) e volta a ouvir sozinha. Tocar no
-  globo **interrompe** (ela para de falar e de escrever e volta a ouvir). Dois silêncios seguidos pausam.
-  É uma conversa normal da barra lateral.
-- **O AIO** usa o mesmo globo, pulsando no painel.
+- **Live Speech** (botão de onda na caixa de mensagem → `/conversa`; `LiveSpeechPage` + `LiveSpeechView`):
+  tela cheia com o cristal da LUMNA entre dois anéis de órbita (dois pontos brilhantes girando), o status
+  com os três pontinhos e uma onda de áudio embaixo com o botão do microfone no centro. Tudo reage à fase:
+  ouvindo (anéis e onda seguem o microfone), pensando (os pontos aceleram), falando (pulsa num ritmo de fala,
+  com tom rosa/violeta) e parada (órbita lenta). Você fala, ela responde (já na primeira frase) e volta a ouvir
+  sozinha. Tocar no cristal ou no microfone **interrompe** (ela para de falar e de escrever e volta a ouvir).
+  Dois silêncios seguidos pausam. É uma conversa normal da barra lateral.
+- **O AIO** usa um globo pulsante no painel (`Globe.tsx`).
 - **Leitura automática no chat escrito** (Configurações → Voz → "Ler as respostas automaticamente"): também
   começa na primeira frase, enquanto a resposta ainda está sendo escrita. Cada frase vai para a voz assim
   que termina; se a resposta pausa, o que já está completo é lido (sem buracos na fala). "Parar" silencia.

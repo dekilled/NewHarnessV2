@@ -10,7 +10,7 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import Cockpit from "@/pages/Cockpit";
 import SettingsPage from "@/pages/SettingsPage";
 import CommandsPage from "@/pages/CommandsPage";
-import ConversationPage from "@/pages/ConversationPage";
+import LiveSpeechPage from "@/pages/LiveSpeechPage";
 import LoginPage from "@/pages/LoginPage";
 import AssistantPage from "@/pages/AssistantPage";
 
@@ -35,7 +35,7 @@ const AppRouter = () => {
       <Route path="/" element={<Protected><Cockpit /></Protected>} />
       <Route path="/config" element={<Protected><SettingsPage /></Protected>} />
       <Route path="/comandos" element={<Protected><CommandsPage /></Protected>} />
-      <Route path="/conversa" element={<Protected><ConversationPage /></Protected>} />
+      <Route path="/conversa" element={<Protected><LiveSpeechPage /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

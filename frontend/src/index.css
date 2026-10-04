@@ -116,3 +116,7 @@
 /* Assistant panel (Android, over other apps): the page itself is see-through. */
 html.assist-page, html.assist-page body, html.assist-page #root { background: transparent !important; }
 html.assist-page #harness-bg, html.assist-page .grain::before { display: none !important; }
+
+/* Live Speech: the three dots under the status (the middle one swells first, then they take turns). */
+.live-dot { display: block; width: 6px; height: 6px; opacity: .45; animation: live-dot 1.4s ease-in-out infinite; }
+@keyframes live-dot { 0%, 100% { transform: scale(.8); opacity: .35; } 50% { transform: scale(1.9); opacity: 1; } }

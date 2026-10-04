@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { localNow, readyClientTools, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { remindersChanged } from "@/lib/reminders";
 import { listen, plainSpeech, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
-import { Globe, type GlobePhase } from "@/components/voice/Globe";
+import type { GlobePhase } from "@/components/voice/Globe";
+import { LiveSpeechView } from "@/components/voice/LiveSpeechView";
 import type { ToolUse } from "@/lib/types";
 
-// Continuous voice conversation, full screen: you speak, she answers (spoken from her first sentence,
+// Live Speech: the continuous voice conversation, full screen (the look is components/voice/LiveSpeechView): you speak, she answers (spoken from her first sentence,
 // short unless you ask for detail: backend voice rules), and she listens again on her own. A tap on
 // the globe interrupts her (or ends your turn early). It is a normal conversation of the sidebar.
 type Line = { who: "you" | "her"; text: string };
 const MAX_LINES = 6;
 const QUIET_TURNS_TO_PAUSE = 2; // silent turns in a row before pausing (saves the microphone)
 
-export default function ConversationPage() {
+export default function LiveSpeechPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { settings, activeProject, setActiveSessionId, refreshSessions } = useApp();
@@ -147,7 +147,7 @@ export default function ConversationPage() {
     };
   }, []);
 
-  /** The globe: her speech → cut it (she listens again); your turn → end it now; paused → resume. */
+  /** The crystal or the microphone: her speech → cut it (she listens again); your turn → end it now; paused → resume. */
   const tap = () => {
     if (phase === "speaking" || phase === "thinking") {
       // Interrupted: she stops talking and stops writing (what she said so far is kept), then listens.
@@ -173,32 +173,10 @@ export default function ConversationPage() {
   const status =
     error ? error :
     !engine ? "Procurando o reconhecimento de voz…" :
-    phase === "listening" ? (partial ? "" : "Pode falar…") :
+    phase === "listening" ? "Pode falar…" :
     phase === "thinking" ? "Pensando…" :
-    phase === "speaking" ? "Toque no globo para interromper" :
-    paused ? "Toque no globo para continuar" : "";
+    phase === "speaking" ? "Toque para interromper" :
+    paused ? "Toque para continuar" : "";
 
-  return (
-    <div className="fixed inset-0 z-50 bg-[#07060d] text-slate-100 flex flex-col" data-testid="conversation-page">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_42%,#4f46e522,transparent)]" />
-      <header className="relative flex items-center justify-end px-4 pt-[max(env(safe-area-inset-top),12px)]">
-        <button onClick={close} aria-label="Encerrar conversa" data-testid="conversation-close" className="w-11 h-11 grid place-items-center rounded-full text-slate-400 hover:text-white hover:bg-white/5">
-          <X className="w-5 h-5" />
-        </button>
-      </header>
-      <main className="relative flex-1 min-h-0 flex flex-col items-center justify-center gap-6 px-6">
-        <Globe phase={phase} level={level} size={Math.min(300, Math.round(window.innerWidth * 0.7))} onClick={tap}
-          label={phase === "speaking" ? "Interromper" : phase === "listening" ? "Terminei de falar" : "Conversar"} />
-        <div className="h-6 text-sm text-slate-400" data-testid="conversation-status">{status}</div>
-      </main>
-      {/* Captions: the last lines of the conversation, fading upwards */}
-      <section className="relative max-w-xl w-full mx-auto px-6 pb-[max(env(safe-area-inset-bottom),20px)] space-y-2 max-h-[34vh] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_35%)]"
-        data-testid="conversation-captions">
-        {lines.map((l, i) => (
-          <p key={i} className={`text-[15px] leading-snug ${l.who === "you" ? "text-slate-400 text-right" : "text-slate-100"}`}>{l.who === "her" ? plainSpeech(l.text) : l.text}</p>
-        ))}
-        {partial && <p className="text-[15px] leading-snug text-slate-500 text-right italic" data-testid="conversation-partial">{partial}</p>}
-      </section>
-    </div>
-  );
+  return <LiveSpeechView phase={phase} level={level} status={status} captions={lines} partial={partial} onTap={tap} onClose={close} />;
 }
