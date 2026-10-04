@@ -16,6 +16,7 @@ import quick
 import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
 import yeelight  # registers the lamp tools
+import isolated_shell
 import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
@@ -255,7 +256,10 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
             else:
                 a.command = body.strip()
                 profile = (await get_settings()).sandbox_profile
-                _, reason = wr.check_command(project.folder, a.command.replace("{PORT}", "4100"), profile)
+                if kind == "command" and profile == "full" and await isolated_shell.detect():
+                    reason = ""  # Full with an isolated shell: any command (it still waits for approval)
+                else:
+                    _, reason = wr.check_command(project.folder, a.command.replace("{PORT}", "4100"), profile)
                 if kind == "run" and profile == "safe":
                     reason = "RUN exige o perfil Build"
                 if reason:
@@ -304,7 +308,9 @@ async def chat(sid: str, body: ChatIn):
                 active = wr.read_file(project.folder, body.active_file)
             except HTTPException:
                 active = None
-    system = build_system(settings, project, session, mode, memories, citations, active, {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile]})
+    isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
+    system = build_system(settings, project, session, mode, memories, citations, active,
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
     past = [{"role": m["role"], "content": ((_tool_note(m) + "\n\n" if m.get("tools") else "") + m["content"]).strip()} for m in history]
     ids = [a for m in history for a in m.get("attachments") or []]

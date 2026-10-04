@@ -48,6 +48,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
+  | `isolated_shell.py` | terminal do perfil Full no PC (G9b): qualquer comando, isolado em Docker ou bubblewrap |
   | `terminal_log.py` | guarda as últimas saídas do terminal de cada projeto e a ferramenta `read_terminal` (G9a) |
   | `yeelight.py` | lâmpadas Yeelight (G8): busca na rede, acender/apagar, agendamentos e a tela Dispositivos |
   | `pc_actions.py` | ações no computador (G7): desligar/reiniciar, bloquear, volume, abrir programas/links, notificar |
@@ -137,6 +138,20 @@ terminal (os comandos que você digitou, os aprovados na fila e o log do app rod
 erro e sugerir o próximo passo. **Ela só lê**: rodar algo continua sendo uma proposta que você aprova.
 A saída entra como conteúdo não confiável (um pacote pode imprimir qualquer coisa ali). O backend guarda
 os últimos 30 comandos de cada projeto (o final de cada saída, onde ficam os erros).
+
+## Terminal isolado no Full (só no PC)
+
+No perfil **Full**, num computador com **Docker** ou **bubblewrap**, o terminal dos projetos aceita
+**qualquer comando** (com pipes, `&&`, internet), sem a lista de comandos do Build, mas trancado:
+- **Docker:** um container descartável por comando (imagem `LUMNA_SHELL_IMAGE`, padrão `node:22-bookworm`),
+  com limite de CPU/memória/processos, sistema somente leitura e sem privilégios. A primeira vez baixa
+  a imagem (o terminal avisa e é só tentar de novo).
+- **bubblewrap:** namespaces novos, só a rede compartilhada, os programas do sistema somente leitura.
+- Nos dois, **só a pasta do projeto** aparece (em `/workspace`): os dados do LUMNA (banco, chaves, outros
+  projetos) não existem lá dentro. Os comandos propostos pela Emma continuam esperando sua aprovação.
+- Sem Docker nem bubblewrap, ou no celular, o Full usa a lista de comandos do Build.
+  `LUMNA_ISOLATED_SHELL=off|docker|bwrap` força uma escolha.
+- Os apps (dev servers, RUN) continuam com a lista do Build.
 
 ## Lâmpadas Yeelight
 

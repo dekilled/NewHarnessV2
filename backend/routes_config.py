@@ -200,7 +200,9 @@ async def tool_list():
 
 @router.get("/sandbox/profiles")
 async def sandbox_profiles():
-    return [{"key": k, **{kk: vv for kk, vv in v.items()}} for k, v in PROFILES.items()]
+    import isolated_shell
+    shell = await isolated_shell.status()  # Full's terminal: isolated (Docker/bubblewrap) or the Build list
+    return [{"key": k, **{kk: vv for kk, vv in v.items()}, **({"shell": shell} if k == "full" else {})} for k, v in PROFILES.items()]
 
 
 @router.get("/audit")

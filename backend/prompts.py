@@ -44,7 +44,13 @@ def build_system(settings, project, session, mode: str, memories: list, citation
     parts = [BASE, MODES.get(mode, MODES["chat"])]
     if profile and mode in ("build", "workspace"):
         runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil safe); não proponha RUN nem comandos de instalação."
-        parts.append(f"PERFIL DE SANDBOX ATUAL: {profile['label']}. Comandos permitidos: {', '.join(profile['commands'])}. {runs} Sem operadores de shell ($ | ; > &); use {{PORT}} em vez de $PORT.")
+        if profile.get("isolated"):
+            parts.append(f"PERFIL DE SANDBOX ATUAL: {profile['label']}, com terminal isolado ({profile['isolated']}). Comandos propostos (COMMAND) podem "
+                         "ser qualquer comando de shell, inclusive com operadores (| && >), e têm internet: rodam num ambiente isolado que só vê a "
+                         f"pasta do projeto. Apps/dev servers (RUN) continuam limitados a: {', '.join(profile['commands'])}, sem operadores de shell; "
+                         "use {PORT} em vez de $PORT. Todo comando ainda passa pela aprovação do usuário.")
+        else:
+            parts.append(f"PERFIL DE SANDBOX ATUAL: {profile['label']}. Comandos permitidos: {', '.join(profile['commands'])}. {runs} Sem operadores de shell ($ | ; > &); use {{PORT}} em vez de $PORT.")
     if settings.personality:
         parts.append(f"PERSONALIDADE:\n{settings.personality}")
     if settings.system_prompt:

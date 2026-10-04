@@ -73,8 +73,9 @@ PROFILES = {
     "full": {
         "enabled": True,
         "label": "Full",
-        "description": "Tudo do Build + a Lumna usa ferramentas por conta própria: pesquisa na web e lê sites. "
-                       "Ações com efeito pedem sua confirmação. Shell sem limites só com container isolado (em breve).",
+        "description": "Tudo do Build + a Lumna usa ferramentas por conta própria (web, celular, lembretes, lâmpadas, PC, terminal). "
+                       "Ações com efeito pedem sua confirmação. No computador com Docker ou bubblewrap, o terminal aceita qualquer comando, "
+                       "isolado só com a pasta do projeto.",
         "network": True,
         "timeout": 300,
         "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
@@ -193,7 +194,7 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
     if not command.strip():
         return [], "Comando vazio"
     if META.search(command):
-        return [], "Operadores de shell (; | & > < $ `) não são permitidos no perfil safe"
+        return [], "Operadores de shell (; | & > < $ `) não são permitidos neste perfil (no Full, com Docker ou bubblewrap no computador, são)"
     try:
         argv = shlex.split(command)
     except ValueError as e:
@@ -291,6 +292,11 @@ def sandbox_env(folder: str, profile: str) -> dict:
 
 
 async def run_command(folder: str, command: str, profile: str) -> dict:
+    if profile == "full":
+        import isolated_shell  # noqa: PLC0415 (it imports build_limits from here)
+        if await isolated_shell.detect():
+            # Full on a computer with a sandbox: any command, isolated with only the project's folder.
+            return await isolated_shell.run(project_root(folder), command, PROFILES["full"]["timeout"])
     argv, reason = check_command(folder, command, profile)
     if reason:
         return {"ok": False, "denied": True, "reason": reason, "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}

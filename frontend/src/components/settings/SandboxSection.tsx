@@ -6,7 +6,8 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 
-type Profile = { key: string; label: string; description: string; enabled: boolean; network: boolean; timeout: number; commands: string[] };
+type Profile = { key: string; label: string; description: string; enabled: boolean; network: boolean; timeout: number; commands: string[];
+  shell?: { backend: "docker" | "bwrap" | null; image: string | null; text: string } };
 
 export const SandboxSection = () => {
   const { settings, refreshConfig } = useApp();
@@ -39,7 +40,12 @@ export const SandboxSection = () => {
               <span className="ml-auto text-[11px] font-mono text-slate-500">rede: {p.network ? "liberada" : "não usada"} · timeout {p.timeout}s</span>
             </div>
             <p className="text-xs text-slate-400 mt-1.5">{p.description}</p>
-            {!!p.commands.length && (
+            {p.shell && (
+              <p className={`text-xs mt-2 rounded-md border px-2.5 py-1.5 ${p.shell.backend ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-200" : "border-slate-700 text-slate-400"}`} data-testid="full-shell-status">
+                <b>Terminal{p.shell.backend ? ` isolado (${p.shell.backend === "docker" ? "Docker" : "bubblewrap"})` : ""}:</b> {p.shell.text}
+              </p>
+            )}
+            {!!p.commands.length && !p.shell?.backend && (
               <div className="flex flex-wrap gap-1 mt-2">
                 {p.commands.map((c) => <code key={c} className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">{c}</code>)}
               </div>
