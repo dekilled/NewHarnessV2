@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -10,6 +10,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   create_reminder: Bell, list_reminders: ListChecks, cancel_reminder: BellOff,
   pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
   light_list: Lightbulb, light_power: Lightbulb, light_schedule: CalendarClock, light_cancel: CalendarX,
+  read_terminal: SquareTerminal,
 };
 const host = (url: string) => {
   try {
@@ -25,6 +26,7 @@ const running = (t: ToolUse) => {
   if (t.name === "open_app") return `Abrindo ${t.args.name ?? "app"}…`;
   if (t.name.startsWith("pc_")) return "No computador…";
   if (t.name.startsWith("light_")) return "Falando com a lâmpada…";
+  if (t.name === "read_terminal") return "Lendo o terminal…";
   return "No celular…";
 };
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");

@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import processes as pm
+import terminal_log
 import workspace_runtime as wr
 from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
@@ -326,6 +327,7 @@ async def terminal(pid: str, body: CmdIn):
     s = await get_settings()
     res = await wr.run_command(p.folder, body.command, s.sandbox_profile)
     await audit("command", f"$ {body.command}", pid, origin="user", profile=s.sandbox_profile, exit_code=res["exit_code"], denied=res["denied"], reason=res["reason"])
+    await terminal_log.record(pid, body.command, "user", res)  # what the Lumna can read (read_terminal)
     return {"command": body.command, "profile": s.sandbox_profile, **res}
 
 
@@ -383,6 +385,7 @@ async def approve(aid: str, body: ApproveIn):
         elif a.type == "command":
             s = await get_settings()
             res = await wr.run_command(p.folder, a.command, s.sandbox_profile)
+            await terminal_log.record(p.id, a.command, "approved", res)
             out = res["reason"] or (res["stdout"] + ("\n" + res["stderr"] if res["stderr"] else ""))
             await _finish(a, "executed" if res["ok"] else "failed", out[:20000])
         elif a.type == "git_push":

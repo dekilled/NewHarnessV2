@@ -48,6 +48,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
+  | `terminal_log.py` | guarda as últimas saídas do terminal de cada projeto e a ferramenta `read_terminal` (G9a) |
   | `yeelight.py` | lâmpadas Yeelight (G8): busca na rede, acender/apagar, agendamentos e a tela Dispositivos |
   | `pc_actions.py` | ações no computador (G7): desligar/reiniciar, bloquear, volume, abrir programas/links, notificar |
   | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
@@ -129,6 +130,14 @@ confirmação** (Permitir/Negar), o que dá para afrouxar em Configurações →
 Não aparecem no celular (lá o backend está no Android) nem num container Docker (agiriam no servidor).
 `LUMNA_PC_ACTIONS=1` ou `0` força ligar/desligar.
 
+## A Emma lê o terminal
+
+Nas conversas de um **projeto**, a Emma pode chamar `read_terminal`: ela lê as últimas saídas do
+terminal (os comandos que você digitou, os aprovados na fila e o log do app rodando) para explicar um
+erro e sugerir o próximo passo. **Ela só lê**: rodar algo continua sendo uma proposta que você aprova.
+A saída entra como conteúdo não confiável (um pacote pode imprimir qualquer coisa ali). O backend guarda
+os últimos 30 comandos de cada projeto (o final de cada saída, onde ficam os erros).
+
 ## Lâmpadas Yeelight
 
 O backend fala direto com as lâmpadas na rede Wi-Fi, pelo "Controle LAN" da Yeelight (precisa ser
@@ -164,7 +173,8 @@ A lista fica em Configurações → Lembretes.
 O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecidas:
 - **no celular:** 2 da web + 3 de lembretes + 4 das lâmpadas + 9 do celular = **18**. Se aparecer só 9,
   a lista do celular não chegou;
-- **no PC:** 2 da web + 3 de lembretes + 4 das lâmpadas + 5 do PC = **14**.
+- **no PC:** 2 da web + 3 de lembretes + 4 das lâmpadas + 5 do PC = **14**;
+- **+1 (`read_terminal`)** nas conversas de um projeto.
 
 (Ferramentas desligadas em Configurações → Sandbox saem da conta.)
 

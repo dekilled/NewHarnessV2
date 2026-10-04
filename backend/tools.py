@@ -373,6 +373,10 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
         lines.append("- Você está no app LUMNA do celular Android do usuário e pode agir nele (abrir apps e links, despertador, timer, "
                      "agenda, lanterna, brilho, volume, configurações). Quando pedirem, faça direto, sem perguntar de novo, e "
                      "confirme em uma frase curta o que fez. Se a ferramenta falhar, explique o motivo.")
+    if any(t.name == "read_terminal" for t in tools):
+        lines.append("- Quando o usuário falar de um erro, do build, de um comando que falhou ou do que apareceu no terminal, "
+                     "chame read_terminal ANTES de responder e baseie a explicação no que está lá (cite a linha do erro). "
+                     "Depois sugira o próximo passo; comandos continuam sendo propostas que o usuário aprova.")
     if any(t.where == "pc" for t in tools):
         lines.append("- O LUMNA roda no computador do usuário e você pode agir nele com as ferramentas pc_* (desligar/reiniciar com "
                      "timer, bloquear a tela, volume, abrir programas e links, notificação). O usuário confirma cada uma antes; "

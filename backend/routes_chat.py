@@ -16,6 +16,7 @@ import quick
 import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
 import yeelight  # noqa: F401  registers the lamp tools
+import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
@@ -323,6 +324,8 @@ async def chat(sid: str, body: ChatIn):
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
+    if not project:
+        tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -502,6 +505,7 @@ async def chat(sid: str, body: ChatIn):
                         elif allowed:
                             # Reminders read the user's UTC offset from the page's clock.
                             reminders.CLIENT_OFFSET.set(reminders.offset_from(body.client_now))
+                            terminal_log.CURRENT_PROJECT.set(project.id if project else None)
                             try:
                                 o = await tool.run(c.args)
                             except Exception as e:
