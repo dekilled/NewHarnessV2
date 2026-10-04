@@ -15,12 +15,12 @@ from pydantic import BaseModel, Field
 import quick
 import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
-import yeelight  # noqa: F401  registers the lamp tools
+import yeelight  # registers the lamp tools
 import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
-from llm import MODE_TASK, complete, resolve, stream_chat, stream_turn
+from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 from prompts import ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
@@ -326,6 +326,9 @@ async def chat(sid: str, body: ChatIn):
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
     if not project:
         tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
+    # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
+    if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
+        tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -405,32 +408,49 @@ async def chat(sid: str, body: ChatIn):
                     return events, None
 
                 if offer and state["native"] and not forced:
-                    try:
-                        async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
-                            async for kind, val in it:
-                                if kind == "text":
-                                    st["raw"] += val
-                                    events, wc = scan()
-                                    for out in events:
-                                        yield out
-                                    if wc:
-                                        calls, written = [wc], True
-                                        break
-                                else:
-                                    for n, c in enumerate(val):
-                                        args, bad = lumna_tools.parse_args(c["arguments"])
-                                        calls.append(lumna_tools.Call(c["id"] or f"call_{rnd}_{n}", c["name"], args, bad))
-                        native_round = True
-                    except (asyncio.CancelledError, GeneratorExit):
-                        raise
-                    except Exception as e:
-                        if st["raw"] or proto == "native":
+                    for attempt in range(2):
+                        try:
+                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list])) as it:
+                                async for kind, val in it:
+                                    if kind == "text":
+                                        st["raw"] += val
+                                        events, wc = scan()
+                                        for out in events:
+                                            yield out
+                                        if wc:
+                                            calls, written = [wc], True
+                                            break
+                                    else:
+                                        for n, c in enumerate(val):
+                                            args, bad = lumna_tools.parse_args(c["arguments"])
+                                            calls.append(lumna_tools.Call(c["id"] or f"call_{rnd}_{n}", c["name"], args, bad))
+                            native_round = True
+                            break
+                        except (asyncio.CancelledError, GeneratorExit):
                             raise
-                        # The endpoint/model refused native tools: use the text protocol from now on.
-                        logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
-                        _text_only.add(route_key)
-                        state["native"] = False
-                        msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
+                        except Exception as e:
+                            why = why_failed(e)
+                            trace.setdefault("retries", []).append(f"rodada {rnd}: {why} — {str(e)[:120]}")
+                            if st["raw"]:
+                                raise  # part of the answer is already on screen
+                            if why == "transient" and attempt == 0:
+                                # A network hiccup or a busy server: once more, the same way (it was being
+                                # taken as "no native tools" and switched the whole route to text).
+                                logging.getLogger("tools").info("%s/%s: falha passageira (%s); tentando de novo", provider.name, model, str(e)[:160])
+                                await asyncio.sleep(1.5)
+                                continue
+                            if why not in ("unsupported", "bad_call") or proto == "native":
+                                raise
+                            if why == "unsupported":
+                                # The endpoint/model refused native tools: use the text protocol from now on.
+                                logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
+                                _text_only.add(route_key)
+                            else:
+                                # The server couldn't read the call the model wrote: written calls, this answer only.
+                                logging.getLogger("tools").info("%s/%s: chamada ilegível no servidor; protocolo de texto nesta resposta", provider.name, model)
+                            state["native"] = False
+                            msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
+                            break
                 if not native_round and not forced:
                     async with aclosing(stream_chat(provider, model, msgs)) as it:
                         async for piece in it:
@@ -552,7 +572,11 @@ async def chat(sid: str, body: ChatIn):
             err = str(e)[:400]
             trace["error"] = err
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
-            yield sse({"type": "error", "error": f"Erro do provider ({provider.name} / {model}): {err}"})
+            if why_failed(e) == "transient":
+                msg = f"O provider ({provider.name} / {model}) não respondeu: instabilidade na rede ou servidor ocupado. Tentei de novo e não deu; reenvie a mensagem. ({err[:160]})"
+            else:
+                msg = f"Erro do provider ({provider.name} / {model}): {err}"
+            yield sse({"type": "error", "error": msg})
             if not text and not trail:
                 return
         am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],

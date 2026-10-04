@@ -1,7 +1,7 @@
 from typing import AsyncIterator, Optional
 
 from fastapi import HTTPException
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from core import Provider, db, get_settings, oid
 from netguard import assert_public_url
@@ -19,7 +19,25 @@ PRESETS = [
 
 def client_for(p: Provider) -> AsyncOpenAI:
     assert_public_url(p.base_url)
-    return AsyncOpenAI(base_url=p.base_url, api_key=p.api_key or "none", timeout=180, max_retries=1)
+    return AsyncOpenAI(base_url=p.base_url, api_key=p.api_key or "none", timeout=180, max_retries=2)
+
+
+def why_failed(e: Exception) -> str:
+    """What a failed request with native tools means:
+    - "unsupported": the endpoint/model doesn't take tools (use the text protocol from now on);
+    - "bad_call": the server couldn't read the call the model wrote (Ollama "error parsing tool call"):
+      the text protocol for this answer only;
+    - "transient": network, timeout, busy or failing server: try again, change nothing;
+    - "other": anything else (shown as an error)."""
+    text = str(e).lower()
+    status = getattr(e, "status_code", None)
+    if "parsing tool call" in text or "parse tool call" in text:
+        return "bad_call"
+    if isinstance(e, (APIConnectionError, APITimeoutError)) or status in (408, 409, 425, 429, 500, 502, 503, 504):
+        return "transient"
+    if isinstance(e, APIStatusError) and status in (400, 404, 422, 501) and any(k in text for k in ("tool", "function")):
+        return "unsupported"
+    return "other"
 
 
 async def resolve(task: str) -> tuple[Provider, str]:
