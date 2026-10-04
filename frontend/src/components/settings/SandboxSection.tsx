@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Lock, ShieldCheck, Smartphone, Wrench, Monitor } from "lucide-react";
+import { Lock, ShieldCheck, Smartphone, Wrench, Monitor, ChevronDown, Globe } from "lucide-react";
 import { TOOL_ICONS } from "@/components/chat/ToolTrail";
 import { ToolsDiagnostics } from "./ToolsDiagnostics";
 import { toast } from "@/components/ui/sonner";
+import { IN_ANDROID_APP } from "@/lib/nativeApp";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 
@@ -69,9 +70,41 @@ const PROTOCOLS = [
 ] as const;
 
 /** Lumna's tools in the Full profile: how they are offered to the model, and each one's permission. */
+// Grouped by where they run: only what works on this device is shown (the phone's tools exist only in
+// the Android app; the computer's only when the backend runs directly on a PC).
+const GROUPS = [
+  { key: "any", label: "Em qualquer aparelho", where: ["server"], icon: Globe, color: "text-indigo-300" },
+  { key: "android", label: "Neste celular", where: ["android"], icon: Smartphone, color: "text-emerald-300" },
+  { key: "pc", label: "Neste computador", where: ["pc"], icon: Monitor, color: "text-sky-300" },
+] as const;
+const CLOSED_KEY = "lumna.tools.closed";
+
 const ToolsPanel = ({ full }: { full: boolean }) => {
   const { settings, refreshConfig } = useApp();
   const [tools, setTools] = useState<ToolInfo[]>([]);
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (key: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev);
+      next.has(key) ? next.delete(key) : next.add(key);
+      try {
+        localStorage.setItem(CLOSED_KEY, JSON.stringify([...next]));
+      } catch {
+        /* remembered for this visit only */
+      }
+      return next;
+    });
+  const hasPc = tools.some((t) => t.where === "pc");
+  const hiddenNote = [
+    !IN_ANDROID_APP && tools.some((t) => t.where === "android") ? "As ferramentas do celular (abrir apps, lanterna, alarmes…) aparecem no app LUMNA do celular." : "",
+    !hasPc ? (IN_ANDROID_APP ? "As do computador (desligar, abrir programas…) aparecem quando o LUMNA roda direto no PC." : "As do computador aparecem quando o LUMNA roda direto no PC (não num servidor ou container).") : "",
+  ].filter(Boolean).join(" ");
   useEffect(() => {
     api.get("/tools").then(({ data }) => setTools(data)).catch(() => {});
   }, []);
@@ -95,35 +128,64 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
         </div>
         <p className="text-xs text-slate-400 mt-1.5">No perfil Full a Lumna decide sozinha quando usar cada ferramenta. Tudo que vem da internet chega a ela como conteúdo não confiável.</p>
       </div>
-      <div className="space-y-2">
-        {tools.map((t) => {
-          const Icon = TOOL_ICONS[t.name] ?? Wrench;
-          const value = cfg.permissions[t.name] ?? t.default;
-          return (
-            <div key={t.name} className="flex flex-col sm:flex-row sm:items-center gap-2" data-testid={`tool-perm-${t.name}`}>
-              <div className="flex items-start gap-2 flex-1 min-w-0">
-                <Icon className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-sm text-slate-200 flex items-center gap-1.5">
-                    {t.label}
-                    {t.where === "android" && <span className="inline-flex items-center gap-0.5 text-[10px] uppercase tracking-wider text-emerald-300/80"><Smartphone className="w-3 h-3" /> celular</span>}
-                    {t.where === "pc" && <span className="inline-flex items-center gap-0.5 text-[10px] uppercase tracking-wider text-sky-300/80"><Monitor className="w-3 h-3" /> computador</span>}
-                  </div>
-                  <div className="text-[11px] text-slate-500 leading-snug">{t.description}</div>
-                </div>
-              </div>
-              <div className="flex rounded-md border border-slate-700 overflow-hidden shrink-0 self-start sm:self-center">
+      {GROUPS.map((g) => {
+        const list = tools.filter((t) => (g.where as readonly string[]).includes(t.where));
+        if (!list.length || (g.key === "android" && !IN_ANDROID_APP)) return null;
+        const open = !closed.has(g.key);
+        const values = new Set(list.map((t) => cfg.permissions[t.name] ?? t.default));
+        const all = values.size === 1 ? [...values][0] : null;
+        const GroupIcon = g.icon;
+        return (
+          <div key={g.key} className="rounded-lg border border-slate-800" data-testid={`tools-group-${g.key}`}>
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <button onClick={() => toggle(g.key)} className="flex items-center gap-2 basis-full sm:basis-auto sm:flex-1 min-w-0 text-left" aria-expanded={open}>
+                <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${open ? "" : "-rotate-90"}`} />
+                <GroupIcon className={`w-4 h-4 ${g.color}`} />
+                <span className="text-sm font-medium text-slate-200">{g.label}</span>
+                <span className="text-[11px] text-slate-500">{list.length}</span>
+              </button>
+              {/* The whole block at once */}
+              <div className="flex rounded-md border border-slate-700 overflow-hidden shrink-0 ml-6 sm:ml-0" title="Aplicar a todas deste bloco">
                 {PERMS.map(([k, label]) => (
-                  <button key={k} data-testid={`tool-perm-${t.name}-${k}`} onClick={() => value !== k && save({ permissions: { ...cfg.permissions, [t.name]: k } })}
-                    className={`px-2.5 h-8 text-xs transition-colors ${value === k ? (k === "off" ? "bg-slate-700 text-slate-100" : "bg-indigo-600 text-white") : "text-slate-400 hover:bg-slate-800"}`}>
+                  <button key={k} data-testid={`tools-group-${g.key}-${k}`}
+                    onClick={() => all !== k && save({ permissions: { ...cfg.permissions, ...Object.fromEntries(list.map((t) => [t.name, k])) } })}
+                    className={`px-2 h-7 text-[11px] transition-colors ${all === k ? (k === "off" ? "bg-slate-700 text-slate-100" : "bg-indigo-600/80 text-white") : "text-slate-400 hover:bg-slate-800"}`}>
                     {label}
                   </button>
                 ))}
               </div>
             </div>
-          );
-        })}
-      </div>
+            {open && (
+              <div className="space-y-2 px-3 pb-3 pt-1 border-t border-slate-800/80">
+                {list.map((t) => {
+                  const Icon = TOOL_ICONS[t.name] ?? Wrench;
+                  const value = cfg.permissions[t.name] ?? t.default;
+                  return (
+                    <div key={t.name} className="flex flex-col sm:flex-row sm:items-center gap-2" data-testid={`tool-perm-${t.name}`}>
+                      <div className="flex items-start gap-2 flex-1 min-w-0">
+                        <Icon className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-sm text-slate-200">{t.label}</div>
+                          <div className="text-[11px] text-slate-500 leading-snug">{t.description}</div>
+                        </div>
+                      </div>
+                      <div className="flex rounded-md border border-slate-700 overflow-hidden shrink-0 self-start sm:self-center">
+                        {PERMS.map(([k, label]) => (
+                          <button key={k} data-testid={`tool-perm-${t.name}-${k}`} onClick={() => value !== k && save({ permissions: { ...cfg.permissions, [t.name]: k } })}
+                            className={`px-2.5 h-8 text-xs transition-colors ${value === k ? (k === "off" ? "bg-slate-700 text-slate-100" : "bg-indigo-600 text-white") : "text-slate-400 hover:bg-slate-800"}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {hiddenNote && <p className="text-[11px] text-slate-500 leading-snug" data-testid="tools-hidden-note">{hiddenNote}</p>}
       <div>
         <div className="text-xs text-slate-300 mb-1.5">Como oferecer as ferramentas ao modelo</div>
         <div className="grid sm:grid-cols-3 gap-2">

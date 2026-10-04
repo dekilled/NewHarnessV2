@@ -207,6 +207,11 @@ O contador **🔧 N** em cada resposta mostra quantas ferramentas foram oferecid
 
 (Ferramentas desligadas em Configurações → Sandbox saem da conta.)
 
+Em **Configurações → Sandbox → Ferramentas da Lumna** elas aparecem em blocos por onde funcionam:
+**Em qualquer aparelho**, **Neste celular** (só no app Android) e **Neste computador** (só quando o
+backend roda direto no PC). O que não funciona no aparelho atual fica oculto, com um aviso de onde
+aparece. Cada bloco tem um controle que muda todas as ferramentas dele de uma vez.
+
 ## O que o projeto NÃO usa (e já pareceu que usava)
 
 | Não usa | Usa no lugar |
