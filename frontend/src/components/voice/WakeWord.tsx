@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
-import { IN_ANDROID_APP } from "@/lib/nativeApp";
+import { DESKTOP, IN_ANDROID_APP } from "@/lib/nativeApp";
 
 export type WakeStatus = {
   available: boolean; enabled: boolean; running: boolean; error: string; model: boolean; model_name: string;
@@ -43,7 +43,7 @@ export const WakeWord = () => {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (IN_ANDROID_APP || pathname === "/conversa") return;
+    if (IN_ANDROID_APP || pathname === "/conversa" || pathname === "/assistant") return;
     let alive = true;
     let ctrl: AbortController | null = null;
     let wake: () => void = () => {};
@@ -68,6 +68,12 @@ export const WakeWord = () => {
             if (!alive) return;
             if (data.heard) {
               chime();
+              if (DESKTOP) {
+                // The PC app: the floating assistant opens over whatever is on screen.
+                DESKTOP.overlay("show");
+                seen = data.count;
+                continue;
+              }
               if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("LUMNA", { body: "Oi! Pode falar." });
               window.focus();
               navigate("/conversa");

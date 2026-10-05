@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Eye, Keyboard, Loader2, Maximize2, Mic, SendHorizontal, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { api, errMsg, streamChat } from "@/lib/api";
-import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { DESKTOP, IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 import { remindersChanged } from "@/lib/reminders";
 import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
@@ -49,7 +49,34 @@ export default function AssistantPage() {
   return <Assistant />;
 }
 
-const Sheet = ({ children }: { children: React.ReactNode }) => (
+// PC app: a floating card in a corner/edge of the screen (desktop/main.js places the window; ?pos= tells
+// which side is open). The window follows the card's height, and Esc closes it.
+const DESK_TOP = !!DESKTOP && (new URLSearchParams(window.location.search).get("pos") || "").startsWith("top");
+
+const DesktopSheet = ({ children }: { children: React.ReactNode }) => {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => DESKTOP?.overlay("resize", Math.ceil(el.getBoundingClientRect().height) + 16));
+    ro.observe(el);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+  return (
+    <div className={`fixed inset-0 flex flex-col p-2 ${DESK_TOP ? "justify-start" : "justify-end"}`} data-testid="assist-page" data-desktop="true">
+      <div ref={card} className="rounded-3xl border border-indigo-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_8px_40px_-8px_rgba(99,102,241,0.45)] px-4 pt-3 pb-3.5">
+        {children}
+      </div>
+    </div>
+  );
+};
+
+const Sheet = ({ children }: { children: React.ReactNode }) => DESKTOP ? <DesktopSheet>{children}</DesktopSheet> : (
   <div className="fixed inset-0 flex flex-col justify-end" data-testid="assist-page">
     <div className="flex-1" onClick={close} data-testid="assist-backdrop" />
     <div className="rounded-t-3xl border-t border-x border-indigo-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_-12px_50px_-10px_rgba(99,102,241,0.35)] px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">

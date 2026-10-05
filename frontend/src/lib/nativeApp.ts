@@ -3,9 +3,20 @@
 // actions are sent through it. Messages from iframes (e.g. the app in the preview) are ignored.
 export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 
+/** Where the PC app's floating assistant sits on the screen. */
+export type OverlayPos = "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+export type DesktopPrefs = { overlayPos: OverlayPos; overlayShortcut: string };
+
 /** The PC app (desktop/, Electron): its bridge from preload.js, or null in a browser. */
-export const DESKTOP: { installUpdate: (file: string) => Promise<boolean>; info: () => Promise<{ platform: string; version: string }> } | null =
-  (window as any).lumnaDesktop ?? null;
+export const DESKTOP: {
+  installUpdate: (file: string) => Promise<boolean>;
+  info: () => Promise<{ platform: string; version: string }>;
+  /** The floating assistant: show it, hide it, open the main window from it, fit its height. */
+  overlay: (action: "show" | "hide" | "open-app" | "resize", height?: number) => void;
+  prefs: () => Promise<DesktopPrefs & { shortcutOk: boolean }>;
+  setPrefs: (p: Partial<DesktopPrefs>) => Promise<DesktopPrefs & { shortcutOk: boolean }>;
+  onMessage: (f: (m: unknown) => void) => void;
+} | null = (window as any).lumnaDesktop ?? null;
 
 export type NativeAction =
   | "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`
@@ -71,7 +82,15 @@ if (IN_ANDROID_APP) {
   });
 }
 
+// In the PC app the assistant panel talks to Electron instead (desktop/main.js): the same page, a floating window.
+DESKTOP?.onMessage((m) => listeners.forEach((f) => f(m as NativeMessage)));
+
 export const runNativeAction = (action: NativeAction) => {
+  if (DESKTOP) {
+    if (action === "assist-close") DESKTOP.overlay("hide");
+    else if (action === "assist-open-app") DESKTOP.overlay("open-app");
+    return;
+  }
   if (port) port.postMessage(action);
   else if (action.startsWith("bg:")) pending.splice(0, pending.length, ...pending.filter((a) => !a.startsWith("bg:")), action);
   else pending.push(action);

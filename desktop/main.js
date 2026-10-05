@@ -5,7 +5,7 @@
 // backend/, frontend/ (the React build), meta/ (BUILD "<run>-<sha>" and SOURCE "owner/repo@branch").
 // The user's data never lives there: database, workspace, keys and models go to the user data folder
 // (~/.config/LUMNA on Linux, %APPDATA%\LUMNA on Windows), so an update replaces the app only.
-const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, shell, nativeImage } = require("electron");
+const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, shell, nativeImage, screen, globalShortcut } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -18,6 +18,23 @@ const RES = app.isPackaged ? process.resourcesPath : path.join(__dirname, "res")
 const DATA = app.getPath("userData");
 const LOG = path.join(DATA, "backend.log");
 let win = null, tray = null, backend = null, port = 0, quitting = false;
+let overlay = null, overlayHeight = 260;
+
+// ---- the PC app's own preferences (where the floating assistant sits, its shortcut)
+const PREFS_FILE = path.join(DATA, "desktop.json");
+const POSITIONS = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+const DEFAULT_PREFS = { overlayPos: "bottom-right", overlayShortcut: "Control+Alt+Space" };
+function prefs() {
+  try {
+    return { ...DEFAULT_PREFS, ...JSON.parse(fs.readFileSync(PREFS_FILE, "utf8")) };
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+function savePrefs(p) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(PREFS_FILE, JSON.stringify(p, null, 2));
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => show());
@@ -140,7 +157,8 @@ function createTray() {
   tray.setToolTip("LUMNA");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir LUMNA", click: show },
-    { label: "Conversar por voz", click: () => { show(); win.loadURL(`http://127.0.0.1:${port}/conversa`); } },
+    { label: "Falar com a Emma", click: () => showOverlay() },
+    { label: "Conversar por voz (tela cheia)", click: () => { show(); win.loadURL(`http://127.0.0.1:${port}/conversa`); } },
     { type: "separator" },
     { label: "Ver login e senha", click: showLogin },
     { label: "Abrir registro do backend", click: () => shell.openPath(LOG) },
@@ -155,6 +173,7 @@ async function boot() {
   try {
     const c = await startBackend();
     await win.loadURL(`http://127.0.0.1:${port}/`);
+    createOverlay();
     if (c.firstRun) {
       showLogin();
       const file = path.join(DATA, "secrets.json");
@@ -189,10 +208,83 @@ ipcMain.handle("lumna:install-update", async (_e, file) => {
 });
 ipcMain.handle("lumna:info", () => ({ platform: process.platform, version: app.getVersion() }));
 
+// ---- the floating assistant: the phone's assistant panel (/assistant), over every window, in the
+// corner or edge chosen in Settings; opened by the shortcut, the tray or "Oi Emma".
+function createOverlay() {
+  if (overlay && !overlay.isDestroyed()) overlay.destroy();
+  overlay = new BrowserWindow({
+    width: 440, height: overlayHeight, show: false, frame: false, transparent: true, resizable: false, movable: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, focusable: true, fullscreenable: false, backgroundColor: "#00000000",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  overlay.setAlwaysOnTop(true, "screen-saver");
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadURL(`http://127.0.0.1:${port}/assistant?pos=${prefs().overlayPos}`);
+  overlay.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
+  overlay.on("close", (e) => { if (!quitting) { e.preventDefault(); overlay.hide(); } });
+}
+
+/** Where the card goes: the chosen corner/edge of the screen the mouse is on. */
+function placeOverlay() {
+  if (!overlay) return;
+  const pos = prefs().overlayPos;
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const w = 440, h = Math.min(Math.max(overlayHeight, 140), area.height - 32), m = 16;
+  const x = pos.endsWith("left") ? area.x + m : pos.endsWith("right") ? area.x + area.width - w - m : area.x + Math.round((area.width - w) / 2);
+  const y = pos.startsWith("top") ? area.y + m : area.y + area.height - h - m;
+  overlay.setBounds({ x, y, width: w, height: h });
+}
+
+function showOverlay() {
+  if (!port) return;
+  if (!overlay || overlay.isDestroyed()) createOverlay();
+  placeOverlay();
+  overlay.show();
+  overlay.focus();
+  overlay.webContents.send("lumna:native", { type: "assist-shown" });
+}
+
+function toggleOverlay() {
+  if (overlay && overlay.isVisible()) overlay.hide();
+  else showOverlay();
+}
+
+let shortcutOk = false;
+function registerShortcut() {
+  globalShortcut.unregisterAll();
+  try {
+    shortcutOk = globalShortcut.register(prefs().overlayShortcut, toggleOverlay);
+  } catch {
+    shortcutOk = false;
+  }
+}
+
+ipcMain.on("lumna:overlay", (_e, action, height) => {
+  if (action === "show") showOverlay();
+  else if (action === "hide") overlay?.hide();
+  else if (action === "open-app") { overlay?.hide(); show(); }
+  else if (action === "resize" && overlay && Number.isFinite(height)) {
+    overlayHeight = Math.round(height);
+    if (overlay.isVisible()) placeOverlay();
+  }
+});
+ipcMain.handle("lumna:prefs", () => ({ ...prefs(), shortcutOk }));
+ipcMain.handle("lumna:set-prefs", (_e, patch) => {
+  const p = prefs();
+  if (patch && POSITIONS.includes(patch.overlayPos)) p.overlayPos = patch.overlayPos;
+  if (patch && typeof patch.overlayShortcut === "string" && patch.overlayShortcut.trim()) p.overlayShortcut = patch.overlayShortcut.trim();
+  savePrefs(p);
+  registerShortcut();
+  if (port) createOverlay(); // the page learns its new side (?pos=)
+  return { ...p, shortcutOk };
+});
+
 app.whenReady().then(async () => {
   createWindow();
   createTray();
+  registerShortcut();
   await boot();
 });
+app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("before-quit", () => { quitting = true; stopBackend(); });
 app.on("window-all-closed", (e) => e.preventDefault());

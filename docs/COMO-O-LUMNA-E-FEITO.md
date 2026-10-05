@@ -268,7 +268,7 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
 | Arquivo | O que faz |
 |---|---|
 | `desktop/main.js` | abre a janela, liga o backend Python embutido (porta livre a partir de 8001), cria os segredos e o login no primeiro uso, bandeja, instala atualizações |
-| `desktop/preload.js` | a ponte da página com o app: `window.lumnaDesktop` (instalar atualização) |
+| `desktop/preload.js` | a ponte da página com o app: `window.lumnaDesktop` (atualização, assistente flutuante, preferências) |
 | `desktop/scripts/prepare.sh` | monta `desktop/res/`: CPython standalone + pacotes do backend (com Vosk), backend, frontend e a identidade do build |
 | `.github/workflows/desktop.yml` | gera o `.AppImage` (Linux) e o instalador `.exe` (Windows); roda só quando pedido |
 
@@ -277,6 +277,9 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
 - **Atualização:** `app_update.py` com `LUMNA_DESKTOP` procura o artefato `lumna-desktop-linux-*` ou
   `lumna-desktop-win-*`; no Linux o AppImage novo toma o lugar do atual e o app reabre; no Windows o
   instalador roda em silêncio e reabre.
+- **Assistente flutuante:** a página `/assistant` (o painel do celular) numa janela transparente sempre por cima,
+  no canto/borda escolhido em Configurações → Voz (`desktop.json`); abre pelo atalho global (padrão
+  Ctrl+Alt+Space), pela bandeja ou com "Oi Emma".
 - **Windows:** o terminal da sandbox roda sem os limites POSIX (CPU/memória) e sem troca de usuário.
 - **Rodar sem empacotar:** `cd frontend && yarn build`, `desktop/scripts/prepare.sh linux`,
   `cd desktop && npm i && npm start`.

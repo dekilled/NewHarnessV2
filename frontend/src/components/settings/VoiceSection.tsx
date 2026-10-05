@@ -10,6 +10,7 @@ import { speak } from "@/lib/voice";
 import { DeviceVoice } from "./DeviceVoice";
 import { WakeWordSection } from "./WakeWordSection";
 import { LocalVoiceSection } from "./LocalVoiceSection";
+import { DesktopOverlaySection } from "./DesktopOverlaySection";
 import { PhoneWakeSection } from "./PhoneWakeSection";
 import { IN_ANDROID_APP } from "@/lib/nativeApp";
 
@@ -79,6 +80,7 @@ export const VoiceSection = () => {
       {!IN_ANDROID_APP && <LocalVoiceSection />}
       <DeviceVoice fishKey={!!settings?.voice.server_tts} />
       {IN_ANDROID_APP ? <PhoneWakeSection /> : <WakeWordSection />}
+      <DesktopOverlaySection />
     </div>
   );
 };
