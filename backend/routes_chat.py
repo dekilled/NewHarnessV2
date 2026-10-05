@@ -18,6 +18,7 @@ import pc_actions  # noqa: F401  registers the PC tools (when the backend runs o
 import reminders  # registers the reminder tools
 import yeelight  # registers the lamp tools
 import isolated_shell
+import modes
 import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
@@ -94,6 +95,7 @@ class ChatIn(BaseModel):
     content: str = ""
     attachments: list[str] = Field(default=[], max_length=6)
     mode: str = "chat"
+    mode_id: Optional[str] = Field(default=None, max_length=60)  # a mode recipe (modes.py); without it, as before
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
@@ -243,10 +245,12 @@ def _tool_note(m: dict) -> str:
     return "\n".join(out)
 
 
-async def _create_actions(project: Project, session_id: str, message_id: str, content: str) -> list[dict]:
+async def _create_actions(project: Project, session_id: str, message_id: str, content: str, kinds: Optional[set] = None) -> list[dict]:
     out = []
     for kind, path, body in ACTION_RE.findall(content):
         kind = kind.lower()
+        if kinds is not None and kind not in kinds:
+            continue  # the mode doesn't touch this (e.g. no terminal in "História")
         a = Action(project_id=project.id, session_id=session_id, message_id=message_id, type=kind)
         try:
             if kind in ("edit", "delete"):
@@ -284,9 +288,14 @@ async def chat(sid: str, body: ChatIn):
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "Mensagem vazia")
     mode = body.mode if body.mode in MODES else "chat"
+    # A mode recipe (when the page names one and it is on here): its engine, instructions, tools and files.
+    recipe = await modes.usable(body.mode_id, session.project_id) if body.mode_id and mode != "workspace" else None
+    if recipe:
+        mode = recipe.engine
+    use_rag = body.use_rag and (recipe is None or recipe.context)
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
-    task = "rag" if (mode == "chat" and body.use_rag and project) else MODE_TASK[mode]
+    task = "rag" if (mode == "chat" and use_rag and project) else MODE_TASK[mode]
     # The screen goes along only when the message needs it: a plain command ("abre o Spotify") doesn't.
     screen, screen_image = body.screen.strip(), body.screen_image
     if (screen or screen_image) and quick.match(body.content, set(lumna_tools.REGISTRY), []):
@@ -305,14 +314,15 @@ async def chat(sid: str, body: ChatIn):
         await cut_session(sid, body.replace_from)
     history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
     history.reverse()
-    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, skill_id=body.skill_id, attachments=attach_ids)
+    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, mode_id=recipe.key if recipe else None, skill_id=body.skill_id, attachments=attach_ids)
     res = await db.messages.insert_one(user_msg.to_mongo())
     user_msg.id = str(res.inserted_id)
 
     memories, citations, active = [], [], None
     if project:
-        memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
-        if body.use_rag and body.content.strip():
+        if recipe is None or recipe.context:
+            memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
+        if use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
         if body.active_file and mode == "workspace":
             try:
@@ -322,6 +332,8 @@ async def chat(sid: str, body: ChatIn):
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     system = build_system(settings, project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
+    if recipe and (extra := modes.prompt_extra(recipe, mode, bool(project))):
+        system += "\n\n" + extra
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
     max_tokens = None
     if body.voice:
@@ -351,6 +363,8 @@ async def chat(sid: str, body: ChatIn):
     tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
     if not project:
         tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
+    if recipe:
+        tool_list = [t for t in tool_list if modes.allowed_tool(recipe, t.name, t.where)]
     # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
@@ -375,7 +389,7 @@ async def chat(sid: str, body: ChatIn):
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
     msgs += past + [{"role": "user", "content": current}]
 
-    upd = {"mode": mode, "updated_at": now_iso()}
+    upd = {"mode": mode, "mode_id": recipe.key if recipe else None, "updated_at": now_iso()}
     if session.assist_log and any(m["role"] == "user" for m in history):
         upd["assist_log"] = False  # a reply in the assistant panel: a real conversation, to the sidebar
     if session.title == "Nova sessão":
@@ -383,7 +397,7 @@ async def chat(sid: str, body: ChatIn):
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
-        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "memories_used": len(memories), "summary": bool(session.summary), "tools": [x.name for x in tool_list]})
+        yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "mode_id": recipe.key if recipe else None, "memories_used": len(memories), "summary": bool(session.summary), "tools": [x.name for x in tool_list]})
         acc = {"text": "", "round": ""}
         trail: list[dict] = []
         tainted = bool(screen)  # what is on the screen came from outside: actions after it ask first
@@ -583,7 +597,7 @@ async def chat(sid: str, body: ChatIn):
             # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
             # generator cannot await, so the save runs as its own task.
             text = acc["text"]
-            part = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task,
+            part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
                            skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 
             async def keep():
@@ -604,16 +618,18 @@ async def chat(sid: str, body: ChatIn):
             yield sse({"type": "error", "error": msg})
             if not text and not trail:
                 return
-        am = Message(session_id=sid, role="assistant", content=text, mode=mode, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        am = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
-        if project and mode in ("build", "workspace"):
-            actions = await _create_actions(project, sid, am.id, text)
+        if project and (mode in ("build", "workspace") or (recipe and recipe.files)):
+            actions = await _create_actions(project, sid, am.id, text, modes.allowed_kinds(recipe) if recipe else None)
             if actions:
                 am.action_ids = [a["id"] for a in actions]
-                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
+                # Approval by plan: this answer's file changes are approved together (modes.py).
+                am.plan = bool(recipe and recipe.approval == "plan" and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
+                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})
         _background(update_summary(sid))

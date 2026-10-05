@@ -29,6 +29,7 @@ from commands import migrate as migrate_commands, router as commands_router  # n
 import yeelight  # noqa: E402
 import app_update  # noqa: E402
 import wake  # noqa: E402
+import modes  # noqa: E402
 import local_voice  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
@@ -60,6 +61,7 @@ app.include_router(commands_router)
 app.include_router(yeelight.router)
 app.include_router(app_update.router)
 app.include_router(wake.router)
+app.include_router(modes.router)
 app.include_router(local_voice.router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where

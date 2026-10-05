@@ -174,6 +174,7 @@ class Project(BaseDocument):
     chunk_count: int = 0
     embedded: bool = False
     git_repo: str = ""
+    modes: Optional[list[str]] = None  # the modes on in this project (None: Chat, Plan and Build; see modes.py)
     created_at: str = Field(default_factory=now_iso)
 
 
@@ -181,6 +182,7 @@ class Session(BaseDocument):
     project_id: Optional[str] = None
     title: str = "Nova sessão"
     mode: str = "chat"
+    mode_id: Optional[str] = None  # the recipe (modes.py) the last turn used, when the page named one
     system_prompt: str = ""
     # Long conversations: running summary of the messages that left the history window
     summary: str = ""
@@ -207,6 +209,9 @@ class Message(BaseDocument):
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
     tools_offered: list[str] = []  # tools the model had for this answer (Modo Full)
+    mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
+    plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)
+    plan_status: str = ""  # executed | rejected | undone
     created_at: str = Field(default_factory=now_iso)
 
 

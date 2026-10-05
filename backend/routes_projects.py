@@ -22,6 +22,7 @@ class ProjectIn(BaseModel):
     name: str
     folder: Optional[str] = None
     description: str = ""
+    modes: Optional[list[str]] = None  # the modes on in the new project (see modes.py)
 
 
 class ProjectPatch(BaseModel):
@@ -29,6 +30,7 @@ class ProjectPatch(BaseModel):
     description: Optional[str] = None
     system_prompt: Optional[str] = None
     personality: Optional[str] = None
+    modes: Optional[list[str]] = None
 
 
 def slug(s: str) -> str:
@@ -58,6 +60,9 @@ async def create_project(body: ProjectIn, bg: BackgroundTasks):
     p = Project(name=body.name, folder=folder, description=body.description)
     res = await db.projects.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
+    if body.modes is not None:
+        import modes
+        p.modes = await modes.save_scope(p.id, body.modes)
     await audit("project", f"Projeto conectado: {p.name} ({folder})", p.id)
     bg.add_task(index_project, p)
     return p.out()
@@ -71,7 +76,10 @@ async def read_project(pid: str):
 @router.patch("/projects/{pid}")
 async def patch_project(pid: str, body: ProjectPatch):
     await get_project(pid)
-    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    upd = {k: v for k, v in body.model_dump().items() if v is not None and k != "modes"}
+    if body.modes is not None:
+        import modes
+        await modes.save_scope(pid, body.modes)
     if upd:
         await db.projects.update_one({"_id": oid(pid)}, {"$set": upd})
     return (await get_project(pid)).out()
@@ -366,17 +374,15 @@ async def _finish(a: Action, status: str, result: str):
     a.status, a.result = status, result
 
 
-@router.post("/actions/{aid}/approve")
-async def approve(aid: str, body: ApproveIn):
-    a = await _pending(aid)
-    p = await get_project(a.project_id)
+async def execute_action(a: Action, p: Project):
+    """Runs one approved action (a card's "Aprovar", or each file of an approved plan)."""
     try:
         if a.type == "edit":
             cur = wr.current_hash(p.folder, a.path)
             if cur != a.base_hash:
                 await _finish(a, "conflict", "O arquivo mudou após a proposta. Peça uma nova proposta.")
                 await audit("action", f"Conflito em {a.path}", p.id, action_id=a.id)
-                return a.out()
+                return
             wr.write_file(p.folder, a.path, a.new_content or "")
             await _finish(a, "executed", "Arquivo gravado")
         elif a.type == "delete":
@@ -399,6 +405,13 @@ async def approve(aid: str, body: ApproveIn):
     except HTTPException as e:
         await _finish(a, "failed", str(e.detail))
     await audit("action", f"Aprovado: {a.type} {a.path or a.command}", p.id, action_id=a.id, status=a.status)
+
+
+@router.post("/actions/{aid}/approve")
+async def approve(aid: str, body: ApproveIn):
+    a = await _pending(aid)
+    p = await get_project(a.project_id)
+    await execute_action(a, p)
     if body.remember and a.status == "executed":
         text = body.note or f"Mudança aprovada ({a.type}): {a.path or a.command}"
         await db.memories.insert_one(Memory(project_id=p.id, kind="decision", content=text, source="approval").to_mongo())
