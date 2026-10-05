@@ -36,7 +36,17 @@ function savePrefs(p) {
   fs.writeFileSync(PREFS_FILE, JSON.stringify(p, null, 2));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// One LUMNA at a time. Reopened by an update, the previous one's helper processes may still hold the
+// lock for a moment: wait for it instead of giving up.
+let gotLock = app.requestSingleInstanceLock();
+if (!gotLock && process.argv.includes("--lumna-relaunch")) {
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 40 && !gotLock; i++) {
+    Atomics.wait(nap, 0, 0, 500);
+    gotLock = app.requestSingleInstanceLock();
+  }
+}
+if (!gotLock) app.quit();
 app.on("second-instance", () => show());
 
 /** Secrets and the admin login, created once (like the phone's Credentials.kt). */
@@ -53,14 +63,23 @@ function credentials() {
   }
 }
 
-function freePort(preferred) {
-  const tryPort = (p) => new Promise((resolve) => {
-    const s = net.createServer().once("error", () => resolve(0)).once("listening", () => s.close(() => resolve(p)));
-    s.listen(p, "127.0.0.1");
-  });
-  return tryPort(preferred).then((p) => p || tryPort(0).then(() => new Promise((resolve) => {
-    const s = net.createServer().listen(0, "127.0.0.1", () => { const q = s.address().port; s.close(() => resolve(q)); });
-  })));
+const tryPort = (p) => new Promise((resolve) => {
+  const s = net.createServer().once("error", () => resolve(0)).once("listening", () => s.close(() => resolve(s.address()?.port || p)));
+  s.listen(p, "127.0.0.1");
+});
+
+/**
+ * The same port every time: the page's own storage (themes, login, last tab…) belongs to its address,
+ * port included — a new port looks like a blank app. Right after an update or a restart the previous
+ * backend may still be letting go of it, so wait for it a while; only if it stays taken (another
+ * program) use another one.
+ */
+async function freePort(preferred) {
+  for (let i = 0; i < 40; i++) {
+    if (await tryPort(preferred)) return preferred;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return tryPort(0);
 }
 
 function healthy() {
@@ -73,7 +92,10 @@ function healthy() {
 
 async function startBackend() {
   const c = credentials();
-  port = await freePort(8001);
+  // Remembered: if 8001 belongs to another program, the port chosen once stays the app's port.
+  const preferred = Number(prefs().port) || 8001;
+  port = await freePort(preferred);
+  if (port !== preferred) savePrefs({ ...prefs(), port });
   const python = IS_WIN ? path.join(RES, "python", "python.exe") : path.join(RES, "python", "bin", "python3");
   for (const d of ["data", "workspace", "update"]) fs.mkdirSync(path.join(DATA, d), { recursive: true });
   const env = {
@@ -107,9 +129,13 @@ async function startBackend() {
 }
 
 function stopBackend() {
-  if (!backend) return;
-  if (IS_WIN) spawn("taskkill", ["/pid", String(backend.pid), "/t", "/f"], { windowsHide: true });
-  else backend.kill("SIGTERM");
+  if (!backend) return Promise.resolve();
+  const proc = backend;
+  const gone = new Promise((r) => proc.once("exit", r));
+  if (IS_WIN) spawn("taskkill", ["/pid", String(proc.pid), "/t", "/f"], { windowsHide: true });
+  else proc.kill("SIGTERM");
+  // uvicorn finishes its requests first; never wait forever
+  return Promise.race([gone, new Promise((r) => setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} r(); }, 6000))]);
 }
 
 function icon() {
@@ -162,7 +188,7 @@ function createTray() {
     { type: "separator" },
     { label: "Ver login e senha", click: showLogin },
     { label: "Abrir registro do backend", click: () => shell.openPath(LOG) },
-    { label: "Reiniciar backend", click: async () => { quitting = true; stopBackend(); await new Promise((r) => setTimeout(r, 1500)); quitting = false; await boot(); } },
+    { label: "Reiniciar backend", click: async () => { quitting = true; await stopBackend(); quitting = false; await boot(); } },
     { type: "separator" },
     { label: "Sair", click: () => { quitting = true; app.quit(); } },
   ]));
@@ -188,10 +214,7 @@ async function boot() {
 ipcMain.handle("lumna:install-update", async (_e, file) => {
   const full = path.join(DATA, "update", path.basename(String(file)));
   if (!fs.existsSync(full)) throw new Error("Arquivo de atualização não encontrado.");
-  if (IS_WIN) {
-    // The installer replaces the app silently and opens it again.
-    spawn(full, ["/S", "--force-run"], { detached: true, stdio: "ignore" }).unref();
-  } else {
+  if (!IS_WIN) {
     // AppImage: the new file takes the place of the running one, then LUMNA restarts.
     const current = process.env.APPIMAGE;
     if (!current) throw new Error("Atualização automática só funciona com o LUMNA em AppImage.");
@@ -200,10 +223,25 @@ ipcMain.handle("lumna:install-update", async (_e, file) => {
     fs.chmodSync(tmp, 0o755);
     fs.renameSync(tmp, current);
     fs.unlinkSync(full);
-    app.relaunch({ execPath: current });
   }
+  // Close this one completely (backend included, so the port is free) and only then start the new one:
+  // a waiter outside the app starts it when this process is gone (no two LUMNAs fighting).
   quitting = true;
-  setTimeout(() => app.quit(), 300);
+  await stopBackend();
+  if (IS_WIN) {
+    // The installer replaces the app silently and opens it again.
+    spawn(full, ["/S", "--force-run"], { detached: true, stdio: "ignore" }).unref();
+  } else {
+    const relog = path.join(DATA, "relaunch.log").replace(/"/g, "");
+    const waiter = `exec >>"${relog}" 2>&1; echo "$(date) aguardando ${process.pid} ${process.ppid}"; while kill -0 ${process.pid} 2>/dev/null || kill -0 ${process.ppid} 2>/dev/null; do sleep 0.3; done; sleep 0.5; echo "$(date) abrindo $0"; exec "$0" "$@"`;
+    const env = { ...process.env };
+    for (const k of ["APPIMAGE", "APPDIR", "ARGV0", "OWD"]) delete env[k];
+    // Waits for this process and for the AppImage's own launcher (its parent, which unmounts/cleans up),
+    // then starts with the same flags as now (e.g. --no-sandbox where the system needs it).
+    const args = [...process.argv.slice(1).filter((x) => x !== "--lumna-relaunch"), "--lumna-relaunch"];
+    spawn("/bin/sh", ["-c", waiter, process.env.APPIMAGE, ...args], { detached: true, stdio: "ignore", env }).unref();
+  }
+  setTimeout(() => app.exit(0), 200);
   return true;
 });
 ipcMain.handle("lumna:info", () => ({ platform: process.platform, version: app.getVersion() }));
