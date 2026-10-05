@@ -14,6 +14,7 @@ import LiveSpeechPage from "@/pages/LiveSpeechPage";
 import LoginPage from "@/pages/LoginPage";
 import AssistantPage from "@/pages/AssistantPage";
 import { WakeWord } from "@/components/voice/WakeWord";
+import { ShortcutsDialog } from "@/components/shell/ShortcutsDialog";
 
 const Protected = ({ children }: { children: ReactElement }) => {
   const { user } = useAuth();
@@ -33,6 +34,7 @@ const AppRouter = () => {
   return (
     <>
     {user && <WakeWord />}
+    {user && <ShortcutsDialog />}
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/assistant" element={<AssistantPage />} />

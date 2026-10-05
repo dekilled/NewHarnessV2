@@ -1,3 +1,4 @@
+import { openShortcuts } from "@/components/shell/ShortcutsDialog";
 import { Activity, GitBranch, PanelBottom, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
@@ -24,7 +25,7 @@ export const StatusBar = () => {
         <button data-testid="status-bar-approvals" onClick={openApprovals} className={`flex items-center gap-1 ${pendingCount ? "text-yellow-300" : ""}`}>
           <ShieldCheck className="w-3 h-3" /> {pendingCount} pendente(s)
         </button>
-        <span className="text-slate-600">Ctrl/⌘K</span>
+        <button onClick={openShortcuts} className="text-slate-600 hover:text-slate-300 transition-colors" title="Atalhos do teclado (Ctrl+/)" data-testid="status-bar-shortcuts">Ctrl/⌘K · atalhos</button>
       </div>
     </footer>
   );
