@@ -113,8 +113,12 @@ class ImageGenConfig(BaseModel):
 
 
 class VoiceConfig(BaseModel):
-    """Fish Audio: text to speech and speech to text."""
+    """Fish Audio: text to speech and speech to text — or, on the PC, the local engines (local_voice.py)."""
     api_key: str = ""
+    tts_engine: str = "fish"  # fish | local (Pocket TTS)
+    stt_engine: str = "fish"  # fish | local (Whisper)
+    whisper_model: str = "base"
+    local_voice: str = ""  # Pocket TTS voice: "emma" (cloned) or a catalog one; "" = Emma if cloned
     voice_id: str = ""
     tts_model: str = "s2.1-pro"
     asr_model: str = ""

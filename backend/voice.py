@@ -1,4 +1,4 @@
-"""Voice through Fish Audio: text to speech (reading answers aloud) and speech to text (the mic)."""
+"""Voice: text to speech (reading answers aloud) and speech to text (the mic) — Fish Audio, or the PC's local engines (local_voice.py)."""
 import os
 import re
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+import local_voice
 from core import VoiceConfig, get_settings
 
 router = APIRouter(prefix="/api")
@@ -71,21 +72,27 @@ class TtsIn(BaseModel):
 
 @router.post("/tts")
 async def tts(body: TtsIn):
-    cfg = await _cfg()
     text = clean_for_speech(body.text)[:MAX_TTS_CHARS]
     if not text:
         raise HTTPException(400, "Nada para ler")
+    voice = (await get_settings()).voice
+    if local_voice.engine_ready(voice.tts_engine, "tts"):
+        return Response(await local_voice.synthesize(text, voice.local_voice), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    cfg = await _cfg()
     return Response(await synthesize(cfg, text), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/stt")
 async def stt(audio: UploadFile = File(...)):
-    cfg = await _cfg()
     data = await audio.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "Áudio longo demais")
     if not data:
         raise HTTPException(400, "Áudio vazio")
+    voice = (await get_settings()).voice
+    if local_voice.engine_ready(voice.stt_engine, "stt"):
+        return {"text": await local_voice.transcribe(data, audio.filename or "", voice.whisper_model, voice.language)}
+    cfg = await _cfg()
     form = {"ignore_timestamps": "true"}
     if cfg.language.strip():
         form["language"] = cfg.language.strip()

@@ -98,7 +98,7 @@ const EditBox = ({ initial, onCancel, onSave }: { initial: string; onCancel: () 
 const SpeakButton = ({ msg }: { msg: Message }) => {
   const { settings } = useApp();
   const speaking = useSpeaking();
-  if (!settings?.voice.has_key || msg.streaming || !msg.content.trim()) return null;
+  if (!settings?.voice.server_tts || msg.streaming || !msg.content.trim()) return null;
   const mine = speaking.id === msg.id;
   const toggle = () => (mine ? stopSpeaking() : speak(msg.id, msg.content).catch((e) => toast.error(e.message)));
   return (

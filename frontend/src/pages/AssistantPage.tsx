@@ -60,7 +60,8 @@ const Sheet = ({ children }: { children: React.ReactNode }) => (
 
 const Assistant = () => {
   const [fishKey, setFishKey] = useState(false);
-  const engine = useVoiceEngine(fishKey);
+  const [serverStt, setServerStt] = useState(false);
+  const engine = useVoiceEngine(serverStt);
   const fishRef = useRef(false);
   fishRef.current = fishKey;
   const [phase, setPhase] = useState<Phase>("idle");
@@ -88,7 +89,7 @@ const Assistant = () => {
   typingRef.current = typing;
 
   useEffect(() => {
-    api.get("/settings").then(({ data }) => setFishKey(!!data.voice?.has_key)).catch(() => {});
+    api.get("/settings").then(({ data }) => (setFishKey(!!data.voice?.server_tts), setServerStt(!!data.voice?.server_stt))).catch(() => {});
   }, []);
 
   /** The panel opened again: what was on screen belongs to the last conversation. */

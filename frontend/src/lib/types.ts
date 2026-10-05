@@ -135,7 +135,9 @@ export interface Settings {
   routing: Record<string, RouteTarget>;
   embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
   image_gen: { enabled: boolean; base_url: string; model: string; size: string; has_key: boolean; api_key_masked: string };
-  voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string };
+  voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string;
+    tts_engine: "fish" | "local"; stt_engine: "fish" | "local"; whisper_model: string; local_voice: string;
+    /** the server can speak / hear: Fish with its key, or the PC's local engines */ server_tts: boolean; server_stt: boolean };
   personality: string;
   system_prompt: string;
   sandbox_profile: string;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { IN_ANDROID_APP, onNativeMessage, runNativeAction, DESKTOP } from "@/lib/nativeApp";
 import { fishAudio, speak as fishSpeak, stopSpeaking as fishStop, transcribe, untilQuiet } from "@/lib/voice";
 
 // Voice mode ("fala → resposta falada → volta a ouvir"). Listening uses, in order of preference:
@@ -30,17 +30,21 @@ const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeec
 const CAN_RECORD = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
 /** In the Android app the system recognizer, unless the app said it has none (not merely "not
- * answered yet": then null, and the page waits); in a browser its own recognition; Fish otherwise. */
-export const pickEngine = (fishKey: boolean): Engine | null => {
+ * answered yet": then null, and the page waits); in a browser its own recognition; the server
+ * (Fish, or Whisper on the PC) otherwise. "fish" = recorded here, transcribed by the server.
+ * preferServer: the local Whisper was chosen, or the PC app (whose browser recognition doesn't work). */
+export const pickEngine = (serverStt: boolean, preferServer = false): Engine | null => {
   if (IN_ANDROID_APP) {
     if (nativeStt) return "native";
-    return nativeStt === false && fishKey && CAN_RECORD ? "fish" : null;
+    return nativeStt === false && serverStt && CAN_RECORD ? "fish" : null;
   }
-  return SR ? "browser" : fishKey && CAN_RECORD ? "fish" : null;
+  if ((preferServer || DESKTOP) && serverStt && CAN_RECORD) return "fish";
+  if (DESKTOP) return null;
+  return SR ? "browser" : serverStt && CAN_RECORD ? "fish" : null;
 };
 
 /** The engine voice mode would use now (re-renders when the Android app answers). */
-export const useVoiceEngine = (fishKey: boolean) => {
+export const useVoiceEngine = (serverStt: boolean, preferServer = false) => {
   const [, tick] = useState(0);
   useEffect(() => {
     const w = () => tick((n) => n + 1);
@@ -49,7 +53,7 @@ export const useVoiceEngine = (fishKey: boolean) => {
       watchers.delete(w);
     };
   }, []);
-  return pickEngine(fishKey);
+  return pickEngine(serverStt, preferServer);
 };
 
 const listenNative = (h: Hooks): Listening => {

@@ -146,7 +146,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
   const [skill, setSkill] = useState<Skill | null>(null);
   const [sheet, setSheet] = useState(false);
   const input = useRef<ComposerInputHandle | null>(null);
-  const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
+  const voiceEngine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const { rec, toggle: toggleMic } = useDictation((t) => {
     setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
     input.current?.focus();
@@ -310,7 +310,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
           )}
           {mode === "workspace" && activeFile && <span className="ml-1 min-w-0 text-[11px] font-mono text-cyan-300/80 truncate max-w-[140px]" data-testid="composer-active-file" title={activeFile}>@{activeFile.split("/").pop()}</span>}
           <span className="flex-1" />
-          {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.has_key)) && (
+          {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.server_stt)) && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
               aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
               className={`${icon} transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>

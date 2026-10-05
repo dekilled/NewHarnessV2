@@ -25,7 +25,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const [extracting, setExtracting] = useState(false);
   const skipLoad = useRef(false);
   // The wave button opens the full-screen voice conversation (pages/ConversationPage) on this session.
-  const voiceEngine = useVoiceEngine(!!settings?.voice.has_key);
+  const voiceEngine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
   const session = sessions.find((s) => s.id === activeSessionId);
@@ -150,8 +150,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       return;
     }
     stopReading();
-    const hasVoice = !!settings?.voice.auto_read && (!!settings.voice.has_key || voicePref().engine === "device");
-    const voice = hasVoice ? speechQueue(!!settings?.voice.has_key) : null;
+    const hasVoice = !!settings?.voice.auto_read && (!!settings.voice.server_tts || voicePref().engine === "device");
+    const voice = hasVoice ? speechQueue(!!settings?.voice.server_tts) : null;
     reader.current = voice;
     readingSession.current = sid ?? null;
     let spoken = 0; // how much of the answer was handed to the voice

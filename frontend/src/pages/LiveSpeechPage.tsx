@@ -21,8 +21,8 @@ export default function LiveSpeechPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { settings, activeProject, setActiveSessionId, refreshSessions } = useApp();
-  const fishKey = !!settings?.voice.has_key;
-  const engine = useVoiceEngine(fishKey);
+  const fishKey = !!settings?.voice.server_tts; // the server's voice: Fish, or Pocket TTS on the PC
+  const engine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const [phase, setPhase] = useState<GlobePhase>("idle");
   const [level, setLevel] = useState(0);
   const [partial, setPartial] = useState("");

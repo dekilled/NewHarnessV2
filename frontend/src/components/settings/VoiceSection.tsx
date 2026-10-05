@@ -9,6 +9,7 @@ import { api, errMsg } from "@/lib/api";
 import { speak } from "@/lib/voice";
 import { DeviceVoice } from "./DeviceVoice";
 import { WakeWordSection } from "./WakeWordSection";
+import { LocalVoiceSection } from "./LocalVoiceSection";
 import { PhoneWakeSection } from "./PhoneWakeSection";
 import { IN_ANDROID_APP } from "@/lib/nativeApp";
 
@@ -75,7 +76,8 @@ export const VoiceSection = () => {
         </Button>
         <Button data-testid="voice-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
       </div>
-      <DeviceVoice fishKey={!!settings?.voice.has_key} />
+      {!IN_ANDROID_APP && <LocalVoiceSection />}
+      <DeviceVoice fishKey={!!settings?.voice.server_tts} />
       {IN_ANDROID_APP ? <PhoneWakeSection /> : <WakeWordSection />}
     </div>
   );

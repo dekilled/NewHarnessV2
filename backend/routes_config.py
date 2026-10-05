@@ -1,6 +1,7 @@
 import time
 from typing import Optional
 
+import local_voice
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ValidationError
 
@@ -38,6 +39,10 @@ def public_settings(s: Settings) -> dict:
         k = d[name].pop("api_key")
         d[name]["has_key"] = bool(k)
         d[name]["api_key_masked"] = f"••••{k[-4:]}" if k else ""
+    # Can the server speak / hear (Fish with its key, or the local engines on the PC)?
+    v = d["voice"]
+    v["server_tts"] = local_voice.engine_ready(v.get("tts_engine", ""), "tts") or (v.get("tts_engine") != "local" and v["has_key"])
+    v["server_stt"] = local_voice.engine_ready(v.get("stt_engine", ""), "stt") or (v.get("stt_engine") != "local" and v["has_key"])
     return d
 
 

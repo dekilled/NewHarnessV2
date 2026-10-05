@@ -53,6 +53,7 @@ interface abre no navegador, ou instalada como app (PWA).
   | `terminal_log.py` | guarda as últimas saídas do terminal de cada projeto e a ferramenta `read_terminal` (G9a) |
   | `yeelight.py` | lâmpadas Yeelight (G8): busca na rede, acender/apagar, agendamentos e a tela Dispositivos |
   | `pc_actions.py` | ações no computador (G7): desligar/reiniciar, bloquear, volume, abrir programas/links, notificar |
+  | `local_voice.py` | voz no PC sem custo: Whisper (ouvir) e Pocket TTS (falar), instalados sob demanda em `data/pydeps`; clona a voz da Emma (token do Hugging Face usado só na hora) |
   | `wake.py` | "Oi Emma" no PC: o microfone ouve só o nome dela (Vosk, offline) e abre a conversa por voz na página aberta |
   | `reminders.py` | lembretes: ferramentas da Emma (criar, listar, cancelar) e a lista para a tela/aparelhos |
   | `quick.py` | comandos diretos ("abre o Spotify", "liga a lanterna") que executam sem esperar a IA |
