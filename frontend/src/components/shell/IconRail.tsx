@@ -1,13 +1,14 @@
 import { Brain, MessagesSquare, PanelLeftOpen, Sparkles } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
+import { setSidebarTab, type SidebarTab } from "@/components/shell/LeftSidebar";
 
 export const IconRail = () => {
   const { projects, activeProject, setActiveProjectId, togglePanel } = useApp();
-  const Btn = ({ icon: Icon, label, id }: { icon: any; label: string; id: string }) => (
+  const Btn = ({ icon: Icon, label, id, tab }: { icon: any; label: string; id: string; tab?: SidebarTab }) => (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button data-testid={`icon-rail-${id}`} onClick={() => togglePanel("left")} className="w-10 h-10 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors">
+        <button data-testid={`icon-rail-${id}`} onClick={() => (tab && setSidebarTab(tab), togglePanel("left"))} className="w-10 h-10 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors">
           <Icon className="w-4 h-4" />
         </button>
       </TooltipTrigger>
@@ -28,8 +29,8 @@ export const IconRail = () => {
         </button>
       ))}
       <div className="mt-auto flex flex-col gap-1">
-        <Btn icon={Brain} label="Memória" id="memory" />
-        <Btn icon={Sparkles} label="Skills" id="skills" />
+        <Btn icon={Brain} label="Memória" id="memory" tab="memoria" />
+        <Btn icon={Sparkles} label="Skills" id="skills" tab="skills" />
       </div>
     </aside>
   );

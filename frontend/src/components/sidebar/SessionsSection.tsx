@@ -25,7 +25,7 @@ export const SessionsSection = () => {
       }
     >
       {sessions.length === 0 && <div className="px-3 py-1 text-xs text-slate-500">Nenhuma sessão {activeProject ? "neste projeto" : "livre"} ainda.</div>}
-      <div className="max-h-56 overflow-y-auto thin-scroll">
+      <div>
         {sessions.map((s) => {
           const m = MODES[s.mode] || MODES.chat;
           return (

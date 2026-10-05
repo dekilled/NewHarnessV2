@@ -11,10 +11,7 @@ import { MobileChromeContext } from "./MobileChrome";
 import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
 import { ChatView } from "@/components/chat/ChatView";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
-import { ProjectsSection } from "@/components/sidebar/ProjectsSection";
-import { SessionsSection } from "@/components/sidebar/SessionsSection";
-import { MemorySection } from "@/components/sidebar/MemorySection";
-import { SkillsSection } from "@/components/sidebar/SkillsSection";
+import { SidebarTabs } from "@/components/shell/LeftSidebar";
 import { MobileWorkspace } from "./MobileWorkspace";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { MobileTerminal } from "./MobileTerminal";
@@ -116,12 +113,7 @@ export const MobileShell = () => {
       <main className="relative z-10 flex-1 min-h-0 overflow-hidden" data-testid={`mobile-tab-content-${tab}`}>
         {tab === "chat" && <ChatView />}
         {tab === "projects" && (
-          <div className="h-full overflow-y-auto mobile-touch pb-4">
-            <ProjectsSection />
-            <SessionsSection />
-            <MemorySection />
-            <SkillsSection />
-          </div>
+          <SidebarTabs className="h-full mobile-touch pb-4" />
         )}
         {tab === "workspace" && (activeProject ? <MobileWorkspace /> : <NeedProject />)}
         {tab === "terminal" && <MobileTerminal />}

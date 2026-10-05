@@ -73,7 +73,7 @@ export const MemorySection = () => {
           />
         </div>
       )}
-      <div className="max-h-48 overflow-y-auto thin-scroll">
+      <div>
         {items.map((m) => (
           <div key={m.id} className="group flex items-start gap-2 px-3 py-1 text-xs text-slate-300" data-testid={`memory-item-${m.id}`}>
             <span className={`mt-0.5 shrink-0 px-1 rounded border text-[9.5px] uppercase ${KIND[m.kind]?.cls}`}>{KIND[m.kind]?.label}</span>
