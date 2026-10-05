@@ -1,0 +1,63 @@
+name: Desktop app
+
+# The PC app (desktop/): an AppImage for Linux and an installer for Windows. Built only on demand
+# ("fecha a versão"), like the APK. The artifacts are what the app's "Atualizar" button looks for
+# (backend/app_update.py: lumna-desktop-linux-*, lumna-desktop-win-*).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux
+            file: LUMNA-linux.AppImage
+          - os: windows-latest
+            target: win
+            file: LUMNA-win.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Frontend build
+        working-directory: frontend
+        env:
+          CI: "false"
+        run: |
+          corepack enable
+          yarn install
+          yarn build
+
+      - name: Python + backend + frontend for the app
+        run: desktop/scripts/prepare.sh ${{ matrix.target }}
+
+      - name: Electron app
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci --no-audit --no-fund
+          npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          npm run dist:${{ matrix.target }}
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumna-desktop-${{ matrix.target }}-${{ github.run_number }}
+          path: desktop/dist/${{ matrix.file }}
+          retention-days: 3
+          compression-level: 0

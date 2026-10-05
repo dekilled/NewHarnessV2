@@ -12,7 +12,7 @@ from typing import Optional
 import httpx
 
 from core import now_iso
-from workspace_runtime import build_limits, check_command, project_root, sandbox_env
+from workspace_runtime import build_limits, check_command, kill_tree, preexec, project_root, sandbox_env
 
 PORTS = range(4100, 4200)
 MAX_RUNNING = 3
@@ -130,7 +130,7 @@ async def start(project_id: str, folder: str, command: str, profile: str, kind: 
     try:
         ap.proc = await asyncio.create_subprocess_exec(
             *argv, cwd=str(project_root(folder)), env=env, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, preexec_fn=build_limits,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, preexec_fn=preexec(build_limits),
         )
     except FileNotFoundError:
         return None, f"Executável não encontrado: {argv[0]}"
@@ -147,9 +147,9 @@ async def stop(pid: str) -> Optional[AppProcess]:
     if not ap or not ap.proc or ap.status not in ("starting", "running"):
         return ap
     ap.status = "stopped"
-    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
+    for sig, wait in ((signal.SIGTERM, 5), (getattr(signal, "SIGKILL", 9), 2)):
         try:
-            os.killpg(ap.proc.pid, sig)
+            kill_tree(ap.proc.pid, sig)
         except ProcessLookupError:
             break
         try:

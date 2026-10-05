@@ -258,3 +258,24 @@ aparece. Cada bloco tem um controle que muda todas as ferramentas dele de uma ve
 | Root no celular | PRoot (funciona sem root) |
 | Servidor na nuvem para o app | Tudo roda no próprio celular; a internet só é usada para IA, voz e web |
 | Overlay `SYSTEM_ALERT_WINDOW` | Sessão oficial de assistente do Android (`VoiceInteractionSession`) |
+
+## App de PC (desktop/, Electron)
+
+A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela deixa ela rodando, e o
+"Oi Emma" continua ouvindo) e atualização pelo botão "Atualizar", como no celular.
+
+| Arquivo | O que faz |
+|---|---|
+| `desktop/main.js` | abre a janela, liga o backend Python embutido (porta livre a partir de 8001), cria os segredos e o login no primeiro uso, bandeja, instala atualizações |
+| `desktop/preload.js` | a ponte da página com o app: `window.lumnaDesktop` (instalar atualização) |
+| `desktop/scripts/prepare.sh` | monta `desktop/res/`: CPython standalone + pacotes do backend (com Vosk), backend, frontend e a identidade do build |
+| `.github/workflows/desktop.yml` | gera o `.AppImage` (Linux) e o instalador `.exe` (Windows); roda só quando pedido |
+
+- **Dados** ficam fora do app: `~/.config/LUMNA` (Linux) ou `%APPDATA%\LUMNA` (Windows): banco, workspace,
+  modelos de voz, `secrets.json` (login inicial) e `backend.log`. Atualizar nunca apaga nada.
+- **Atualização:** `app_update.py` com `LUMNA_DESKTOP` procura o artefato `lumna-desktop-linux-*` ou
+  `lumna-desktop-win-*`; no Linux o AppImage novo toma o lugar do atual e o app reabre; no Windows o
+  instalador roda em silêncio e reabre.
+- **Windows:** o terminal da sandbox roda sem os limites POSIX (CPU/memória) e sem troca de usuário.
+- **Rodar sem empacotar:** `cd frontend && yarn build`, `desktop/scripts/prepare.sh linux`,
+  `cd desktop && npm i && npm start`.

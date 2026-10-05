@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, DownloadCloud, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, errMsg } from "@/lib/api";
-import { onNativeMessage, runNativeAction } from "@/lib/nativeApp";
+import { DESKTOP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 
-// Android app only: "Atualizar" — a newer build from GitHub, downloaded and installed by the app
+// Android app and PC app: "Atualizar" — a newer build from GitHub, downloaded and installed by the app
 // itself (backend app_update.py + AppUpdater.kt), with the real reason when Android refuses.
 type Job = { state: "idle" | "downloading" | "extracting" | "ready" | "error"; run: number | null; progress: number; error: string; file: string | null };
 type Info = {
@@ -45,6 +45,11 @@ export const UpdateSection = () => {
   const install = (file: string) => {
     installed.current = file;
     setNative({ state: "installing", message: "" });
+    if (DESKTOP) {
+      // The PC app replaces itself and opens again (desktop/main.js).
+      DESKTOP.installUpdate(file).catch((e: Error) => setNative({ state: "error", message: e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") }));
+      return;
+    }
     runNativeAction(`update-install:${JSON.stringify({ file })}`);
   };
 

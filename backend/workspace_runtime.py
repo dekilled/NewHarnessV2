@@ -5,7 +5,6 @@ import logging
 import os
 import shutil
 import re
-import resource
 import shlex
 import subprocess
 import sys
@@ -13,6 +12,10 @@ import time
 from pathlib import Path
 
 from fastapi import HTTPException
+
+IS_WIN = os.name == "nt"  # the PC app on Windows: no POSIX limits/sessions; commands still run in the project folder
+if not IS_WIN:
+    import resource
 
 ROOT = Path(os.environ["WORKSPACE_ROOT"]).resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -238,7 +241,7 @@ def _probe_privilege_drop() -> bool:
     mode = os.environ.get("SANDBOX_DROP_PRIVILEGES", "auto").strip().lower()
     if mode in ("1", "true", "yes", "on"):
         return True
-    if mode in ("0", "false", "no", "off") or os.geteuid() != 0:
+    if IS_WIN or mode in ("0", "false", "no", "off") or os.geteuid() != 0:
         return False
     try:
         subprocess.run([sys.executable, "-c", ""], preexec_fn=_switch_user, check=True, timeout=15,
@@ -272,9 +275,24 @@ def build_limits():
     _drop_privileges()
 
 
+def preexec(fn):
+    """The POSIX limits to apply in the child (none on Windows, where preexec_fn doesn't exist)."""
+    return None if IS_WIN else fn
+
+
+def kill_tree(pid: int, sig: int = 9) -> None:
+    """Stops a command and what it started (its process group; on Windows, its process tree)."""
+    if IS_WIN:
+        subprocess.run(["taskkill", "/pid", str(pid), "/t", "/f"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        os.killpg(pid, sig)
+
+
 def sandbox_env(folder: str, profile: str) -> dict:
     cwd = project_root(folder)
     env = {"LANG": "C.UTF-8", "GIT_PAGER": "cat", "PAGER": "cat", "CI": "1", "BROWSER": "none"}
+    if IS_WIN:  # keep Windows' own PATH and system variables, or nothing would start
+        return {**os.environ, **env, "HOME": str(cwd if profile == "safe" else HOME_DIR)}
     if profile == "safe":
         return {**env, "PATH": "/usr/bin:/bin", "HOME": str(cwd)}
     return {
@@ -304,7 +322,7 @@ async def run_command(folder: str, command: str, profile: str) -> dict:
     start = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=str(cwd), env=sandbox_env(folder, profile), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL, preexec_fn=_safe_limits if profile == "safe" else build_limits,
+        stdin=asyncio.subprocess.DEVNULL, preexec_fn=preexec(_safe_limits if profile == "safe" else build_limits),
     )
     timed_out = False
     try:
@@ -312,7 +330,7 @@ async def run_command(folder: str, command: str, profile: str) -> dict:
     except asyncio.TimeoutError:
         timed_out = True
         try:
-            os.killpg(proc.pid, 9)
+            kill_tree(proc.pid, 9)
         except ProcessLookupError:
             pass
         out, err = await proc.communicate()

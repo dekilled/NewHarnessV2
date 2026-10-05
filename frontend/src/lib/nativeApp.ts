@@ -3,6 +3,10 @@
 // actions are sent through it. Messages from iframes (e.g. the app in the preview) are ignored.
 export const IN_ANDROID_APP = /\bHarnessAndroid\//.test(navigator.userAgent);
 
+/** The PC app (desktop/, Electron): its bridge from preload.js, or null in a browser. */
+export const DESKTOP: { installUpdate: (file: string) => Promise<boolean>; info: () => Promise<{ platform: string; version: string }> } | null =
+  (window as any).lumnaDesktop ?? null;
+
 export type NativeAction =
   | "login" | "logs" | "restart" | "reload" | "password-changed" | "reset-password" | `bg:#${string}`
   | "bio-query" | "bio-login" | "bio-clear" | `bio-offer:${string}` | `bio-enroll:${string}`

@@ -76,7 +76,7 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
     base = [shutil.which("git") or "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "protocol.file.allow=never"]
     try:
         p = await asyncio.create_subprocess_exec(*base, *args, cwd=cwd, env=env, stdin=asyncio.subprocess.DEVNULL,
-                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, pass_fds=fds, preexec_fn=pre)
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, pass_fds=() if wr.IS_WIN else fds, preexec_fn=wr.preexec(pre))
         try:
             out, _ = await asyncio.wait_for(p.communicate(), timeout=timeout)
         except asyncio.TimeoutError:

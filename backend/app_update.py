@@ -1,4 +1,7 @@
-"""The app's "Atualizar" button (Android): newer builds of the LUMNA from GitHub Actions.
+"""The app's "Atualizar" button (Android, and the PC app in desktop/): newer builds of the LUMNA from GitHub Actions.
+
+On the PC (LUMNA_DESKTOP set by desktop/main.js) the build is the AppImage (Linux) or the installer
+(Windows) of desktop.yml, and the PC app installs it (desktop/main.js, "lumna:install-update").
 
 The build records where it comes from (/opt/harness/SOURCE: "owner/repo@branch") and its number
 (/opt/harness/BUILD: "<run number>-<sha>"; the APK's versionCode is the run number). With the GitHub
@@ -28,7 +31,12 @@ log = logging.getLogger("app_update")
 HARNESS_DIR = Path(os.environ.get("LUMNA_HARNESS_DIR") or Path(__file__).resolve().parent.parent)  # /opt/harness on the phone
 UPDATE_DIR = Path(os.environ.get("LUMNA_UPDATE_DIR") or (Path.home() / ".lumna-update"))  # the app's files/runtime/home/.lumna-update
 GH = os.environ.get("LUMNA_UPDATE_GH", "https://api.github.com")  # overridable for the tests only
-WORKFLOW = "android.yml"
+DESKTOP = os.environ.get("LUMNA_DESKTOP", "")  # "linux" / "win32" in the PC app (desktop/main.js)
+# Which build to look for: the phone's APK, or the PC app of this system.
+if DESKTOP:
+    WORKFLOW, ARTIFACT, EXT = "desktop.yml", ("lumna-desktop-win-" if DESKTOP == "win32" else "lumna-desktop-linux-"), (".exe" if DESKTOP == "win32" else ".AppImage")
+else:
+    WORKFLOW, ARTIFACT, EXT = "android.yml", "harness-apk-", ".apk"
 _job: dict = {"state": "idle", "run": None, "progress": 0, "error": "", "file": None}
 
 
@@ -39,7 +47,7 @@ def current() -> dict:
     repo, _, branch = source.partition("@")
     return {"run": int(m.group(1)) if m else None, "sha": m.group(2) if m else None, "build": build or "dev",
             "repo": repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else None, "branch": branch or None,
-            "android": bool(os.environ.get("HARNESS_BOOT_ID"))}
+            "android": bool(os.environ.get("HARNESS_BOOT_ID")), "desktop": DESKTOP or None}
 
 
 async def _gh(client: httpx.AsyncClient, path: str, token: str, **params):
@@ -69,8 +77,8 @@ def cleanup(keep: Optional[str] = None) -> None:
 async def check():
     me = current()
     out = {"current": me, "available": False, "latest": None, "changes": [], "free_mb": None, "job": _job}
-    if not me["android"]:
-        return {**out, "reason": "A atualização pelo app existe só no LUMNA do celular."}
+    if not me["android"] and not me["desktop"]:
+        return {**out, "reason": "A atualização pelo app existe no LUMNA do celular e no app de PC."}
     if not me["repo"] or not me["branch"] or me["run"] is None:
         return {**out, "reason": "Esta versão não sabe de onde veio (instale uma versão nova uma vez pelo GitHub)."}
     token, _ = await _token()
@@ -79,7 +87,7 @@ async def check():
         latest = None
         for run in runs:
             arts = [a for a in (await _gh(c, f"/repos/{me['repo']}/actions/runs/{run['id']}/artifacts", token))["artifacts"]
-                    if a["name"].startswith("harness-apk-") and not a["expired"]]
+                    if a["name"].startswith(ARTIFACT) and not a["expired"]]
             if arts:
                 latest = {"run": run["run_number"], "sha": run["head_sha"][:7], "artifact_id": arts[0]["id"], "size_mb": arts[0]["size_in_bytes"] // (1024 * 1024),
                           "created_at": run["created_at"]}
@@ -96,7 +104,7 @@ async def check():
 
 async def _download(repo: str, artifact_id: int, run: int, size_mb: int) -> None:
     token, _ = await _token()
-    zpath, apk = UPDATE_DIR / f"lumna-{run}.zip", UPDATE_DIR / f"lumna-{run}.apk"
+    zpath, apk = UPDATE_DIR / f"lumna-{run}.zip", UPDATE_DIR / f"lumna-{run}{EXT}"
     try:
         cleanup()
         # Authorization only on GitHub: the redirect goes to blob storage, which must not get the token.
@@ -119,14 +127,14 @@ async def _download(repo: str, artifact_id: int, run: int, size_mb: int) -> None
 
         def extract():
             with zipfile.ZipFile(zpath) as z:
-                names = [n for n in z.namelist() if n.endswith(".apk") and "/" not in n.strip("/")]
+                names = [n for n in z.namelist() if n.endswith(EXT) and "/" not in n.strip("/")]
                 if not names:
-                    raise RuntimeError("o arquivo baixado não tem um .apk")
+                    raise RuntimeError(f"o arquivo baixado não tem um {EXT}")
                 with z.open(names[0]) as src, open(apk, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
         await asyncio.to_thread(extract)
         zpath.unlink(missing_ok=True)
-        _job.update(state="ready", progress=100, file=f".lumna-update/{apk.name}")
+        _job.update(state="ready", progress=100, file=apk.name if DESKTOP else f".lumna-update/{apk.name}")
         log.info("atualização %s pronta (%d MB)", run, apk.stat().st_size // (1024 * 1024))
     except Exception as e:  # noqa: BLE001 — shown to the user
         zpath.unlink(missing_ok=True)
