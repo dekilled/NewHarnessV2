@@ -28,7 +28,7 @@ export default function LiveSpeechPage() {
   const [partial, setPartial] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
-  const [paused, setPaused] = useState(false);
+  const [, setPaused] = useState(false);
   const sid = useRef<string | null>(params.get("session") || null);
   const listening = useRef<Listening | null>(null);
   const speech = useRef<SpeechQueue | null>(null);
@@ -211,13 +211,45 @@ export default function LiveSpeechPage() {
     navigate("/");
   };
 
-  const status =
-    error ? error :
-    !engine ? "Procurando o reconhecimento de voz…" :
-    phase === "listening" ? "Pode falar…" :
-    phase === "thinking" ? "Pensando…" :
-    phase === "speaking" ? "Toque para interromper" :
-    paused ? "Toque para continuar" : "";
+  // Only what the four moments don't already say (titles in LiveSpeechView): errors and missing voice.
+  const notice = error || (!engine ? "Procurando o reconhecimento de voz…" : "");
 
-  return <LiveSpeechView phase={phase} level={level} status={status} captions={lines} partial={partial} onTap={tap} onClose={close} />;
+  // ---- quick composer: typing pauses the microphone; a message is answered like a spoken one
+  const waitIdle = async () => {
+    for (let i = 0; i < 100 && running.current; i++) await new Promise((r) => setTimeout(r, 50));
+  };
+  const onComposer = async (open: boolean) => {
+    if (open) {
+      hold.current = true;
+      listening.current?.cancel();
+      return;
+    }
+    hold.current = false;
+    if (!running.current && !sending.current) loop();
+  };
+  const sending = useRef(false);
+  const onSend = async (text: string, pinned: boolean) => {
+    hold.current = true;
+    listening.current?.cancel();
+    interrupt();
+    await waitIdle();
+    sending.current = true;
+    setError("");
+    say("you", text);
+    setPhase("thinking");
+    try {
+      await answer(text);
+    } finally {
+      sending.current = false;
+    }
+    if (!alive.current) return;
+    if (pinned) {
+      setPhase("idle"); // the composer stays open: wait for the next message
+      return;
+    }
+    hold.current = false; // one message only: back to the voice
+    loop();
+  };
+
+  return <LiveSpeechView phase={phase} level={level} error={notice} captions={lines} partial={partial} onTap={tap} onClose={close} onComposer={onComposer} onSend={onSend} />;
 }

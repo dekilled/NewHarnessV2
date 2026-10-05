@@ -120,3 +120,8 @@ html.assist-page #harness-bg, html.assist-page .grain::before { display: none !i
 /* Live Speech: the three dots under the status (the middle one swells first, then they take turns). */
 .live-dot { display: block; width: 6px; height: 6px; opacity: .45; animation: live-dot 1.4s ease-in-out infinite; }
 @keyframes live-dot { 0%, 100% { transform: scale(.8); opacity: .35; } 50% { transform: scale(1.9); opacity: 1; } }
+/* Live Speech dots: still with the middle one lit, or lit one after the other */
+.ls-dot { display: block; width: 6px; height: 6px; opacity: .3; transition: opacity .4s, transform .4s; }
+.ls-dot-on { opacity: 1; transform: scale(1.7); box-shadow: 0 0 10px currentColor; }
+.ls-dot-cycle { animation: ls-cycle 1.2s ease-in-out infinite; }
+@keyframes ls-cycle { 0%, 34%, 100% { opacity: .3; transform: scale(1); } 10%, 22% { opacity: 1; transform: scale(1.75); } }

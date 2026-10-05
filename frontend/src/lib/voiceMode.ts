@@ -266,12 +266,56 @@ const sayLocal = (text: string, onStop: (f: () => void) => void, onSound: () => 
   });
 
 /** Plays a Fish Audio clip; resolves when it ends. */
+// ---- how loud her voice is right now (0..1), for the Live Speech crystal's pulse ----
+// Her voice from the server (Fish / Pocket TTS) plays in the page, so an AnalyserNode can listen to it.
+// Only when the page's audio is already running: routing a sound through a suspended AudioContext would
+// mute it. The phone's own speech engine plays outside the page: there is no level then (null).
+let voiceCtx: AudioContext | null = null;
+let voiceAnalyser: AnalyserNode | null = null;
+let voiceBuf: Float32Array | null = null;
+let voicePlaying = 0;
+const tapVoice = (audio: HTMLAudioElement) => {
+  try {
+    voiceCtx ??= new AudioContext();
+    if (voiceCtx.state !== "running") {
+      voiceCtx.resume().catch(() => {});
+      return;
+    }
+    if (!voiceAnalyser) {
+      voiceAnalyser = voiceCtx.createAnalyser();
+      voiceAnalyser.fftSize = 512;
+      voiceAnalyser.connect(voiceCtx.destination);
+      voiceBuf = new Float32Array(voiceAnalyser.fftSize);
+    }
+    voiceCtx.createMediaElementSource(audio).connect(voiceAnalyser);
+  } catch {
+    /* no level: the crystal keeps its own rhythm */
+  }
+};
+/** Her voice's level now (0..1), or null when it can't be measured (nothing playing in the page). */
+export const speechLevel = (): number | null => {
+  if (!voiceAnalyser || !voiceBuf || !voicePlaying) return null;
+  voiceAnalyser.getFloatTimeDomainData(voiceBuf);
+  let sum = 0;
+  for (let i = 0; i < voiceBuf.length; i++) sum += voiceBuf[i] * voiceBuf[i];
+  return Math.min(1, Math.sqrt(sum / voiceBuf.length) * 5);
+};
+
 const playBlob = (blob: Blob, onStop: (f: () => void) => void, onSound: () => void) =>
   new Promise<void>((resolve) => {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    tapVoice(audio);
+    voicePlaying++;
     audio.onplaying = onSound;
-    const end = () => (URL.revokeObjectURL(url), resolve());
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      voicePlaying--;
+      URL.revokeObjectURL(url);
+      resolve();
+    };
     audio.onended = end;
     audio.onerror = end;
     onStop(() => (audio.pause(), end()));
