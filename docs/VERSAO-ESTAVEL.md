@@ -1,12 +1,12 @@
 # Versão estável (checkpoint)
 
-**Última versão estável: APK #71** — tag `v71-estavel` (commit `dcf58e1`), outubro de 2026.
+**Última versão estável: APK #71** — branch `estavel-v71` (código do commit `dcf58e1`, o mesmo do build #71, mais esta nota), outubro de 2026. A `main` também está nesse ponto.
 
 Testada no celular do dia a dia. Se um trabalho grande der errado, é para cá que se volta:
 
-- **Código:** `git checkout v71-estavel` (ou criar um branch a partir da tag).
-- **App Android:** o APK #71 fica anexado ao release `v71-estavel` no GitHub (os artefatos do Actions expiram em 3 dias; o release não).
-- **App de PC:** o último build do Electron é o Desktop #2. A correção da troca na atualização (mesma porta, reabrir sozinho, tema mantido) já está no código desta tag, mas ainda não foi gerada nem testada (Desktop #3).
+- **Código:** `git checkout estavel-v71` (o branch não deve receber mais commits; é só o ponto de volta).
+- **App Android:** o artefato `harness-apk-71` do Actions expira em 8/10/2026; guarde o APK baixado. Se ele se perder, um build manual do Android no branch `estavel-v71` gera o mesmo app.
+- **App de PC:** o último build do Electron é o Desktop #2. A correção da troca na atualização (mesma porta, reabrir sozinho, tema mantido) já está no código deste checkpoint, mas ainda não foi gerada nem testada (Desktop #3).
 
 ## O que a #71 tem
 
