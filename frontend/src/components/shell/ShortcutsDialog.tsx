@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Keyboard } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -14,6 +15,14 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { keys: [[MOD, "K"]], what: "Buscar nas conversas, projetos, skills e ações" },
       { keys: [[MOD, "/"], ["?"]], what: "Esta tela de atalhos" },
       { keys: [["Esc"]], what: "Fechar janela aberta (busca, imagem, arquivo, esta tela)" },
+      { keys: [[MOD, "Shift", "L"]], what: "Abrir o Live Speech (conversa por voz)" },
+    ],
+  },
+  {
+    title: "Microfone",
+    rows: [
+      { keys: [[MOD, "M"]], what: "Abrir o microfone (ditado no chat; no Live Speech, ouvir de novo ou interromper a Emma)" },
+      { keys: [[MOD, "Shift", "M"]], what: "Fechar o microfone (o ditado vira texto; o Live Speech pausa)" },
     ],
   },
   {
@@ -28,6 +37,10 @@ const GROUPS: { title: string; rows: Row[] }[] = [
   {
     title: "Workspace e editor",
     rows: [
+      { keys: [[MOD, "S"]], what: "Salvar o arquivo" },
+      { keys: [[MOD, "A"]], what: "Selecionar tudo" },
+      { keys: [[MOD, "Z"]], what: "Desfazer" },
+      { keys: [[MOD, "Y"], [MOD, "Shift", "Z"]], what: "Refazer" },
       { keys: [[MOD, "B"]], what: "Mostrar/esconder o explorador de arquivos" },
       { keys: [["Clique do meio"]], what: "Fechar a aba do arquivo" },
       { keys: [[MOD, "F"]], what: "Buscar no arquivo" },
@@ -63,8 +76,15 @@ const typing = (t: EventTarget | null) => {
 /** The keyboard shortcuts, all in one place: Ctrl+/ (or "?" outside a text field), the palette, the status bar. */
 export const ShortcutsDialog = () => {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setOpen(false);
+        navigate("/conversa");
+        return;
+      }
       // Ctrl+/ everywhere but inside code editors (where it comments the line); "?" outside text fields.
       const modSlash = (e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/" && !(e.target as HTMLElement | null)?.closest?.(".monaco-editor, .cm-editor");
       const question = e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
@@ -80,7 +100,7 @@ export const ShortcutsDialog = () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("lumna:shortcuts", onOpen);
     };
-  }, []);
+  }, [navigate]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

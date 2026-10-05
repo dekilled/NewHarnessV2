@@ -35,6 +35,7 @@ export default function LiveSpeechPage() {
   const stream = useRef<AbortController | null>(null); // the answer being written (an interruption stops it too)
   const alive = useRef(true);
   const running = useRef(false);
+  const hold = useRef(false); // Ctrl+Shift+M: the microphone closes and the conversation pauses
   const fishRef = useRef(fishKey);
   fishRef.current = fishKey;
 
@@ -96,7 +97,7 @@ export default function LiveSpeechPage() {
     setError("");
     let quiet = 0;
     try {
-      while (alive.current) {
+      while (alive.current && !hold.current) {
         setPartial("");
         setLevel(0);
         setPhase("listening");
@@ -108,7 +109,7 @@ export default function LiveSpeechPage() {
         } finally {
           listening.current = null;
         }
-        if (!alive.current || heard.cancelled) break;
+        if (!alive.current || heard.cancelled || hold.current) break;
         const text = heard.text.trim();
         setPartial("");
         if (!text) {
@@ -167,11 +168,35 @@ export default function LiveSpeechPage() {
     };
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keyboard: Ctrl+M opens the microphone (resumes, or cuts her to listen), Ctrl+Shift+M closes it (pause).
+  const keys = useRef({ phase, loop, interrupt: () => {} });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "m") return;
+      e.preventDefault();
+      if (e.shiftKey) {
+        hold.current = true;
+        listening.current?.cancel();
+        speech.current?.stop();
+        stream.current?.abort();
+      } else {
+        hold.current = false;
+        const k = keys.current;
+        if (k.phase === "speaking" || k.phase === "thinking") k.interrupt();
+        else if (!running.current) k.loop();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   /** The crystal or the microphone: her speech → cut it (she listens again); your turn → end it now; paused → resume. */
+  keys.current = { phase, loop, interrupt };
+
   const tap = () => {
     if (phase === "speaking" || phase === "thinking") interrupt();
     else if (phase === "listening") listening.current?.finish();
-    else if (!running.current) loop();
+    else if (!running.current) ((hold.current = false), loop());
   };
 
   const close = () => {

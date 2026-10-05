@@ -1,4 +1,4 @@
-import { DragEvent, useCallback, useEffect, useRef, useState } from "react";
+import { DragEvent, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Editor from "@monaco-editor/react";
 import "@/lib/monaco";
 import { AlertTriangle, Check, Loader2, RotateCcw, Save, X } from "lucide-react";
@@ -93,7 +93,7 @@ export const EditorPane = () => {
   const dirty = isDirty(entry);
 
   const apply = async () => {
-    if (!entry || !pid) return;
+    if (!entry || !pid || !isDirty(entry)) return;
     const { file: f, draft } = entry;
     setSaving(true);
     try {
@@ -105,6 +105,16 @@ export const EditorPane = () => {
       toast.error(errMsg(e));
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Ctrl+S saves the open file (inside Monaco, and anywhere in the editor pane).
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  const onSaveKey = (e: ReactKeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      applyRef.current();
     }
   };
 
@@ -194,7 +204,7 @@ export const EditorPane = () => {
             </button>
           </div>
         </div>
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0" onKeyDownCapture={onSaveKey}>
           <Editor
             theme="vs-dark"
             path={file.path}

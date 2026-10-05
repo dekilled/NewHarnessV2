@@ -1,4 +1,4 @@
-import { PointerEvent, useRef, useState } from "react";
+import { PointerEvent, useRef, useState, useEffect } from "react";
 import { ArrowUp, AudioLines, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -134,6 +134,21 @@ const useDictation = (onText: (t: string) => void, engine: Engine | null) => {
     if (rec.state === "recording") rec.live ? rec.live.finish() : rec.recorder?.stop();
     else if (rec.state === "idle") start();
   };
+  // Ctrl+M opens the microphone, Ctrl+Shift+M closes it (and transcribes what was said).
+  const recRef = useRef(rec);
+  recRef.current = rec;
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "m" || !engine) return;
+      e.preventDefault();
+      const recording = recRef.current.state === "recording";
+      if (e.shiftKey ? recording : recRef.current.state === "idle") toggleRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [engine]);
   return { rec, toggle };
 };
 
