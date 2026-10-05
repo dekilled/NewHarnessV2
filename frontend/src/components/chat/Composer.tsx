@@ -7,6 +7,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { useSwitchItems } from "@/components/shell/ModeSwitcher";
+import { useLook } from "@/lib/modeLook";
 import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
@@ -221,7 +222,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
   };
 
   const isMobile = useIsMobile();
-  const m = MODES[mode];
+  const m = useLook();
   const icon = "w-9 h-9 shrink-0 grid place-items-center rounded-lg";
 
   const ready = images.filter((i) => i.id).map((i) => i.id!);
@@ -239,7 +240,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
   return (
     <div className="p-3 pt-2">
       <ComposerHandle />
-      <div className={`rounded-lg border bg-slate-950/80 transition-colors focus-within:${m.border} ${m.border}`} style={{ boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+      <div className="rounded-lg border bg-slate-950/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
         {images.length > 0 && (
           <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
             {images.map((i) => !i.preview ? (
@@ -259,7 +260,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
           onChange={setText}
           onSubmit={submit}
           onPaste={onPaste}
-          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
+          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : !["chat", "plan", "build", "workspace"].includes(m.key) ? `Escreva para a Emma no modo ${m.name}…` : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"

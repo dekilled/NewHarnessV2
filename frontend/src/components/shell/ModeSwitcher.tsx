@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Lock } from "lucide-react";
+import { useWorkspaceAvailable } from "@/lib/modeLook";
 import { useApp } from "@/context/AppContext";
 import { MODES, MODE_LIST } from "@/lib/modes";
 import { modeIcon } from "@/lib/modeIcons";
@@ -9,17 +11,24 @@ export type SwitchItem = { key: string; engine: Mode; label: string; tagline: st
 /** The modes to pick from here: the ones on in this project (Modos page), then Workspace in a project. */
 export const useSwitchItems = (): SwitchItem[] => {
   const { recipes, activeProject } = useApp();
+  const workspace = useWorkspaceAvailable();
   const on = recipes.filter((r) => r.enabled && !r.blocked?.length);
   const items: SwitchItem[] = on.length
     ? on.map((r) => ({ key: r.key, engine: r.engine, label: r.name, tagline: r.tagline, icon: modeIcon(r.icon), color: r.color, locked: r.engine === "build" && !activeProject }))
     : MODE_LIST.filter((m) => m.key !== "workspace").map((m) => ({ key: m.key, engine: m.key, label: m.label, tagline: m.tagline, icon: m.icon, color: m.hex, locked: m.requiresProject && !activeProject }));
   const ws = MODES.workspace;
-  return [...items, { key: "workspace", engine: "workspace", label: ws.label, tagline: ws.tagline, icon: ws.icon, color: ws.hex, locked: !activeProject }];
+  // Workspace only where some mode works with files: a project with none has nothing to edit there.
+  return workspace ? [...items, { key: "workspace", engine: "workspace", label: ws.label, tagline: ws.tagline, icon: ws.icon, color: ws.hex, locked: false }] : items;
 };
 
 export const ModeSwitcher = () => {
   const { mode, modeId, setMode } = useApp();
   const items = useSwitchItems();
+  const workspace = useWorkspaceAvailable();
+  // Workspace gone here (no mode with files on): back to the first mode.
+  useEffect(() => {
+    if (mode === "workspace" && !workspace && items[0]) setMode(items[0].engine, items[0].key);
+  }, [mode, workspace, items, setMode]);
   return (
     <nav className="flex items-center gap-1 p-1 rounded-lg border border-slate-800 bg-slate-950/70 max-w-full overflow-x-auto thin-scroll" data-testid="mode-switcher">
       {items.map((m) => {

@@ -2,6 +2,13 @@ import { Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Section } from "@/components/shell/Section";
 import { MODES } from "@/lib/modes";
+import { useLookFor } from "@/lib/modeLook";
+import type { Mode } from "@/lib/types";
+
+const SessionDot = ({ mode, modeId }: { mode: Mode; modeId?: string | null }) => {
+  const look = useLookFor(mode, modeId);
+  return <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: look.hex }} />;
+};
 import { api } from "@/lib/api";
 
 export const SessionsSection = () => {
@@ -38,7 +45,7 @@ export const SessionsSection = () => {
                   if (!m.requiresProject || activeProject) setMode(s.mode, s.mode_id);
                 }}
               >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${m.dot}`} />
+                <SessionDot mode={s.mode} modeId={s.mode_id} />
                 <span className="truncate">{s.title}</span>
               </button>
               <button data-testid={`session-delete-${s.id}`} onClick={() => remove(s.id)} className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-300">

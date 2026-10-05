@@ -1,14 +1,14 @@
 import { Check, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
 
 export const ModeBanner = ({ onPick }: { onPick: (t: string) => void }) => {
   const { mode, activeProject } = useApp();
-  const m = MODES[mode];
+  const m = useLook();
   const Icon = m.icon;
   return (
     <div className="max-w-2xl rise" data-testid={`mode-empty-state-${mode}`}>
-      <div className={`inline-flex items-center gap-2 text-[10.5px] uppercase tracking-[0.18em] ${m.text}`}>
+      <div className="inline-flex items-center gap-2 text-[10.5px] uppercase tracking-[0.18em]" style={{ color: m.hex }}>
         <Icon className="w-3.5 h-3.5" /> {m.tagline}
       </div>
       <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-slate-100 mt-3">
@@ -20,7 +20,8 @@ export const ModeBanner = ({ onPick }: { onPick: (t: string) => void }) => {
       </p>
       <div className="flex flex-wrap gap-2 mt-5">
         {m.caps.map((c) => (
-          <span key={c.label} className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border ${c.ok ? `${m.border} ${m.text} ${m.bg}` : "border-slate-800 text-slate-500 line-through decoration-slate-600"}`}>
+          <span key={c.label} className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded border ${c.ok ? "" : "border-slate-800 text-slate-500 line-through decoration-slate-600"}`}
+            style={c.ok ? { color: m.hex, borderColor: `${m.hex}66`, background: `${m.hex}1a` } : undefined}>
             {c.ok ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} {c.label}
           </span>
         ))}

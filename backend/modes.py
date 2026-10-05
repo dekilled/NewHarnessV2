@@ -84,13 +84,13 @@ BUILTINS: dict[str, Recipe] = {
                    engine="chat", builtin=True),
     "plan": Recipe(key="plan", name="Planejar", tagline="Arquitetura e specs", icon="Compass", color="#34d399",
                    engine="plan", builtin=True),
-    "build": Recipe(key="build", name="Construir", tagline="Executa o plano e reporta", icon="Cpu", color="#fbbf24",
+    "build": Recipe(key="build", name="Construir", tagline="Geração e execução", icon="Cpu", color="#fbbf24",
                     engine="build", files=True, terminal=True, builtin=True),
 }
 
 TEMPLATES: dict[str, dict] = {
     "historia": dict(
-        name="História", tagline="Personagens, mundo e capítulos", icon="BookOpen", color="#f472b6", engine="chat",
+        name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6", engine="chat",
         files=True, terminal=False, context=True, tools=[], approval="plan",
         instructions=(
             "MODO HISTÓRIA: você é a parceira de escrita do usuário, numa história que é DELE.\n"
@@ -104,7 +104,7 @@ TEMPLATES: dict[str, dict] = {
             "- Toda mudança na história (capítulo novo, ficha atualizada) vai como arquivo, e as fichas e a linha do "
             "tempo acompanham o que mudou na mesma resposta.")),
     "aprendizado": dict(
-        name="Aprendizado", tagline="Explica, faz quiz e revisa o que você errou", icon="GraduationCap", color="#a78bfa",
+        name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
         engine="chat", files=True, terminal=False, context=True, tools=["web"], approval="plan",
         instructions=(
             "MODO APRENDIZADO: você é a professora particular do usuário no assunto que ele escolheu.\n"
@@ -116,23 +116,37 @@ TEMPLATES: dict[str, dict] = {
             "perguntas de volta em sessões seguintes (repetição espaçada).\n"
             "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")),
     "ideias": dict(
-        name="Ideias", tagline="Brainstorm em rodadas, do solto ao concreto", icon="Lightbulb", color="#facc15",
+        name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
         engine="plan", files=False, terminal=False, context=True, tools=["web"], approval="plan",
         instructions=(
             "MODO IDEIAS: brainstorm em rodadas. 1) divergir: muitas ideias rápidas, sem julgar; 2) agrupar por tema; "
             "3) escolher com o usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma (para quem é, o que precisa, "
             "o primeiro passo). Não feche cedo demais.")),
     "codigo": dict(
-        name="Código", tagline="Assistência no código do projeto", icon="Code2", color="#22d3ee", engine="build",
+        name="Código", tagline="Código e projeto", icon="Code2", color="#22d3ee", engine="build",
         files=True, terminal=True, context=True, tools=["web", "terminal"], approval="plan", requires=["build"],
         instructions="MODO CÓDIGO: explique o código antes de mudá-lo, mantenha o estilo do projeto e prefira mudanças pequenas e verificáveis."),
     "hacking": dict(
-        name="Hacking", tagline="Lab, CTF e seus próprios sistemas", icon="Bug", color="#fb7185", engine="build",
+        name="Hacking", tagline="Segurança e laboratório", icon="Bug", color="#fb7185", engine="build",
         files=True, terminal=True, context=True, tools=["web", "terminal"], approval="file", requires=["build"],
         instructions=(
             "MODO HACKING (estudo e segurança defensiva): laboratórios, CTFs e sistemas do próprio usuário. Confirme o "
             "escopo autorizado antes de qualquer teste; explique cada técnica e como se defender dela.")),
 }
+
+
+# The tagline is the mode's category, shown above its name ("Conversa e raciocínio" / "Chat"). Modes
+# added from a template before that kept a description there: those read as the new category.
+OLD_TAGLINES = {"historia": "Personagens, mundo e capítulos", "aprendizado": "Explica, faz quiz e revisa o que você errou",
+                "ideias": "Brainstorm em rodadas, do solto ao concreto", "codigo": "Assistência no código do projeto",
+                "hacking": "Lab, CTF e seus próprios sistemas"}
+
+
+def _stored(d: dict) -> Recipe:
+    r = Recipe(**{k: v for k, v in d.items() if k != "_id"})
+    if r.template in TEMPLATES and r.tagline == OLD_TAGLINES.get(r.template):
+        r.tagline = TEMPLATES[r.template]["tagline"]
+    return r
 
 
 # ---------- storage ----------
@@ -142,8 +156,10 @@ async def all_recipes() -> list[Recipe]:
     out = []
     for key, base in BUILTINS.items():
         d = stored.pop(key, None)
+        if d and key == "build" and d.get("tagline") == "Executa o plano e reporta":
+            d = {**d, "tagline": base.tagline}
         out.append(Recipe(**{**base.model_dump(), **{k: v for k, v in (d or {}).items() if k not in ("_id", "key", "builtin", "engine")}}) if d else base)
-    out += sorted((Recipe(**{k: v for k, v in d.items() if k != "_id"}) for d in stored.values()), key=lambda r: r.created_at)
+    out += sorted((_stored(d) for d in stored.values()), key=lambda r: r.created_at)
     return out
 
 

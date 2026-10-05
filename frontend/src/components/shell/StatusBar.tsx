@@ -1,19 +1,19 @@
 import { openShortcuts } from "@/components/shell/ShortcutsDialog";
 import { Activity, GitBranch, PanelBottom, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
 
 export const StatusBar = () => {
   const { activeProject, settings, mode, routeFor, liveProcess, pendingCount, setBottomTab, panels, togglePanel } = useApp();
   const r = routeFor(mode, true);
-  const m = MODES[mode];
+  const m = useLook();
   const openApprovals = () => {
     setBottomTab("approvals");
     if (!panels.bottom) togglePanel("bottom");
   };
   return (
     <footer className="relative z-20 h-7 shrink-0 flex items-center gap-4 px-3 border-t border-slate-800 bg-tone-bottom text-[11px] font-mono text-slate-500" data-testid="status-bar">
-      <span className="flex items-center gap-1.5"><span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} /> {m.name}</span>
+      <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} /> {m.name}</span>
       <span className="flex items-center gap-1"><GitBranch className="w-3 h-3" /> {activeProject ? activeProject.folder : "chat livre"}</span>
       <span className={settings?.sandbox_profile === "build" ? "text-amber-300/90" : "text-emerald-300/90"} data-testid="status-bar-profile">sandbox:{settings?.sandbox_profile}</span>
       <span className="truncate">{r.task} → {r.model}</span>

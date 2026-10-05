@@ -320,7 +320,7 @@ function ModeEditor({ start, modes, onClose, onSave }: {
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs text-slate-400">Frase curta</label>
+            <label className="text-xs text-slate-400">Categoria <span className="text-slate-600">(aparece acima do nome, ex.: "Escrita criativa")</span></label>
             <input value={d.tagline} onChange={(e) => set({ tagline: e.target.value })} maxLength={90}
               className="w-full h-10 rounded-lg bg-slate-900 border border-slate-800 px-3 text-sm text-slate-100 focus:outline-none focus:border-indigo-500" />
           </div>

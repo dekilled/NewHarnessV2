@@ -4,7 +4,7 @@ import { useInstallPrompt } from "@/lib/pwa";
 import { useAuth } from "@/context/AuthContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApp } from "@/context/AppContext";
-import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { ModeSwitcher } from "./ModeSwitcher";
 
@@ -31,7 +31,7 @@ export const TopBar = () => {
   const { user, logout } = useAuth();
   const { canInstall, install } = useInstallPrompt();
   const r = routeFor(mode, true);
-  const m = MODES[mode];
+  const m = useLook();
   return (
     <header className="relative z-20 h-14 shrink-0 flex items-center gap-4 px-4 border-b border-slate-800 bg-tone-app/95 backdrop-blur" data-testid="top-bar">
       <div className="flex items-center gap-2.5 w-56 shrink-0">
@@ -47,7 +47,7 @@ export const TopBar = () => {
       <ModeSwitcher />
       <div className="ml-auto flex items-center gap-3">
         <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-slate-400 border border-slate-800 rounded-md px-2.5 py-1 bg-slate-950/60" data-testid="topbar-route-indicator">
-          <span className={m.text}>{r.task}</span>
+          <span style={{ color: m.hex }}>{r.task}</span>
           <span className="text-slate-600">→</span>
           <span className="text-slate-300">{r.model}</span>
           <span className="text-slate-600">@ {r.provider}</span>

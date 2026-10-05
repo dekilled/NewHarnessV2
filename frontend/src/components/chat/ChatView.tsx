@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
 import { MessageItem } from "./MessageItem";
@@ -107,6 +108,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     stopReading();
   }, []);
 
+  const look = useLook();
   const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
     const m = opts.mode || mode;
     // The mode recipe (modes.py): the chosen one, or the one the resent turn had.
@@ -232,11 +234,11 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   };
   const answerTurn = after && { busy, onRegenerate: after.error ? undefined : () => resend(), onRetry: after.error ? () => resend() : undefined };
 
-  const m = MODES[mode];
+  const m = look;
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
       <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-slate-800/80">
-        <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
+        <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} />
         <span className="text-[13px] text-slate-300 truncate" data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
         {activeProject && activeSessionId && messages.length > 1 && (
           <button data-testid="extract-memory-btn" onClick={() => setExtracting(true)} className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-emerald-300 transition-colors">

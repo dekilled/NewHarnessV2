@@ -3,7 +3,7 @@ import { Code2, Download, Layers, FolderGit2, KeyRound, LogOut, MessageSquare, M
 import { Link } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
-import { MODES } from "@/lib/modes";
+import { useLook, useWorkspaceAvailable } from "@/lib/modeLook";
 import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
 import { useInstallPrompt } from "@/lib/pwa";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -67,7 +67,12 @@ export const MobileShell = () => {
   const [navHidden, setNavHidden] = useState(false);
   const hideNav = navHidden && tab === "chat";
   const first = useRef(true);
-  const m = MODES[mode];
+  const m = useLook();
+  const workspace = useWorkspaceAvailable();
+  const tabs = TABS.filter((t) => t.k !== "workspace" || workspace);
+  useEffect(() => {
+    if (tab === "workspace" && !workspace) setTab("chat");
+  }, [tab, workspace]);
 
   // Só a aba Workspace (editor/preview/file tree) fica sem imagem de fundo; o chat mantém.
   useEffect(() => {
@@ -121,15 +126,16 @@ export const MobileShell = () => {
         {tab === "approvals" && (activeProject ? <ApprovalQueue /> : <NeedProject />)}
       </main>
       <nav
-        className={`relative z-10 shrink-0 grid grid-cols-5 glass overflow-hidden transition-[max-height,opacity] duration-200 ${hideNav ? "max-h-0 opacity-0" : "max-h-24 opacity-100 border-t border-slate-800 safe-bottom"}`}
+        className={`relative z-10 shrink-0 grid glass overflow-hidden transition-[max-height,opacity] duration-200 ${hideNav ? "max-h-0 opacity-0" : "max-h-24 opacity-100 border-t border-slate-800 safe-bottom"}`}
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
         aria-hidden={hideNav}
         data-testid="mobile-tab-bar"
       >
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.k;
           return (
-            <button key={t.k} data-testid={`mobile-tab-${t.k}`} onClick={() => setTab(t.k)} className={`relative flex flex-col items-center justify-center gap-0.5 h-16 text-[10.5px] transition-colors ${active ? m.text : "text-slate-500"}`}>
+            <button key={t.k} data-testid={`mobile-tab-${t.k}`} onClick={() => setTab(t.k)} className={`relative flex flex-col items-center justify-center gap-0.5 h-16 text-[10.5px] transition-colors ${active ? "" : "text-slate-500"}`} style={active ? { color: m.hex } : undefined}>
               <Icon className="w-5 h-5" />
               {t.label}
               {t.k === "approvals" && pendingCount > 0 && (

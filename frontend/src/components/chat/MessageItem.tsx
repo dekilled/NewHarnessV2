@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
+import { useLookFor } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
@@ -170,17 +171,16 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
-  const { activeSessionId, recipes } = useApp();
-  // The mode's own name (a recipe from the Modos page) when the turn had one.
-  const recipe = msg.mode_id ? recipes.find((r) => r.key === msg.mode_id) : undefined;
-  const modeName = recipe?.name ?? m.name;
+  const { activeSessionId } = useApp();
+  // The mode it was written in (a recipe from the Modos page): its name and color.
+  const look = useLookFor(msg.mode, msg.mode_id);
 
   if (msg.role === "user") {
     return (
       <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
         <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
           <span>Você</span>
-          <span className={`${recipe ? "" : m.text} opacity-80`} style={recipe ? { color: recipe.color } : undefined}>· {modeName}</span>
+          <span className="opacity-80" style={{ color: look.hex }}>· {look.name}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
         <Attachments ids={msg.attachments} />
@@ -200,9 +200,9 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
 
   const parts = split(msg.content);
   return (
-    <div className="group rise pl-4 border-l-2" style={{ borderColor: `${m.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+    <div className="group rise pl-4 border-l-2" style={{ borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
-        <span className={m.text}>Lumna</span>
+        <span style={{ color: look.hex }}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
         {!!msg.tools_offered?.length && (
           // Modo Full: how many tools the model had for this answer (names on hover).
