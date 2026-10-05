@@ -5,7 +5,7 @@ import { Loader2, MessageSquareText } from "lucide-react";
 import { api } from "@/lib/api";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { useApp } from "@/context/AppContext";
-import { MODE_LIST } from "@/lib/modes";
+import { useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
 
@@ -68,6 +68,7 @@ const useConversationSearch = (query: string, enabled: boolean) => {
 
 export const CommandPalette = () => {
   const { paletteOpen, setPaletteOpen, projects, activeProject, setActiveProjectId, setMode, sessions, setActiveSessionId, setFocusMessageId, skills, togglePanel, setBottomTab } = useApp();
+  const modeItems = useSwitchItems();
   const [skill, setSkill] = useState<Skill | null>(null);
   const [query, setQuery] = useState("");
   const { hits, loading } = useConversationSearch(query, paletteOpen);
@@ -130,9 +131,9 @@ export const CommandPalette = () => {
               </CommandGroup>
             )}
             <CommandGroup heading="Modos">
-              {MODE_LIST.map((m) => (
-                <CommandItem key={m.key} value={`modo ${m.name} ${m.label}`} onSelect={() => go(() => setMode(m.key))} data-testid={`palette-mode-${m.key}`}>
-                  <m.icon className={`w-4 h-4 mr-2 ${m.text}`} /> {m.name}
+              {modeItems.map((m) => (
+                <CommandItem key={m.key} value={`modo ${m.label} ${m.tagline}`} onSelect={() => go(() => setMode(m.engine, m.key === "workspace" ? null : m.key))} data-testid={`palette-mode-${m.key}`}>
+                  <m.icon className="w-4 h-4 mr-2" style={{ color: m.color }} /> {m.label}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -160,6 +161,7 @@ export const CommandPalette = () => {
               <CommandItem value="ação alternar painel contexto rag" onSelect={() => go(() => togglePanel("right"))}>Alternar painel de contexto</CommandItem>
               <CommandItem value="ação configuração config" onSelect={() => go(() => navigate("/config"))} data-testid="palette-open-config">Abrir configuração</CommandItem>
               <CommandItem value="ação atalhos teclado keyboard" onSelect={() => go(openShortcuts)} data-testid="palette-open-shortcuts">Atalhos do teclado</CommandItem>
+              <CommandItem value="ação modos painel criar modo" onSelect={() => go(() => navigate("/modos"))} data-testid="palette-open-modes">Modos</CommandItem>
               <CommandItem value="ação comandos assistente registro" onSelect={() => go(() => navigate("/comandos"))} data-testid="palette-open-commands">Comandos do assistente</CommandItem>
             </CommandGroup>
           </CommandList>

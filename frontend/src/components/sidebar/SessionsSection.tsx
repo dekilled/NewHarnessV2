@@ -35,7 +35,7 @@ export const SessionsSection = () => {
                 className="flex items-center gap-2 flex-1 min-w-0 text-left"
                 onClick={() => {
                   setActiveSessionId(s.id);
-                  if (!m.requiresProject || activeProject) setMode(s.mode);
+                  if (!m.requiresProject || activeProject) setMode(s.mode, s.mode_id);
                 }}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${m.dot}`} />

@@ -249,6 +249,31 @@ Em **Configurações → Sandbox → Ferramentas da Lumna** elas aparecem em blo
 backend roda direto no PC). O que não funciona no aparelho atual fica oculto, com um aviso de onde
 aparece. Cada bloco tem um controle que muda todas as ferramentas dele de uma vez.
 
+## Modos (página Modos, `backend/modes.py`)
+
+Cada modo é uma receita guardada no banco:
+
+- **Motor:** conversa, plano ou execução.
+- **Instruções** próprias do modo.
+- **O que pode mexer:** arquivos, terminal e contexto do projeto (RAG e memórias).
+- **Ferramentas** liberadas, por grupo.
+- **Como aprova** as mudanças de arquivo: pelo plano ou por arquivo.
+- **Dependências** de outros modos.
+
+Chat, Planejar e Construir são os modos de fábrica: dá para editar, mas não apagar. Os modelos prontos são História, Aprendizado, Ideias, Código e Hacking.
+
+Quais modos ficam ligados é guardado por projeto (`projects.modes`) e para o chat livre (`mode_scopes`). O popup de novo projeto já pergunta isso.
+
+- **Na conversa:** a página manda `mode_id`. Sem ele, tudo funciona como antes, e o app do Android e o assistente não mandam.
+- **O loop de ferramentas não muda.** A receita só faz três coisas:
+  - filtra as ferramentas oferecidas;
+  - acrescenta texto ao prompt;
+  - escolhe quais blocos viram ações. O História, por exemplo, edita arquivos mas nunca propõe comandos.
+- **Aprovar pelo plano:**
+  - As mudanças de arquivo de uma resposta são aprovadas juntas (`/plans/{id}/approve`), em ordem, pelo mesmo `execute_action` do botão Aprovar de cada card.
+  - Comandos continuam com card próprio.
+  - "Desfazer o plano" (`/plans/{id}/undo`) volta cada arquivo ao conteúdo que a ação guardou antes de gravar. Um arquivo que mudou de novo depois fica como está, e o app avisa.
+
 ## O que o projeto NÃO usa (e já pareceu que usava)
 
 | Não usa | Usa no lugar |

@@ -3,6 +3,7 @@ import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, R
 import { MODES } from "@/lib/modes";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
+import { PlanCard } from "./PlanCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
@@ -169,14 +170,17 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
-  const { activeSessionId } = useApp();
+  const { activeSessionId, recipes } = useApp();
+  // The mode's own name (a recipe from the Modos page) when the turn had one.
+  const recipe = msg.mode_id ? recipes.find((r) => r.key === msg.mode_id) : undefined;
+  const modeName = recipe?.name ?? m.name;
 
   if (msg.role === "user") {
     return (
       <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
         <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
           <span>Você</span>
-          <span className={`${m.text} opacity-80`}>· {m.name}</span>
+          <span className={`${recipe ? "" : m.text} opacity-80`} style={recipe ? { color: recipe.color } : undefined}>· {modeName}</span>
           {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
         </div>
         <Attachments ids={msg.attachments} />
@@ -228,7 +232,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
             );
           const id = msg.action_ids?.[p.index];
           const a = id ? actions[id] : undefined;
-          return a ? <ActionCard key={i} action={a} onChange={onAction} /> : (
+          return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
             <div key={i} className="my-2 rounded-md border border-slate-800 px-3 py-2 text-xs text-slate-400 font-mono">
               {msg.streaming ? "PROPOSTO" : "proposta"} · {p.type.toLowerCase()} {p.path}
             </div>
@@ -236,6 +240,9 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
         })}
         {msg.streaming && msg.content && <span className="caret" />}
       </div>
+      {msg.plan && !msg.streaming && (
+        <PlanCard messageId={msg.id} actions={(msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean)} onAction={onAction} />
+      )}
       {msg.error && (
         <div className="mt-2 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/60 rounded px-3 py-2" data-testid="chat-error">
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {msg.error}

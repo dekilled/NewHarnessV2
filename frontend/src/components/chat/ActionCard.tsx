@@ -10,7 +10,8 @@ import type { Action } from "@/lib/types";
 const ICON = { edit: FilePen, delete: Trash2, command: TerminalSquare, run: Play, git_push: GitBranch };
 const LABEL = { edit: "Editar arquivo", delete: "Excluir arquivo", command: "Executar comando", run: "Iniciar app (preview)", git_push: "Commit & push (GitHub)" };
 
-export const ActionCard = ({ action, onChange, compact = false }: { action: Action; onChange: (a: Action) => void; compact?: boolean }) => {
+/** inPlan: one file of a plan (approval by plan): the plan's card approves it, not this one. */
+export const ActionCard = ({ action, onChange, compact = false, inPlan = false }: { action: Action; onChange: (a: Action) => void; compact?: boolean; inPlan?: boolean }) => {
   const { bumpActions, bumpMemory } = useApp();
   const [diff, setDiff] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -56,7 +57,8 @@ export const ActionCard = ({ action, onChange, compact = false }: { action: Acti
           <pre className="w-full font-mono text-[11px] text-slate-400 bg-slate-900 rounded p-2 max-h-32 overflow-y-auto" data-testid={`action-git-files-${action.id}`}>{action.new_content}</pre>
         )}
         {(action.type === "command" || action.type === "run") && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
-        {action.status === "pending" && (
+        {action.status === "pending" && inPlan && <span className="ml-auto text-[11px] text-amber-300/80">parte do plano ↓</span>}
+        {action.status === "pending" && !inPlan && (
           <div className="ml-auto flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
             {!compact && (
               <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">

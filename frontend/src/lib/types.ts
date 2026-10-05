@@ -13,13 +13,37 @@ export interface Project {
   indexed_at: string | null;
   chunk_count: number;
   embedded: boolean;
+  modes?: string[] | null;
 }
+
+/** A mode: how the Lumna works in a conversation (backend modes.py). */
+export interface ModeRecipe {
+  key: string;
+  name: string;
+  tagline: string;
+  icon: string;
+  color: string;
+  engine: "chat" | "plan" | "build";
+  instructions: string;
+  files: boolean;
+  terminal: boolean;
+  context: boolean;
+  tools: string[];
+  approval: "plan" | "file";
+  requires: string[];
+  builtin: boolean;
+  template: string;
+  enabled?: boolean;
+  blocked?: string[];
+}
+export interface ModeTemplate { key: string; name: string; tagline: string; icon: string; color: string; engine: ModeRecipe["engine"]; requires: string[]; needs: string; added: boolean }
 
 export interface Session {
   id: string;
   project_id: string | null;
   title: string;
   mode: Mode;
+  mode_id?: string | null;
   system_prompt: string;
   updated_at: string;
 }
@@ -40,6 +64,9 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   mode: Mode;
+  mode_id?: string | null;
+  plan?: boolean;
+  plan_status?: string;
   model?: string;
   provider?: string;
   task?: string;

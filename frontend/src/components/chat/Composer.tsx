@@ -5,7 +5,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
-import { MODES, MODE_LIST } from "@/lib/modes";
+import { MODES } from "@/lib/modes";
+import { useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
@@ -25,15 +26,16 @@ const SWIPE_MIN = 24;
  */
 const ComposerHandle = () => {
   const chrome = useMobileChrome();
-  const { mode, setMode, activeProject } = useApp();
+  const { mode, modeId, setMode } = useApp();
+  const items = useSwitchItems();
   const start = useRef<{ x: number; y: number } | null>(null);
   if (!chrome) return null;
-  const m = MODES[mode];
-  const available = MODE_LIST.filter((x) => !x.requiresProject || activeProject);
+  const available = items.filter((x) => !x.locked);
   const cycle = (dir: 1 | -1) => {
-    const i = Math.max(0, available.findIndex((x) => x.key === mode));
+    const cur = mode === "workspace" ? "workspace" : modeId;
+    const i = Math.max(0, available.findIndex((x) => x.key === cur));
     const next = available[(i + dir + available.length) % available.length];
-    if (next.key !== mode) setMode(next.key);
+    if (next && next.key !== cur) setMode(next.engine, next.key === "workspace" ? null : next.key);
   };
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     start.current = { x: e.clientX, y: e.clientY };
@@ -67,7 +69,7 @@ const ComposerHandle = () => {
       className="mx-auto -mt-1 mb-1 w-32 h-6 flex items-center justify-center gap-1.5 touch-none select-none cursor-grab"
     >
       {available.map((x) => (
-        <span key={x.key} className="h-1.5 rounded-full transition-all duration-200" style={{ width: x.key === mode ? 28 : 6, background: x.key === mode ? m.hex : "#334155" }} />
+        <span key={x.key} className="h-1.5 rounded-full transition-all duration-200" style={{ width: x.key === (mode === "workspace" ? "workspace" : modeId) ? 28 : 6, background: x.key === (mode === "workspace" ? "workspace" : modeId) ? x.color : "#334155" }} />
       ))}
     </div>
   );

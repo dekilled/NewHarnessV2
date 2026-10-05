@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import { MODES } from "@/lib/modes";
-import type { AppProcess, LastRun, Mode, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
+import type { AppProcess, LastRun, Mode, ModeRecipe, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
 
 type Panels = { left: boolean; right: boolean; bottom: boolean; explorer: boolean };
 type Tabs = { pid: string | null; open: string[]; active: string | null };
@@ -43,7 +43,13 @@ interface Ctx {
   setActiveSessionId: (id: string | null) => void;
   refreshSessions: () => Promise<void>;
   mode: Mode;
-  setMode: (m: Mode) => void;
+  /** m: the engine; recipe: the mode (modes.py) — by default the factory one of that engine. */
+  setMode: (m: Mode, recipe?: string | null) => void;
+  /** The mode chosen in the switcher (sent with each message as mode_id); null in Workspace. */
+  modeId: string | null;
+  /** Every mode, with whether it is on (and not waiting on another) where the chat is now. */
+  recipes: ModeRecipe[];
+  refreshRecipes: () => Promise<void>;
   skills: Skill[];
   refreshSkills: () => Promise<void>;
   settings: Settings | null;
@@ -90,6 +96,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [mode, setModeRaw] = useState<Mode>("chat");
+  const [modeId, setModeId] = useState<string | null>("chat");
+  const [recipes, setRecipes] = useState<ModeRecipe[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -162,6 +170,27 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setSessions(data);
   }, [activeProjectId]);
 
+  const refreshRecipes = useCallback(async () => {
+    try {
+      const { data } = await api.get<{ modes: ModeRecipe[] }>("/modes", { params: activeProjectId ? { project_id: activeProjectId } : {} });
+      setRecipes(data.modes);
+    } catch {
+      setRecipes([]);
+    }
+  }, [activeProjectId]);
+  useEffect(() => {
+    refreshRecipes();
+  }, [refreshRecipes]);
+  // The chosen mode turned off (or now waiting on another) here: back to the first one that is on.
+  useEffect(() => {
+    if (!recipes.length || !modeId) return;
+    const ok = recipes.some((r) => r.key === modeId && r.enabled && !r.blocked?.length);
+    if (ok) return;
+    const first = recipes.find((r) => r.enabled && !r.blocked?.length && (r.engine !== "build" || activeProjectId));
+    setModeRaw((first?.engine as Mode) ?? "chat");
+    setModeId(first?.key ?? null);
+  }, [recipes, modeId, activeProjectId]);
+
   const refreshSkills = useCallback(async () => {
     const { data } = await api.get<Skill[]>("/skills");
     setSkills(data);
@@ -225,16 +254,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setProjectIdRaw(id);
     setActiveSessionId(null);
     setLastRun(null);
-    if (!id) setModeRaw((m) => (MODES[m].requiresProject ? "chat" : m));
+    if (!id) {
+      setModeRaw((m) => (MODES[m].requiresProject ? "chat" : m));
+      setModeId((k) => k ?? "chat");
+    }
   }, []);
 
   const setMode = useCallback(
-    (m: Mode) => {
+    (m: Mode, recipe?: string | null) => {
       if (MODES[m].requiresProject && !activeProjectId) {
         toast.warning("Selecione um projeto para usar Build/Workspace. Fora do projeto, apenas chat livre.");
         return;
       }
       setModeRaw(m);
+      setModeId(m === "workspace" ? null : recipe ?? m);
     },
     [activeProjectId],
   );
@@ -253,7 +286,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       projects, activeProject, setActiveProjectId, refreshProjects,
       sessions, activeSessionId, setActiveSessionId, refreshSessions,
-      mode, setMode, skills, refreshSkills, settings, providers, refreshConfig,
+      mode, setMode, modeId, recipes, refreshRecipes, skills, refreshSkills, settings, providers, refreshConfig,
       lastRun, setLastRun, actionsVersion, bumpActions: () => setAV((v) => v + 1),
       memoryVersion, bumpMemory: () => setMV((v) => v + 1),
       panels, togglePanel,
@@ -261,7 +294,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, setPaletteOpen,
       focusMessageId, setFocusMessageId,
     }),
-    [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, skills,
+    [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, modeId, recipes, refreshRecipes, skills,
       refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, togglePanel, bottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, focusMessageId],
   );
 

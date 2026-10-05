@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Code2, Download, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare, Zap } from "lucide-react";
+import { Code2, Download, Layers, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
@@ -102,6 +102,7 @@ export const MobileShell = () => {
           <div className="ml-auto flex items-center">
             <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-slate-400"><Search className="w-4 h-4" /></button>
             <InstallButton />
+            <Link to="/modos" data-testid="mobile-modes-link" aria-label="Modos" className="w-11 h-11 grid place-items-center text-slate-400"><Layers className="w-4 h-4" /></Link>
             <Link to="/comandos" data-testid="mobile-commands-link" aria-label="Comandos do assistente" className="w-11 h-11 grid place-items-center text-slate-400"><Zap className="w-4 h-4" /></Link>
             <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
             <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>

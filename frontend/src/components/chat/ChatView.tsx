@@ -17,7 +17,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -107,8 +107,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     stopReading();
   }, []);
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
+  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
     const m = opts.mode || mode;
+    // The mode recipe (modes.py): the chosen one, or the one the resent turn had.
+    const mid = m === "workspace" ? null : opts.mode_id !== undefined ? opts.mode_id : !opts.mode || opts.mode === mode ? modeId : opts.mode;
     let sid = activeSessionId;
     try {
       if (!sid) {
@@ -130,7 +132,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       const i = prev.findIndex((x) => x.id === opts.replace_from);
       return i >= 0 ? prev.slice(0, i) : prev;
     });
-    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, streaming: true }]);
+    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, mode_id: mid, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, mode_id: mid, streaming: true }]);
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -156,7 +158,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     readingSession.current = sid ?? null;
     let spoken = 0; // how much of the answer was handed to the voice
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
@@ -209,7 +211,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       refreshSessions();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeSessionId, activeProject, useRag, activeFile, settings]);
+  }, [mode, modeId, activeSessionId, activeProject, useRag, activeFile, settings]);
 
   useEffect(() => {
     if (!queuedPrompt || busy) return;
@@ -222,7 +224,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const lastUser = messages.map((x) => x.role).lastIndexOf("user");
   const lu = lastUser >= 0 ? messages[lastUser] : undefined;
   const after = lastUser >= 0 ? messages[lastUser + 1] : undefined;
-  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
+  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, mode_id: lu.mode_id ?? undefined, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
   const userTurn = lu && {
     busy,
     onEdit: (t: string) => resend(t),

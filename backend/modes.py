@@ -14,6 +14,7 @@ system prompt; file changes still become actions after the answer (plan approval
 import json
 import re
 import secrets
+import unicodedata
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -259,7 +260,8 @@ async def list_modes(project_id: Optional[str] = None):
 
 
 def _new_key(name: str) -> str:
-    base = re.sub(r"[^a-z0-9]+", "-", name.lower().encode("ascii", "ignore").decode()).strip("-")[:24] or "modo"
+    plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
+    base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:24] or "modo"
     return f"{base}-{secrets.token_hex(3)}"
 
 

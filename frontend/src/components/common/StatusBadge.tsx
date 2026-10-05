@@ -5,6 +5,7 @@ const MAP: Record<string, { label: string; cls: string }> = {
   rejected: { label: "REJEITADO", cls: "bg-rose-500/10 text-rose-400 border-rose-500/30" },
   failed: { label: "FALHOU", cls: "bg-rose-500/15 text-rose-300 border-rose-500/40" },
   blocked: { label: "BLOQUEADO", cls: "bg-slate-500/15 text-slate-300 border-slate-500/40" },
+  reverted: { label: "DESFEITO", cls: "bg-slate-500/15 text-slate-300 border-slate-500/40" },
   conflict: { label: "CONFLITO", cls: "bg-orange-500/15 text-orange-300 border-orange-500/40" },
 };
 
