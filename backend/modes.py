@@ -241,7 +241,31 @@ def terminal_on(a: ActionDef, mode: ModeDef) -> bool:
     return a.terminal and "terminal" in mode.tools
 
 
-def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool) -> str:
+PLAN_RULES = """CARTÃO DO PLANO: este projeto tem a ação de construir, então o seu plano vira um cartão que o usuário aprova de uma vez ("Aprovar e construir"); depois a construção grava tudo sem pedir arquivo por arquivo. No texto, explique o plano em poucas frases (o essencial, sem repetir o cartão) e termine com UM bloco:
+<<<HARNESS:PLAN>>>
+{"title": "nome curto do plano", "summary": "uma frase com o objetivo",
+ "steps": ["passo curto e verificável", "..."],
+ "files": [{"path": "caminho/relativo.ext", "op": "create|edit|delete", "why": "o que muda nele"}]}
+<<<END>>>
+Regras: liste TODOS os arquivos que a construção vai criar, editar ou apagar (caminhos relativos à raiz do projeto); nada de conteúdo de arquivo nem código no plano; se ainda faltar informação, pergunte primeiro e mande o plano só na resposta seguinte (nunca perguntas e plano juntos). Se o usuário pedir ajuste, mande o plano inteiro de novo, já ajustado."""
+
+
+def build_note(plan: dict, done: list[str]) -> str:
+    """The approved plan a build turn carries out (and, when continuing, what is still missing)."""
+    files = plan.get("files") or []
+    left = [f for f in files if f["path"] not in done]
+    lines = [f"PLANO APROVADO pelo usuário: \"{plan.get('title') or 'Plano'}\"" + (f" — {plan['summary']}" if plan.get("summary") else ""),
+             "Passos:", *[f"{i}. {st}" for i, st in enumerate(plan.get("steps") or [], 1)],
+             "Arquivos do plano:", *[f"- {f['op']} {f['path']}" + (f" ({f['why']})" if f.get("why") else "") for f in files]]
+    if done:
+        lines.append("Já gravados numa construção anterior: " + ", ".join(done) + ". Agora faça só os que faltam: " + (", ".join(f["path"] for f in left) or "nenhum") + ".")
+    lines.append("Execute o plano AGORA, nesta resposta: escreva os blocos de todos os arquivos (do plano) que faltam, na ordem, sem pedir nova aprovação nem fazer perguntas. "
+                 "Os arquivos do plano são gravados assim que você termina; um arquivo FORA do plano espera a aprovação do usuário, então só proponha se for mesmo necessário e diga por quê. "
+                 "Se não couber tudo numa resposta, faça na ordem e diga que continua.")
+    return "\n".join(lines)
+
+
+def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False) -> str:
     parts = []
     terminal = terminal_on(a, mode)
     if (note := focus_note(mode)):
@@ -263,6 +287,8 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool) ->
             parts.append(SPOKEN_NOTE)
     elif a.files:
         parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
+    if engine == "plan" and has_project and can_build:
+        parts.append(PLAN_RULES)
     if a.ask:
         parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
     return "\n\n".join(parts)
@@ -316,6 +342,47 @@ def extract_questions(text: str) -> tuple[str, list[dict]]:
         if len(out) == 3:
             break
     return clean, out
+
+
+PLAN_RE = re.compile(r"<<<HARNESS:PLAN>>>\s*(.*?)\s*<<<END>>>", re.S)
+PLAN_OPS = {"create", "edit", "delete"}
+
+
+def extract_plan(text: str) -> tuple[str, Optional[dict]]:
+    """The answer without its PLAN block, and the plan card in it (up to 20 steps and 40 files)."""
+    m = PLAN_RE.search(text)
+    if not m:
+        return text, None
+    clean = (text[:m.start()] + text[m.end():]).strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", m.group(1).strip())
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return clean, None
+    if not isinstance(data, dict):
+        return clean, None
+    steps = [_clip(x, 300) for x in (data.get("steps") or []) if isinstance(x, (str, int, float)) and _clip(x, 300)][:20]
+    files, seen = [], set()
+    for f in data.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        path = _clip(f.get("path"), 300).lstrip("/")
+        if not path or ".." in path.split("/") or path in seen:
+            continue
+        seen.add(path)
+        op = str(f.get("op") or "edit").lower()
+        files.append({"path": path, "op": op if op in PLAN_OPS else "edit", "why": _clip(f.get("why"), 240)})
+        if len(files) == 40:
+            break
+    if not steps and not files:
+        return clean, None
+    return clean, {"title": _clip(data.get("title"), 120) or "Plano", "summary": _clip(data.get("summary"), 400), "steps": steps, "files": files}
+
+
+async def build_action(mode: ModeDef) -> Optional[str]:
+    """The mode's action that builds (the target of "Aprovar e construir"), if it has one."""
+    acts = {a.key: a for a in await all_actions()}
+    return next((k for k in mode.actions if k in acts and acts[k].engine == "build"), None)
 
 
 def allowed_tool(mode: ModeDef, a: ActionDef, name: str, where: str) -> bool:
@@ -616,6 +683,25 @@ async def _plan(mid: str) -> tuple[dict, Project, list[Action]]:
     if not p:
         raise HTTPException(404, "Projeto não encontrado")
     return msg, p, acts
+
+
+@router.post("/plans/{mid}/accept")
+async def accept_plan(mid: str):
+    """ "Aprovar e construir" on the Planner's card: marks the plan approved; the page then sends the
+    build turn with approved_plan=mid (routes_chat), which writes the plan's files without asking."""
+    msg = await db.messages.find_one({"_id": oid(mid)})
+    if not msg or not msg.get("plan_doc"):
+        raise HTTPException(404, "Plano não encontrado")
+    if msg.get("plan_doc_status") == "superseded":
+        raise HTTPException(409, "Este plano foi substituído por um mais novo")
+    session = await db.sessions.find_one({"_id": oid(msg["session_id"])})
+    mode = await mode_of(session.get("project_id") if session else None)
+    target = await build_action(mode)
+    if not target:
+        raise HTTPException(400, f"O modo {mode.name} não tem uma ação de construir")
+    await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_doc_status": "approved", "plan_doc_at": now_iso()}})
+    await audit("action", f"Plano aprovado: {msg['plan_doc'].get('title', '')}", session.get("project_id") if session else None, message_id=mid)
+    return {"id": mid, "plan_doc_status": "approved", "build_action": target}
 
 
 @router.post("/plans/{mid}/approve")

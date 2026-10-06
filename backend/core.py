@@ -175,6 +175,7 @@ class Project(BaseDocument):
     embedded: bool = False
     git_repo: str = ""
     mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
+    allowed_commands: list[str] = []  # "Permitir sempre": these run without asking (exact command)
     created_at: str = Field(default_factory=now_iso)
 
 
@@ -214,6 +215,10 @@ class Message(BaseDocument):
     plan_status: str = ""  # executed | rejected | undone
     questions: list[dict] = []  # the card of questions she ended with (modes.extract_questions)
     answers: Optional[list[dict]] = None  # what the user picked: [{question, choices, other}]
+    plan_doc: Optional[dict] = None  # the Planner's plan card: {title, summary, steps, files: [{path, op, why}]}
+    plan_doc_status: str = ""  # proposed | approved | superseded
+    plan_done: list[str] = []  # files of this plan the builds already wrote
+    build: Optional[dict] = None  # a build of an approved plan: {plan_id, applied, outside, missing}
     created_at: str = Field(default_factory=now_iso)
 
 

@@ -161,3 +161,59 @@ def test_new_project_with_a_mode(api):
         assert api.get(f"{API}/projects/{p['id']}").json()["mode"] == "padrao"  # its mode was deleted: Projeto
     finally:
         api.delete(f"{API}/projects/{p['id']}")
+
+
+PLAN = {"title": "Dois capítulos", "summary": "Começar a saga", "steps": ["Escrever o 1", "Escrever o 2"],
+        "files": [{"path": "cap/01.md", "op": "create", "why": "abertura"}, {"path": "cap/02.md", "op": "create"}, {"path": "../fora.md"}]}
+
+
+def test_planner_card_accept_and_build(api, project):
+    pid = project["id"]
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "plan"}).json()["id"]
+    _, first = chat(api, sid, "ECOA:Plano velho.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
+    if not first["message"].get("plan_doc"):
+        pytest.skip("o provider não devolveu o plano")
+    assert "PLANO" not in first["message"]["content"] and "CARTÃO DO PLANO" in last_system_prompt()
+    _, done = chat(api, sid, "ECOA:Plano ajustado.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
+    msg = done["message"]
+    assert msg["content"] == "Plano ajustado." and msg["plan_doc_status"] == "proposed"
+    assert [f["path"] for f in msg["plan_doc"]["files"]] == ["cap/01.md", "cap/02.md"]  # "../fora.md" is dropped
+    assert api.post(f"{API}/plans/{first['message']['id']}/accept").status_code == 409  # replaced by the adjusted one
+    acc = api.post(f"{API}/plans/{msg['id']}/accept").json()
+    assert acc["build_action"] == "build"
+
+    blocks = ('<<<HARNESS:EDIT path="cap/01.md">>>\n# Um\n<<<END>>>\n<<<HARNESS:EDIT path="notas.md">>>\nfora do plano\n<<<END>>>\n'
+              '<<<HARNESS:COMMAND>>>\nls\n<<<END>>>')
+    _, b = chat(api, sid, "ECOA:" + blocks, mode="build", mode_id="build", approved_plan=msg["id"])
+    assert "PLANO APROVADO" in last_system_prompt()
+    by = {a["path"] or a["command"]: a for a in b["actions"]}
+    assert by["cap/01.md"]["status"] == "executed" and by["cap/01.md"]["auto"] == "plan"
+    assert by["notas.md"]["status"] == "pending" and by["ls"]["status"] == "pending"
+    assert b["message"]["build"] == {"plan_id": msg["id"], "title": "Dois capítulos", "applied": ["cap/01.md"], "outside": ["notas.md"], "missing": ["cap/02.md"]}
+    assert b["message"]["plan"] is True  # the file outside the plan: one approval
+
+    # "Continuar construção": only what is missing
+    _, c = chat(api, sid, 'ECOA:<<<HARNESS:EDIT path="cap/02.md">>>\n# Dois\n<<<END>>>', mode="build", mode_id="build", approved_plan=msg["id"])
+    assert "Já gravados numa construção anterior: cap/01.md" in last_system_prompt()
+    assert c["message"]["build"]["missing"] == [] and c["message"]["plan"] is False
+    assert api.get(f"{API}/projects/{pid}/file", params={"path": "cap/02.md"}).json()["content"] == "# Dois\n"
+    assert api.post(f"{API}/plans/{c['message']['id']}/undo").json()["undone"] == 1  # Desfazer
+
+    # without approval (a page from before, or another session) it is the old way
+    _, n = chat(api, sid, 'ECOA:<<<HARNESS:EDIT path="cap/03.md">>>\n# Três\n<<<END>>>', mode="build", mode_id="build", approved_plan=first["message"]["id"])
+    assert n["actions"][0]["status"] == "pending" and n["message"]["build"] is None
+
+
+def test_permitir_sempre(api, project):
+    pid = project["id"]
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "build"}).json()["id"]
+    _, d = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>", mode="build", mode_id="build")
+    if not d["actions"]:
+        pytest.skip("o provider não devolveu os blocos")
+    a = d["actions"][0]
+    assert a["status"] == "pending"
+    assert api.post(f"{API}/actions/{a['id']}/approve", json={"always": True}).json()["status"] == "executed"
+    assert "pwd" in api.get(f"{API}/projects/{pid}/allowed-commands").json()["commands"]
+    _, d2 = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nls\n<<<END>>>", mode="build", mode_id="build")
+    assert [(x["command"], x["status"], x.get("auto")) for x in d2["actions"]] == [("pwd", "executed", "always"), ("ls", "pending", None)]
+    assert api.post(f"{API}/projects/{pid}/allowed-commands/remove", json={"command": "pwd"}).json()["commands"] == []

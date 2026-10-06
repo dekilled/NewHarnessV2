@@ -99,6 +99,7 @@ class ChatIn(BaseModel):
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
+    approved_plan: Optional[str] = Field(default=None, max_length=40)  # build turn: the Planner message whose plan was approved
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
@@ -245,6 +246,34 @@ def _tool_note(m: dict) -> str:
     return "\n".join(out)
 
 
+async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict]) -> list[dict]:
+    """What runs without asking: the files of an approved plan, and the commands the user allowed
+    for good in this project ("Permitir sempre"). Everything else stays pending as before."""
+    from routes_projects import execute_action
+    paths = {f["path"] for f in (plan_msg or {}).get("plan_doc", {}).get("files", [])}
+    allowed = set(project.allowed_commands)
+    out = []
+    for d in actions:
+        go = d["status"] == "pending" and ((d["type"] in ("edit", "delete") and d["path"] in paths) or (d["type"] == "command" and d["command"] in allowed))
+        if go:
+            a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
+            await execute_action(a, project)
+            d = a.out() | ({"auto": "plan"} if a.type != "command" else {"auto": "always"})
+        out.append(d)
+    return out
+
+
+async def _record_build(plan_msg: dict, actions: list[dict]) -> dict:
+    """The build card: what this turn wrote from the plan, what it proposed outside it, what is missing."""
+    files = [f["path"] for f in plan_msg["plan_doc"].get("files", [])]
+    applied = [a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed"]
+    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + applied))
+    await db.messages.update_one({"_id": plan_msg["_id"]}, {"$set": {"plan_done": done}})
+    outside = [a["path"] for a in actions if a["type"] in ("edit", "delete") and a["path"] not in files]
+    return {"plan_id": str(plan_msg["_id"]), "title": plan_msg["plan_doc"].get("title", ""), "applied": applied,
+            "outside": outside, "missing": [p for p in files if p not in done]}
+
+
 async def _create_actions(project: Project, session_id: str, message_id: str, content: str, kinds: Optional[set] = None) -> list[dict]:
     out = []
     for kind, path, body in ACTION_RE.findall(content):
@@ -335,8 +364,17 @@ async def chat(sid: str, body: ChatIn):
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     system = build_system(settings, project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
-    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project))):
+    # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
+    plan_msg = None
+    if body.approved_plan and project and mode == "build":
+        d = await db.messages.find_one({"_id": oid(body.approved_plan)})
+        if d and d.get("plan_doc") and d.get("plan_doc_status") == "approved" and d.get("session_id") == sid:
+            plan_msg = d
+    can_build = bool(recipe and mode == "plan" and project and await modes.build_action(mode_def))
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build)):
         system += "\n\n" + extra
+    if plan_msg:
+        system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
     max_tokens = None
     if body.voice:
@@ -624,8 +662,16 @@ async def chat(sid: str, body: ChatIn):
         questions: list[dict] = []
         if recipe and recipe.ask:
             text, questions = modes.extract_questions(text)  # the card goes apart from the text
-        am = Message(session_id=sid, role="assistant", content=text, questions=questions, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        plan_doc = None
+        if recipe and mode == "plan":
+            text, plan_doc = modes.extract_plan(text)
+            if questions:
+                plan_doc = None  # questions come before the plan, never with it
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
+        if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
+            for old in await db.messages.find({"session_id": sid, "plan_doc_status": "proposed"}).to_list(50):
+                await db.messages.update_one({"_id": old["_id"]}, {"$set": {"plan_doc_status": "superseded"}})
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
@@ -634,8 +680,12 @@ async def chat(sid: str, body: ChatIn):
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).
-                am.plan = bool(recipe and recipe.approval == "plan" and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
+                actions = await _auto_apply(project, actions, plan_msg)
+                am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
+        if plan_msg:
+            am.build = await _record_build(plan_msg, actions)
+            await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})
         _background(update_summary(sid))
