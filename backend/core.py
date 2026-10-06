@@ -255,6 +255,7 @@ class Action(BaseDocument):
     status: str = "pending"
     result: str = ""
     origin: str = "ai"
+    auto: str = ""  # ran without asking: "plan" (a file of the approved plan) or "always" (an allowed command)
     created_at: str = Field(default_factory=now_iso)
     resolved_at: Optional[str] = None
 

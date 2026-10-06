@@ -20,14 +20,15 @@ export const ActionCard = ({ action, onChange, compact = false, inPlan = false }
   const oldLines = (action.old_content || "").split("\n").length;
   const newLines = (action.new_content || "").split("\n").length;
 
-  const resolve = async (kind: "approve" | "reject") => {
+  const resolve = async (kind: "approve" | "reject", always = false) => {
     setBusy(true);
     try {
-      const { data } = await api.post(`/actions/${action.id}/${kind}`, kind === "approve" ? { remember } : {});
+      const { data } = await api.post(`/actions/${action.id}/${kind}`, kind === "approve" ? { remember, always } : {});
       onChange(data);
       bumpActions();
       if (remember) bumpMemory();
       if (data.status === "conflict") toast.warning("Conflito: o arquivo mudou desde a proposta.");
+      else if (always) toast.success(`Permitido sempre neste projeto: ${action.command}`);
       else toast.success(kind === "approve" ? `Ação ${data.status === "executed" ? "executada" : data.status}` : "Ação rejeitada");
     } catch (e) {
       toast.error(errMsg(e));
@@ -57,8 +58,23 @@ export const ActionCard = ({ action, onChange, compact = false, inPlan = false }
           <pre className="w-full font-mono text-[11px] text-slate-400 bg-slate-900 rounded p-2 max-h-32 overflow-y-auto" data-testid={`action-git-files-${action.id}`}>{action.new_content}</pre>
         )}
         {(action.type === "command" || action.type === "run") && <code className="font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded">$ {action.command}</code>}
-        {action.status === "pending" && inPlan && <span className="ml-auto text-[11px] text-amber-300/80">parte do plano ↓</span>}
-        {action.status === "pending" && !inPlan && (
+        {action.status === "pending" && inPlan && <span className="ml-auto text-[11px] text-amber-300/80">aprovação abaixo ↓</span>}
+        {action.auto === "always" && <span className="ml-auto text-[11px] text-emerald-300/80" data-testid={`action-auto-${action.id}`}>rodou sozinho · permitido sempre</span>}
+        {action.status === "pending" && !inPlan && action.type === "command" && (
+          // A command: Negar / Permitir / Permitir sempre (this exact command, in this project).
+          <div className="w-full grid grid-cols-3 gap-2 pt-1" data-testid={`command-choices-${action.id}`}>
+            <button data-testid={`approval-queue-reject-btn-${action.id}`} disabled={busy} onClick={() => resolve("reject")}
+              className="h-9 rounded-md text-xs text-rose-200 bg-rose-900/40 hover:bg-rose-800/60 border border-rose-700/50 active:scale-95">Negar</button>
+            <button data-testid={`approval-queue-approve-btn-${action.id}`} disabled={busy} onClick={() => resolve("approve")}
+              className="h-9 rounded-md text-xs text-slate-200 border border-slate-600 hover:bg-slate-800/60 active:scale-95 inline-flex items-center justify-center gap-1">
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Permitir
+            </button>
+            <button data-testid={`command-always-${action.id}`} disabled={busy} onClick={() => resolve("approve", true)}
+              className="h-9 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 active:scale-95">Permitir sempre</button>
+            <p className="col-span-3 text-[10.5px] text-slate-500">"Permitir sempre" vale para este comando exato neste projeto; ele roda sozinho nas próximas vezes.</p>
+          </div>
+        )}
+        {action.status === "pending" && !inPlan && action.type !== "command" && (
           <div className="ml-auto flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
             {!compact && (
               <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">

@@ -17,10 +17,11 @@ export interface Project {
   indexed_at: string | null;
   chunk_count: number;
   embedded: boolean;
-  modes?: string[] | null;
+  mode?: string | null;
+  allowed_commands?: string[];
 }
 
-/** A mode: how the Lumna works in a conversation (backend modes.py). */
+/** An action: one thing the Lumna does (Chat, Planner, Build, or one derived from them; backend modes.py). */
 export interface ModeRecipe {
   key: string;
   name: string;
@@ -33,16 +34,33 @@ export interface ModeRecipe {
   terminal: boolean;
   context: boolean;
   ask: boolean;
-  tools: string[];
   approval: "plan" | "file";
-  requires: string[];
   builtin: boolean;
   template: string;
-  active: boolean;
-  enabled?: boolean;
-  blocked?: string[];
+  /** In the listing: the modes that use it. */
+  modes?: string[];
 }
-export interface ModeTemplate { key: string; name: string; tagline: string; icon: string; color: string; engine: ModeRecipe["engine"]; requires: string[]; needs: string; added: boolean }
+export type ActionDef = ModeRecipe;
+/** A mode: a set of actions with a focus, its tools and look. Each project uses one. */
+export interface ModeSet {
+  key: string;
+  name: string;
+  tagline: string;
+  icon: string;
+  color: string;
+  focus: string;
+  actions: string[];
+  tools: string[];
+  builtin: boolean;
+  template: string;
+  /** In the listing: the projects that use it. */
+  projects?: string[];
+}
+export interface ModeSetTemplate { key: string; name: string; tagline: string; icon: string; color: string; actions: string[]; needs: string; added: boolean }
+export interface ActionTemplate { key: string; name: string; tagline: string; icon: string; color: string; engine: ModeRecipe["engine"]; added: boolean }
+export type PlanFile = { path: string; op: "create" | "edit" | "delete"; why?: string };
+export type PlanDoc = { title: string; summary: string; steps: string[]; files: PlanFile[] };
+export type BuildInfo = { plan_id: string; title: string; applied: string[]; outside: string[]; missing: string[] };
 
 export interface Session {
   id: string;
@@ -73,6 +91,10 @@ export interface Message {
   mode_id?: string | null;
   plan?: boolean;
   plan_status?: string;
+  plan_doc?: PlanDoc | null;
+  plan_doc_status?: "" | "proposed" | "approved" | "superseded";
+  plan_done?: string[];
+  build?: BuildInfo | null;
   questions?: AskQuestion[];
   answers?: AskAnswer[] | null;
   model?: string;
@@ -115,6 +137,8 @@ export interface Action {
   result: string;
   origin: string;
   created_at: string;
+  /** Ran without asking: a file of the approved plan, or a command allowed for good. */
+  auto?: "plan" | "always";
 }
 
 export interface Memory {

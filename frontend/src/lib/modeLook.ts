@@ -1,7 +1,7 @@
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { modeIcon } from "@/lib/modeIcons";
-import type { Mode, ModeRecipe } from "@/lib/types";
+import type { Mode, ModeRecipe, ModeSet } from "@/lib/types";
 
 /** How a mode looks: its name, color and icon (from the Modos page), what it can do and some ideas
  *  to start. Everything colored by the mode (the switcher, the chat's body, the composer, the
@@ -17,12 +17,14 @@ const SUGGESTIONS: Record<string, string[]> = {
   hacking: ["Quero montar um laboratório de estudos", "Explique esta técnica e como se defender dela", "Me ajuda com este desafio de CTF"],
 };
 
-export const lookOf = (mode: Mode, recipe?: ModeRecipe | null): Look => {
+export const lookOf = (mode: Mode, recipe?: ModeRecipe | null, set?: ModeSet | null): Look => {
   const base = MODES[mode] || MODES.chat;
   if (!recipe || mode === "workspace") {
     return { key: base.key, name: base.name, label: base.label, tagline: base.tagline, hex: base.hex, icon: base.icon, caps: base.caps, suggestions: base.suggestions };
   }
   const own = MODES[recipe.key as Mode];
+  // A factory action inside a mode of its own (História, Aprendizado…): the mode's ideas to start.
+  const ideas = set && !set.builtin ? SUGGESTIONS[set.template] : undefined;
   return {
     key: recipe.key, name: recipe.name, label: recipe.name, tagline: recipe.tagline || base.tagline, hex: recipe.color, icon: modeIcon(recipe.icon),
     caps: recipe.builtin && own ? own.caps : [
@@ -32,26 +34,28 @@ export const lookOf = (mode: Mode, recipe?: ModeRecipe | null): Look => {
       { label: "Contexto do projeto", ok: recipe.context },
       { label: "Perguntas", ok: recipe.ask },
     ],
-    suggestions: recipe.builtin && own ? own.suggestions : SUGGESTIONS[recipe.template] ?? [],
+    suggestions: ideas ?? (recipe.builtin && own ? own.suggestions : SUGGESTIONS[recipe.template] ?? []),
   };
 };
 
-/** The look of the mode chosen now. */
+/** The look of the action chosen now. */
 export const useLook = (): Look => {
-  const { mode, modeId, recipes } = useApp();
-  return lookOf(mode, modeId ? recipes.find((r) => r.key === modeId) : null);
+  const { mode, modeId, recipes, projectMode, wsAction } = useApp();
+  // In the Workspace (PC) its chat's action colors it.
+  const r = recipes.find((x) => x.key === (mode === "workspace" ? wsAction : modeId));
+  return lookOf(r && mode === "workspace" ? r.engine : mode, r ?? null, projectMode);
 };
 
-/** The look of a message or session (the mode it was written in). */
+/** The look of a message or session (the action it was written in). */
 export const useLookFor = (mode: Mode, modeId?: string | null): Look => {
-  const { recipes } = useApp();
-  return lookOf(mode, modeId ? recipes.find((r) => r.key === modeId) : null);
+  const { actionDefs } = useApp();
+  return lookOf(mode, modeId ? actionDefs.find((r) => r.key === modeId) : null);
 };
 
-/** Workspace (editor, file tree, preview) only where some mode on here works with files or the terminal. */
+/** Workspace (editor, file tree, preview) only where the project's mode works with files or the terminal. */
 export const useWorkspaceAvailable = (): boolean => {
   const { activeProject, recipes } = useApp();
   if (!activeProject) return false;
   if (!recipes.length) return true;
-  return recipes.some((r) => r.enabled && !r.blocked?.length && (r.files || r.terminal));
+  return recipes.some((r) => r.files || r.terminal);
 };

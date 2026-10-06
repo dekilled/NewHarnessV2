@@ -114,7 +114,7 @@ export const MobileShell = () => {
             {IN_ANDROID_APP && <AndroidAppMenu />}
           </div>
         </div>
-        {tab === "chat" && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher /></div>}
+        {tab === "chat" && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher withWorkspace={false} /></div>}
       </header>
       <main className="relative z-10 flex-1 min-h-0 overflow-hidden" data-testid={`mobile-tab-content-${tab}`}>
         {tab === "chat" && <ChatView />}

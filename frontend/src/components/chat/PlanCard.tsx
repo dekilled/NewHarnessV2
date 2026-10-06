@@ -7,7 +7,7 @@ import type { Action } from "@/lib/types";
 
 /** Approval by plan (backend modes.py): an answer's file changes approved, discarded or undone together.
  *  Commands keep their own cards. */
-export const PlanCard = ({ messageId, actions, onAction }: { messageId: string; actions: Action[]; onAction: (a: Action) => void }) => {
+export const PlanCard = ({ messageId, actions, onAction, outside = false }: { messageId: string; actions: Action[]; onAction: (a: Action) => void; outside?: boolean }) => {
   const { bumpActions } = useApp();
   const [busy, setBusy] = useState<"" | "approve" | "reject" | "undo">("");
   const files = actions.filter((a) => a.type === "edit" || a.type === "delete");
@@ -42,7 +42,7 @@ export const PlanCard = ({ messageId, actions, onAction }: { messageId: string; 
     <div className="my-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.04] overflow-hidden" data-testid={`plan-card-${messageId}`}>
       <div className="flex items-center gap-2 px-3 py-2 border-b border-amber-500/20">
         <ListChecks className="w-4 h-4 text-amber-300" />
-        <span className="text-xs font-semibold text-amber-200">Plano · {files.length} {files.length === 1 ? "arquivo" : "arquivos"}</span>
+        <span className="text-xs font-semibold text-amber-200">{outside ? "Fora do plano" : "Plano"} · {files.length} {files.length === 1 ? "arquivo" : "arquivos"}</span>
         <span className="ml-auto text-[11px] text-slate-400" data-testid={`plan-state-${messageId}`}>
           {pending.length ? "aguardando sua aprovação" : done.length ? `aplicado (${done.length})` : reverted.length ? "desfeito" : "descartado"}
         </span>
@@ -69,7 +69,7 @@ export const PlanCard = ({ messageId, actions, onAction }: { messageId: string; 
               </button>
               <button onClick={() => run("approve")} disabled={!!busy} data-testid={`plan-approve-${messageId}`}
                 className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-2 md:py-1.5 rounded-md active:scale-95">
-                {busy === "approve" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprovar o plano ({pending.length})
+                {busy === "approve" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} {outside ? "Aprovar" : "Aprovar o plano"} ({pending.length})
               </button>
             </>
           ) : (

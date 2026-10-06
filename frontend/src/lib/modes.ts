@@ -1,4 +1,4 @@
-import { Compass, Cpu, MessageSquare, Terminal } from "lucide-react";
+import { Compass, Hammer, MessageSquare, Terminal } from "lucide-react";
 import type { Mode } from "./types";
 
 export interface ModeDef {
@@ -34,8 +34,8 @@ export const MODES: Record<Mode, ModeDef> = {
     suggestions: ["Planeje uma seção de depoimentos para a landing", "Quais os riscos de adicionar autenticação agora?", "Quebre este projeto em marcos de 1 semana"],
   },
   build: {
-    key: "build", label: "Build", name: "Construir", tagline: "Geração & diffs", icon: Cpu, task: "coder",
-    text: "text-amber-300", bg: "bg-amber-500/10", border: "border-amber-500/40", dot: "bg-amber-400", hex: "#fbbf24",
+    key: "build", label: "Build", name: "Construir", tagline: "Geração & diffs", icon: Hammer, task: "coder",
+    text: "text-cyan-300", bg: "bg-cyan-500/10", border: "border-cyan-500/40", dot: "bg-cyan-400", hex: "#22d3ee",
     requiresProject: true,
     caps: [{ label: "Propor edições", ok: true }, { label: "Propor comandos", ok: true }, { label: "Aplicar sem aprovação", ok: false }, { label: "Fora da pasta raiz", ok: false }],
     suggestions: ["Adicione um footer ao index.html", "Crie um arquivo CHANGELOG.md inicial", "Liste os arquivos do projeto com um comando"],

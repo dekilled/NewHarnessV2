@@ -257,8 +257,10 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
         go = d["status"] == "pending" and ((d["type"] in ("edit", "delete") and d["path"] in paths) or (d["type"] == "command" and d["command"] in allowed))
         if go:
             a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
+            a.auto = "always" if a.type == "command" else "plan"
+            await db.actions.update_one({"_id": oid(a.id)}, {"$set": {"auto": a.auto}})
             await execute_action(a, project)
-            d = a.out() | ({"auto": "plan"} if a.type != "command" else {"auto": "always"})
+            d = a.out()
         out.append(d)
     return out
 

@@ -5,6 +5,7 @@ import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
+import { BuildCard, PlanDocCard } from "./PlanFlow";
 import { QuestionCard, type AskAnswer } from "./QuestionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
@@ -18,6 +19,7 @@ import { attachmentMeta, type AttachmentMeta } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
+import { speakable } from "@/lib/speakable";
 
 export type TurnActions = { onEdit?: (text: string) => void; onRetry?: () => void; onRegenerate?: () => void; busy?: boolean };
 
@@ -103,7 +105,8 @@ const SpeakButton = ({ msg }: { msg: Message }) => {
   const speaking = useSpeaking();
   if (!settings?.voice.server_tts || msg.streaming || !msg.content.trim()) return null;
   const mine = speaking.id === msg.id;
-  const toggle = () => (mine ? stopSpeaking() : speak(msg.id, msg.content).catch((e) => toast.error(e.message)));
+  // Only what she said: files, commands and cards are not read (a file has its own "Ouvir").
+  const toggle = () => (mine ? stopSpeaking() : speak(msg.id, speakable()(msg.content)).catch((e) => toast.error(e.message)));
   return (
     <button data-testid={`speak-btn-${msg.id}`} data-state={mine ? (speaking.loading ? "loading" : "playing") : "idle"} onClick={toggle}
       aria-label={mine ? "Parar leitura" : "Ler em voz alta"} title={mine ? "Parar" : "Ler em voz alta"}
@@ -171,9 +174,12 @@ type ItemProps = {
   sessionId?: string | null; recipes?: ModeRecipe[];
   /** Answers to the card of questions this message ended with (they go as the next message). */
   onAnswer?: (msg: Message, answers: AskAnswer[]) => void;
+  /** The plan flow (PlanFlow.tsx): approve and build, ask for changes, continue a build. */
+  plan?: PlanHandlers;
 };
+export type PlanHandlers = { canBuild: boolean; onBuild: (m: Message) => Promise<void>; onAdjust: (m: Message) => void; onContinue: (m: Message) => void };
 
-const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes }: ItemProps) => {
+const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
   const [editing, setEditing] = useState(false);
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
@@ -206,7 +212,11 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
 
   // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
   const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
-  const parts = split(msg.content.replace(/<<<HARNESS:ASK>>>[\s\S]*?(<<<END>>>|$)/g, ""));
+  const planning = !!msg.streaming && /<<<HARNESS:PLAN>>>/.test(msg.content);
+  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
+  // A build of an approved plan: its files are in the build card, not one card each.
+  const inBuild = (a: Action) => !!msg.build && (a.type === "edit" || a.type === "delete") && msg.build.applied.includes(a.path);
+  const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
   return (
     <div className="group rise pl-4 border-l-2" style={{ borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
@@ -240,20 +250,28 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
             );
           const id = msg.action_ids?.[p.index];
           const a = id ? actions[id] : undefined;
+          if (a && inBuild(a)) return null;
           return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
             <div key={i} className="my-2 rounded-md border border-slate-800 px-3 py-2 text-xs text-slate-400 font-mono">
               {msg.streaming ? "PROPOSTO" : "proposta"} · {p.type.toLowerCase()} {p.path}
             </div>
           );
         })}
+        {planning && <div className="my-2 inline-flex items-center gap-2 text-xs text-emerald-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> montando o plano…</div>}
         {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
         {msg.streaming && msg.content && <span className="caret" />}
       </div>
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}
-      {msg.plan && !msg.streaming && (
-        <PlanCard messageId={msg.id} actions={(msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean)} onAction={onAction} />
+      {msg.plan_doc && !msg.streaming && (
+        <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onAdjust={plan?.onAdjust} />
+      )}
+      {msg.build && !msg.streaming && (
+        <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
+      )}
+      {msg.plan && !msg.streaming && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
+        <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} />
       )}
       {msg.error && (
         <div className="mt-2 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/60 rounded px-3 py-2" data-testid="chat-error">
@@ -281,7 +299,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
 // object) and the rest of the conversation is left alone. Of the actions, only its own matter.
 const same = (a: ItemProps, b: ItemProps) =>
   a.msg === b.msg && a.onAction === b.onAction && a.projectId === b.projectId && a.turn === b.turn && a.onAnswer === b.onAnswer &&
-  a.sessionId === b.sessionId && a.recipes === b.recipes &&
+  a.sessionId === b.sessionId && a.recipes === b.recipes && a.plan === b.plan &&
   (a.msg.action_ids ?? []).every((id) => a.actions[id] === b.actions[id]);
 
 export const MessageItem = memo(MessageItemView, same);

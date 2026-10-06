@@ -215,5 +215,5 @@ def test_permitir_sempre(api, project):
     assert api.post(f"{API}/actions/{a['id']}/approve", json={"always": True}).json()["status"] == "executed"
     assert "pwd" in api.get(f"{API}/projects/{pid}/allowed-commands").json()["commands"]
     _, d2 = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nls\n<<<END>>>", mode="build", mode_id="build")
-    assert [(x["command"], x["status"], x.get("auto")) for x in d2["actions"]] == [("pwd", "executed", "always"), ("ls", "pending", None)]
+    assert [(x["command"], x["status"], x.get("auto") or None) for x in d2["actions"]] == [("pwd", "executed", "always"), ("ls", "pending", None)]
     assert api.post(f"{API}/projects/{pid}/allowed-commands/remove", json={"command": "pwd"}).json()["commands"] == []

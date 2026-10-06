@@ -250,30 +250,50 @@ Em **Configurações → Sandbox → Ferramentas da Lumna** elas aparecem em blo
 backend roda direto no PC). O que não funciona no aparelho atual fica oculto, com um aviso de onde
 aparece. Cada bloco tem um controle que muda todas as ferramentas dele de uma vez.
 
-## Modos (página Modos, `backend/modes.py`)
+## Modos e ações (página Modos, `backend/modes.py`)
 
-Cada modo é uma receita guardada no banco:
+Duas peças, as duas guardadas no banco:
 
-- **Motor:** conversa, plano ou execução.
-- **Instruções** próprias do modo.
-- **O que pode mexer:** arquivos, terminal e contexto do projeto (RAG e memórias).
-- **Ferramentas** liberadas, por grupo.
-- **Como aprova** as mudanças de arquivo: pelo plano ou por arquivo.
-- **Dependências** de outros modos.
+- **Ação** (`actions_defs`, rotas `/api/action-defs`): uma coisa que a Emma faz.
+  - Tem uma base (Chat, Planner ou Build), instruções e o que pode mexer: arquivos, terminal, contexto do projeto e perguntas.
+  - Chat, Planner e Build são as de base: dá para editar, mas não apagar. Cada uma tem a sua cor, e o Build é turquesa `#22d3ee`.
+  - Outras ações derivam delas, como o modelo pronto Revisão.
+- **Modo** (`mode_sets`, rotas `/api/modes`): um conjunto de ações, na ordem do fluxo.
+  - Tem um **foco**, que vale para todas as ações. Ela recusa com carinho o que foge dele ("Amor, foco! Estamos desenvolvendo uma história aqui!").
+  - Tem as **ferramentas** liberadas e um ícone e uma cor.
+  - O Build exige o Planner no mesmo modo.
+  - De fábrica: Chat (só a ação Chat) e Projeto (Chat → Planner → Build).
+  - Modelos prontos: História, Aprendizado, Ideias, Código e Hacking.
+- **Cada projeto usa um modo** (`projects.mode`), escolhido no popup de novo projeto ou pelo menu do cartão na página Modos. O chat livre usa o modo Chat.
+- **O seletor** mostra as ações do modo (`/api/modes/current`). No celular é só isso, com swipe no composer.
+- **O Workspace é um módulo, não uma ação.** Aparece só quando alguma ação do modo cria arquivos ou usa o terminal.
+  - **No PC:** é a aba de sempre. O chat dele reproduz o modo inteiro numa janela menor (`wsAction`), com o arquivo aberto indo junto.
+  - **No celular:** é a aba da navbar para navegar e editar. Com Build escolhido no Chat, o arquivo aberto vira um chip `📄 arquivo ✕` no composer e vai como contexto.
+- **Migração automática** (`modes.migrate`, uma vez): os modos personalizados antigos viram modos, e cada projeto fica com o modo do personalizado que tinha, ou Projeto.
+- **Na conversa:** a página manda `mode_id` (a ação). Sem ele, tudo funciona como antes, e o app do Android e o assistente não mandam.
+- **O loop de ferramentas não muda.** A ação e o modo só fazem três coisas:
+  - filtram as ferramentas oferecidas;
+  - acrescentam texto ao prompt;
+  - escolhem quais blocos viram ações. Um modo sem terminal, por exemplo, nunca propõe comandos.
 
-Chat, Planejar e Construir são os modos de fábrica: dá para editar, mas não apagar. Os modelos prontos são História, Aprendizado, Ideias, Código e Hacking.
+  Tudo o que vem abaixo acontece depois do loop.
 
-Quais modos ficam ligados é guardado por projeto (`projects.modes`) e para o chat livre (`mode_scopes`). O popup de novo projeto já pergunta isso.
+### Planner → aprovação única → Build
 
-- **Na conversa:** a página manda `mode_id`. Sem ele, tudo funciona como antes, e o app do Android e o assistente não mandam.
-- **O loop de ferramentas não muda.** A receita só faz três coisas:
-  - filtra as ferramentas oferecidas;
-  - acrescenta texto ao prompt;
-  - escolhe quais blocos viram ações. O História, por exemplo, edita arquivos mas nunca propõe comandos.
-- **Aprovar pelo plano:**
-  - As mudanças de arquivo de uma resposta são aprovadas juntas (`/plans/{id}/approve`), em ordem, pelo mesmo `execute_action` do botão Aprovar de cada card.
-  - Comandos continuam com card próprio.
-  - "Desfazer o plano" (`/plans/{id}/undo`) volta cada arquivo ao conteúdo que a ação guardou antes de gravar. Um arquivo que mudou de novo depois fica como está, e o app avisa.
+1. **Planner:** termina com um bloco `<<<HARNESS:PLAN>>>`. O backend tira esse bloco do texto e guarda em `message.plan_doc` (passos e arquivos, sem conteúdo), que aparece como cartão.
+   - Perguntas vêm só antes do plano, nunca junto.
+   - "Pedir ajuste" volta ao Planner com o composer pronto. O plano novo substitui o anterior (`superseded`).
+2. **"Aprovar e construir":** chama `POST /plans/{id}/accept`, e a página manda o turno de Build com `approved_plan`.
+   - O prompt leva o plano.
+   - Os arquivos do plano são gravados sem pedir, com `auto: "plan"` e o mesmo `execute_action` do botão Aprovar.
+   - Um arquivo fora do plano espera uma aprovação.
+   - `message.build` guarda aplicados, fora do plano e faltando.
+   - O cartão de construção tem checklist, "Ouvir" por arquivo, Desfazer (`/plans/{id}/undo`) e "Continuar construção" quando falta algo.
+3. **Build sem plano aprovado:** as mudanças de arquivo da resposta são aprovadas juntas (`/plans/{id}/approve`).
+4. **Comandos:** o cartão tem Negar, Permitir e Permitir sempre.
+   - Permitir sempre guarda o comando exato em `projects.allowed_commands`; dali em diante ele roda sozinho, com `auto: "always"`, sempre pela sandbox.
+   - Para listar ou tirar: `/projects/{id}/allowed-commands`.
+5. **Voz:** a leitura nunca inclui conteúdo de arquivo nem os blocos especiais (`speakable`). Cada arquivo tem o seu botão "Ouvir".
 
 ### Perguntas com opções (cartão de slides)
 

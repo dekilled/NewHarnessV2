@@ -11,7 +11,8 @@ import { useLook } from "@/lib/modeLook";
 import { speakable } from "@/lib/speakable";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
-import { MessageItem } from "./MessageItem";
+import { MessageItem, type PlanHandlers } from "./MessageItem";
+import { modeIcon } from "@/lib/modeIcons";
 import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
@@ -19,7 +20,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, recipes, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -110,10 +111,18 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   }, []);
 
   const look = useLook();
-  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
+  // The file open in the Workspace goes along with a build (a chip in the composer; ✕ leaves it out).
+  // In the Workspace's own chat (PC) it always goes.
+  const engineNow = mode === "workspace" ? "workspace" : recipes.find((r) => r.key === modeId)?.engine ?? mode;
+  const [dropped, setDropped] = useState<string | null>(null);
+  const chipFile = activeFile && activeProject && (compact || engineNow === "build") && dropped !== activeFile ? activeFile : null;
+  const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
+
+  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string } = {}) => {
     const m = opts.mode || mode;
-    // The mode recipe (modes.py): the chosen one, or the one the resent turn had.
-    const mid = m === "workspace" ? null : opts.mode_id !== undefined ? opts.mode_id : !opts.mode || opts.mode === mode ? modeId : opts.mode;
+    // The action (modes.py): the one asked for, the chosen one, or the one the resent turn had.
+    // The Workspace's chat uses its own action (wsAction): the whole mode in a smaller window.
+    const mid = opts.mode_id !== undefined ? opts.mode_id : m === "workspace" ? wsAction : !opts.mode || opts.mode === mode ? modeId : opts.mode;
     let sid = activeSessionId;
     try {
       if (!sid) {
@@ -173,7 +182,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -217,7 +226,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           voice?.finish();
           if (ev.actions.length) {
             bumpActions();
-            toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
+            const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
+            if (waiting) toast.message(`${waiting} ação(ões) aguardando aprovação`);
           }
         }
       }, ctrl.signal);
@@ -236,7 +246,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       refreshSessions();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, modeId, activeSessionId, activeProject, useRag, activeFile, settings]);
+  }, [mode, modeId, wsAction, activeSessionId, activeProject, useRag, chipFile, settings]);
 
   useEffect(() => {
     if (!queuedPrompt || busy) return;
@@ -253,6 +263,43 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     const text = answers.map((a, n) => `${answers.length > 1 ? `${n + 1}. ` : ""}${a.question}\n→ ${[...a.choices, a.other].filter(Boolean).join("; ")}`).join("\n\n");
     send(`Minhas respostas:\n\n${text}`, { mode: msg.mode, mode_id: msg.mode_id ?? undefined });
   };
+
+  // The plan flow: "Aprovar e construir" approves the Planner's card and sends the build turn
+  // (its files are written without asking); "Pedir ajuste" goes back to the Planner with the
+  // composer ready; "Continuar construção" asks for what is still missing.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const goTo = useCallback((m: Mode, key: string | null | undefined) => {
+    if (!key) return;
+    if (compact) setWsAction(key);
+    else setMode(m, key);
+  }, [compact, setMode, setWsAction]);
+  const canBuild = !!activeProject && recipes.some((r) => r.engine === "build");
+  const plan = useMemo<PlanHandlers>(() => ({
+    canBuild,
+    onBuild: async (msg) => {
+      if (busyRef.current) return void toast.message("Espere a resposta terminar");
+      try {
+        const { data } = await api.post(`/plans/${msg.id}/accept`);
+        patch(msg.id, (x) => ({ ...x, plan_doc_status: "approved" }));
+        goTo("build", data.build_action);
+        sendRef.current("Plano aprovado. Pode construir.", { mode: compact ? "workspace" : "build", mode_id: data.build_action, approved_plan: msg.id });
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
+    },
+    onAdjust: (msg) => {
+      goTo(msg.mode, msg.mode_id);
+      setSeed({ text: "Ajuste no plano: ", n: Date.now() });
+    },
+    onContinue: (msg) => {
+      if (busyRef.current || !msg.build) return void toast.message("Espere a resposta terminar");
+      sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id });
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [canBuild, compact, goTo]);
 
   // Stable callbacks: the messages are memoized (MessageItem) and only redraw when their own props change.
   const onAction = useCallback((a: Action) => setActions((p) => ({ ...p, [a.id]: a })), []);
@@ -281,8 +328,24 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
       <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-slate-800/80">
         <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} />
-        <span className="text-[13px] text-slate-300 truncate" data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
-        {activeProject && activeSessionId && messages.length > 1 && (
+        <span className={`text-[13px] text-slate-300 truncate ${compact && recipes.length > 1 ? "hidden" : ""}`} data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
+        {compact && recipes.length > 1 && (
+          // The Workspace's chat: the whole mode, its actions in a small switcher.
+          <nav className="ml-auto flex items-center gap-0.5 p-0.5 rounded-md border border-slate-800 bg-slate-950/70" data-testid="ws-action-switcher">
+            {recipes.map((r) => {
+              const on = r.key === wsAction;
+              const I = modeIcon(r.icon);
+              return (
+                <button key={r.key} onClick={() => setWsAction(r.key)} data-testid={`ws-action-${r.key}`} title={r.tagline || r.name}
+                  className={`inline-flex items-center gap-1 h-6 px-2 rounded text-[11px] ${on ? "ring-1 ring-inset" : "text-slate-500 hover:text-slate-200"}`}
+                  style={on ? { color: r.color, background: `${r.color}1a`, ["--tw-ring-color" as any]: `${r.color}66` } : undefined}>
+                  <I className="w-3 h-3" /> {r.name}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+        {activeProject && activeSessionId && messages.length > 1 && !compact && (
           <button data-testid="extract-memory-btn" onClick={() => setExtracting(true)} className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-emerald-300 transition-colors">
             <Brain className="w-3.5 h-3.5" /> Extrair memórias
           </button>
@@ -290,13 +353,13 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-4 md:px-8 lg:px-14"} py-6 md:py-8`} data-testid="chat-messages">
         {messages.length === 0 ? (
-          compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
+          compact ? <div className="text-xs text-slate-500">As ações do modo, aqui do lado do editor: o arquivo aberto vai junto em cada mensagem.</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (
               <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
                 <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
-                  sessionId={activeSessionId} recipes={recipes}
+                  sessionId={activeSessionId} recipes={actionDefs} plan={plan}
                   turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
               </div>
             ))}
@@ -306,7 +369,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

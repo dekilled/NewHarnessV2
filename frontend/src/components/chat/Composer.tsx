@@ -1,5 +1,5 @@
 import { PointerEvent, useRef, useState, useEffect } from "react";
-import { ArrowUp, AudioLines, Camera, Database, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -28,7 +28,7 @@ const SWIPE_MIN = 24;
 const ComposerHandle = () => {
   const chrome = useMobileChrome();
   const { mode, modeId, setMode } = useApp();
-  const items = useSwitchItems();
+  const items = useSwitchItems(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   if (!chrome) return null;
   const available = items.filter((x) => !x.locked);
@@ -155,8 +155,20 @@ const useDictation = (onText: (t: string) => void, engine: Engine | null) => {
   return { rec, toggle };
 };
 
-export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: { onSend: (t: string, attachments: string[]) => void; onStop?: () => void; onVoice?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void }) => {
-  const { mode, activeProject, skills, activeFile, settings } = useApp();
+type ComposerProps = {
+  onSend: (t: string, attachments: string[]) => void; onStop?: () => void; onVoice?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void;
+  /** The file open in the Workspace that goes along with this message (Build), and how to leave it out. */
+  file?: string | null; onDropFile?: () => void;
+  /** Text to start the box with ("Pedir ajuste"): a new n puts it there and focuses. */
+  seed?: { text: string; n: number };
+  /** A narrow panel (the Workspace's chat on the PC): fewer labels. */
+  compact?: boolean;
+};
+
+export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, file, onDropFile, seed, compact = false }: ComposerProps) => {
+  const { mode: chosen, activeProject, skills, settings, projectMode, recipes, wsAction } = useApp();
+  // In the Workspace its chat's action decides (Planner plans there too).
+  const mode = chosen === "workspace" ? recipes.find((r) => r.key === wsAction)?.engine ?? "workspace" : chosen;
   const canGenerate = !!settings?.image_gen.enabled;
   const [imageMode, setImageMode] = useState(false);
   const [text, setText] = useState("");
@@ -169,6 +181,11 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
     setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${t}` : t));
     input.current?.focus();
   }, voiceEngine);
+  useEffect(() => {
+    if (!seed) return;
+    setText(seed.text);
+    setTimeout(() => input.current?.focus(), 50);
+  }, [seed]);
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<Pending[]>([]);
@@ -241,6 +258,21 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
     <div className="p-3 pt-2">
       <ComposerHandle />
       <div className="rounded-lg border bg-slate-950/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+        {file && (
+          <div className="px-3 pt-2.5">
+            <span className="inline-flex items-center gap-1.5 max-w-full h-7 pl-2 pr-1 rounded-md text-xs border" data-testid="composer-active-file" title={file}
+              style={{ borderColor: `${m.hex}55`, background: `${m.hex}12`, color: m.hex }}>
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono truncate">{file.split("/").pop()}</span>
+              <span className="text-slate-500 shrink-0 hidden sm:inline">· aberto no Workspace</span>
+              {onDropFile ? (
+                <button onClick={onDropFile} aria-label="Não mandar o arquivo" data-testid="composer-drop-file" className="w-5 h-5 grid place-items-center rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+                  <X className="w-3 h-3" />
+                </button>
+              ) : <span className="w-1" />}
+            </span>
+          </div>
+        )}
         {images.length > 0 && (
           <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
             {images.map((i) => !i.preview ? (
@@ -260,7 +292,10 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
           onChange={setText}
           onSubmit={submit}
           onPaste={onPaste}
-          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : !["chat", "plan", "build", "workspace"].includes(m.key) ? `Escreva para a Emma no modo ${m.name}…` : mode === "build" || mode === "workspace" ? "Peça uma mudança — a AI propõe, você aprova…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
+          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : file && (mode === "build" || mode === "workspace") ? "muda isso pra mim…"
+            : !["chat", "plan", "build", "workspace"].includes(m.key) ? `Escreva para a Emma: ${m.name}…`
+            : projectMode && !projectMode.builtin ? `Escreva para a Emma no modo ${projectMode.name}…`
+            : mode === "build" || mode === "workspace" ? "Peça uma mudança — ela segue o plano aprovado…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
           <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
@@ -298,8 +333,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
               </button>
               <Popover>
                 <PopoverTrigger asChild>
-                  <button data-testid="composer-skills-btn" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
-                    <Sparkles className="w-3.5 h-3.5" /> Skills
+                  <button data-testid="composer-skills-btn" aria-label="Skills" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
+                    <Sparkles className="w-3.5 h-3.5" /> {!compact && "Skills"}
                   </button>
                 </PopoverTrigger>
                 <PopoverContent side="top" align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
@@ -323,10 +358,9 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag }: {
           {activeProject && (
             <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} aria-pressed={useRag} title={useRag ? "RAG ligado: usa o índice do projeto" : "RAG desligado"}
               className={`h-9 inline-flex items-center gap-1 px-2 rounded-lg text-[11px] border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
-              <Database className="w-3.5 h-3.5" /> RAG
+              <Database className="w-3.5 h-3.5" /> {!compact && "RAG"}
             </button>
           )}
-          {mode === "workspace" && activeFile && <span className="ml-1 min-w-0 text-[11px] font-mono text-cyan-300/80 truncate max-w-[140px]" data-testid="composer-active-file" title={activeFile}>@{activeFile.split("/").pop()}</span>}
           <span className="flex-1" />
           {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.server_stt)) && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}

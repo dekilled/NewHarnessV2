@@ -2,33 +2,33 @@ import { useEffect } from "react";
 import { Lock } from "lucide-react";
 import { useWorkspaceAvailable } from "@/lib/modeLook";
 import { useApp } from "@/context/AppContext";
-import { MODES, MODE_LIST } from "@/lib/modes";
+import { MODES } from "@/lib/modes";
 import { modeIcon } from "@/lib/modeIcons";
 import type { Mode } from "@/lib/types";
 
 export type SwitchItem = { key: string; engine: Mode; label: string; tagline: string; icon: any; color: string; locked: boolean };
 
-/** The modes to pick from here: the ones on in this project (Modos page), then Workspace in a project. */
-export const useSwitchItems = (): SwitchItem[] => {
-  const { recipes, activeProject } = useApp();
+/** The actions of the project's mode, in order; on the PC also the Workspace (where the mode works with
+ *  files). On the phone the Workspace is a tab of its own, so the swipe goes through the actions only. */
+export const useSwitchItems = (withWorkspace = true): SwitchItem[] => {
+  const { recipes } = useApp();
   const workspace = useWorkspaceAvailable();
-  const on = recipes.filter((r) => r.enabled && !r.blocked?.length);
-  const items: SwitchItem[] = on.length
-    ? on.map((r) => ({ key: r.key, engine: r.engine, label: r.name, tagline: r.tagline, icon: modeIcon(r.icon), color: r.color, locked: r.engine === "build" && !activeProject }))
-    : MODE_LIST.filter((m) => m.key !== "workspace").map((m) => ({ key: m.key, engine: m.key, label: m.label, tagline: m.tagline, icon: m.icon, color: m.hex, locked: m.requiresProject && !activeProject }));
+  const items: SwitchItem[] = recipes.length
+    ? recipes.map((r) => ({ key: r.key, engine: r.engine, label: r.name, tagline: r.tagline, icon: modeIcon(r.icon), color: r.color, locked: false }))
+    : [{ key: "chat", engine: "chat", label: MODES.chat.label, tagline: MODES.chat.tagline, icon: MODES.chat.icon, color: MODES.chat.hex, locked: false }];
   const ws = MODES.workspace;
-  // Workspace only where some mode works with files: a project with none has nothing to edit there.
-  return workspace ? [...items, { key: "workspace", engine: "workspace", label: ws.label, tagline: ws.tagline, icon: ws.icon, color: ws.hex, locked: false }] : items;
+  return workspace && withWorkspace ? [...items, { key: "workspace", engine: "workspace", label: ws.label, tagline: ws.tagline, icon: ws.icon, color: ws.hex, locked: false }] : items;
 };
 
-export const ModeSwitcher = () => {
+/** withWorkspace: false on the phone, where the Workspace is a tab of the navbar. */
+export const ModeSwitcher = ({ withWorkspace = true }: { withWorkspace?: boolean }) => {
   const { mode, modeId, setMode } = useApp();
-  const items = useSwitchItems();
+  const items = useSwitchItems(withWorkspace);
   const workspace = useWorkspaceAvailable();
   // Workspace gone here (no mode with files on): back to the first mode.
   useEffect(() => {
-    if (mode === "workspace" && !workspace && items[0]) setMode(items[0].engine, items[0].key);
-  }, [mode, workspace, items, setMode]);
+    if (mode === "workspace" && (!workspace || !withWorkspace) && items[0]) setMode(items[0].engine, items[0].key);
+  }, [mode, workspace, withWorkspace, items, setMode]);
   return (
     <nav className="flex items-center gap-1 p-1 rounded-lg border border-slate-800 bg-slate-950/70 max-w-full overflow-x-auto thin-scroll" data-testid="mode-switcher">
       {items.map((m) => {
