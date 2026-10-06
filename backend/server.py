@@ -127,6 +127,8 @@ async def startup():
     app.state.light_scheduler = asyncio.create_task(yeelight.run_scheduler())
     await encrypt_secrets_at_rest()
     own_tree(ROOT)
+    import search
+    asyncio.create_task(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)
 
 
 @app.on_event("shutdown")
