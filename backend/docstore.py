@@ -206,6 +206,7 @@ class Collection:
         if not _NAME_RE.match(name):
             raise ValueError(f"Nome de coleção inválido: {name}")
         self.store, self.name, self.table = store, name, f"c_{name}"
+        self.version = 0  # bumped on every write: caches built from this collection know when to rebuild
         store._execute(f'CREATE TABLE IF NOT EXISTS "{self.table}" (id TEXT PRIMARY KEY, doc TEXT NOT NULL)')
 
     # SQL pre-filter for plain equality / _id lookups; _matches() re-checks every row anyway.
@@ -248,6 +249,7 @@ class Collection:
 
     def _write(self, key: str, doc: dict, insert: bool):
         body = _dumps({k: v for k, v in doc.items() if k != "_id"})
+        self.version += 1
         try:
             if insert:
                 self.store._execute(f'INSERT INTO "{self.table}" (id, doc) VALUES (?, ?)', [key, body])
@@ -290,6 +292,8 @@ class Collection:
             ids = [_id_key(d["_id"]) for d in self._rows(filter)]
             if not many:
                 ids = ids[:1]
+            if ids:
+                self.version += 1
             for i in range(0, len(ids), 500):
                 chunk = ids[i:i + 500]
                 self.store._execute(f'DELETE FROM "{self.table}" WHERE id IN ({",".join("?" * len(chunk))})', chunk)
@@ -385,6 +389,7 @@ class DocStore:
             for name, rows in rows_by_collection.items():
                 self._conn.execute(f'DELETE FROM "{tables[name]}"')
                 self._conn.executemany(f'INSERT INTO "{tables[name]}" (id, doc) VALUES (?, ?)', rows)
+                self[name].version += 1
 
     def close(self):
         self._conn.close()
