@@ -80,6 +80,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `VoiceBridge.kt` | reconhecimento de fala do sistema + motores de voz do Android (o do sistema ou um escolhido, ex.: PocketTTS) | um plugin |
 | `BargeIn.kt` | interromper a Emma falando por cima dela (só mede o volume, com o cancelamento de eco) | — |
 | `WakeWord.kt` | "Oi Emma": serviço que ouve só o nome dela (Vosk, offline) e abre o painel do assistente; um usuário do microfone por vez (`Mic`) | um plugin |
+| `WakeTile.kt` | Botão "Oi Emma" nas configurações rápidas (barra de notificação): liga e desliga o microfone dela; para ligar passa por uma tela invisível (Android 14+ só deixa o microfone começar com o app em primeiro plano); na primeira vez abre o app para pedir o microfone e baixar a voz | um plugin |
 | `BiometricLogin.kt` | entrar com digital (Keystore + BiometricPrompt) | um plugin |
 | `LumnaAssistant.kt` | registra o LUMNA como **assistente digital** do Android (gesto da borda) | — |
 | `AssistPanel.kt` | o **AIO**: WebView transparente com `/assistant`, por cima de qualquer app | — |

@@ -67,7 +67,10 @@ object WakeWord {
         .put("on", enabled(context)).put("running", running).put("model", modelReady(context))
         .put("assistant", isAssistant(context)).put("progress", progress).put("error", error)
 
-    private fun publish(context: Context) = listener?.invoke(status(context))
+    private fun publish(context: Context) {
+        listener?.invoke(status(context))
+        WakeTile.changed(context)  // the quick settings switch follows
+    }
 
     /** Turn on: downloads the model the first time (about 40 MB), then starts listening. */
     fun turnOn(context: Context) {

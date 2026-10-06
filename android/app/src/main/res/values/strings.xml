@@ -55,6 +55,12 @@
     <string name="wake_channel">Ouvindo \"Oi Emma\"</string>
     <string name="wake_notification">LUMNA ouvindo \"Oi Emma\"</string>
     <string name="wake_turn_off">Desligar</string>
+    <string name="wake_tile">Oi Emma</string>
+    <string name="wake_tile_off">Microfone desligado</string>
+    <string name="wake_tile_listening">Ouvindo</string>
+    <string name="wake_tile_starting">Ligando…</string>
+    <string name="wake_tile_downloading">Baixando a voz…</string>
+    <string name="wake_tile_setup">Ligando o \"Oi Emma\": na primeira vez a voz é baixada (cerca de 40 MB).</string>
     <string name="wake_heard_channel">\"Oi Emma\" ouvido</string>
     <string name="wake_heard">Oi! Pode falar.</string>
     <string name="wake_heard_tap">Toque para falar com a Emma.</string>

@@ -75,6 +75,21 @@ class MainActivity : Activity() {
         }
         HarnessService.start(this)
         unobserve = HarnessStatus.observe(::render)
+        handleWakeSetup(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleWakeSetup(intent)
+    }
+
+    /** The quick settings "Oi Emma" switch, the first time: asks for the microphone and/or downloads the voice model here. */
+    private fun handleWakeSetup(intent: Intent?) {
+        if (intent?.action != ACTION_WAKE_SETUP) return
+        intent.action = null
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) WakeWord.turnOn(this)
+        else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_WAKE)
+        if (!WakeWord.modelReady(this)) Toast.makeText(this, R.string.wake_tile_setup, Toast.LENGTH_LONG).show()
     }
 
     // The WebView must follow the activity's lifecycle; otherwise, after locking the screen or
@@ -692,6 +707,7 @@ class MainActivity : Activity() {
         const val REQUEST_UNLOCK = 46
         const val REQUEST_VOICE = 47
         const val REQUEST_WAKE = 48
+        const val ACTION_WAKE_SETUP = "app.harness.mobile.WAKE_SETUP"
         const val VOICE_LANGUAGE = "pt-BR"
         const val USER_AGENT_TAG = "HarnessAndroid/1"
         const val BACKGROUND = "#0b0f19"
