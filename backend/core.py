@@ -1,7 +1,7 @@
 import base64
 import hashlib
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
 from bson import ObjectId
@@ -272,8 +272,22 @@ class AuditLog(BaseDocument):
     created_at: str = Field(default_factory=now_iso)
 
 
+AUDIT_KEEP = 3000      # the audit log keeps the newest entries…
+AUDIT_DAYS = 60        # …from the last two months
+_audit_writes = 0
+
+
 async def audit(kind: str, summary: str, project_id: Optional[str] = None, **detail):
+    global _audit_writes
     await db.audit_logs.insert_one(AuditLog(project_id=project_id, kind=kind, summary=summary, detail=detail).to_mongo())
+    _audit_writes += 1
+    if _audit_writes % 200 == 1:  # the first write after starting, then every 200: it grows one entry per message
+        await prune_audit()
+
+
+async def prune_audit() -> int:
+    before = (datetime.now(timezone.utc) - timedelta(days=AUDIT_DAYS)).isoformat()
+    return await db.audit_logs.prune("created_at", AUDIT_KEEP, before)
 
 
 async def get_settings() -> Settings:

@@ -102,3 +102,32 @@ def test_async_facade(tmp_path):
         db.close()
 
     asyncio.run(run())
+
+
+def test_sort_and_limit_in_sql_keep_the_python_order():
+    import random
+    from docstore import Cursor, DocStore, _get, _normalize_sort, _sort_key
+    random.seed(5)
+    db = DocStore(":memory:")
+    for _ in range(500):
+        d = {"p": random.choice([None, "a", "b"]), "t": random.choice([None, 1, 2.5, "x", True]), "at": f"2026-10-0{random.randint(1, 9)}"}
+        if random.random() < 0.2:
+            d.pop("p")
+        db.items.insert_one(d)
+    for flt, sort, n in [({"p": None}, ("at", -1), 50), ({"p": "a"}, ("t", 1), None), ({}, ([("t", -1), ("at", 1)],), 30)]:
+        fast = [d["_id"] for d in db.items.find(flt).sort(*sort).to_list(n)]
+        docs = list(db.items._rows(flt))
+        for f, dr in reversed(_normalize_sort(*sort)):
+            docs.sort(key=lambda d: _sort_key(_get(d, f)), reverse=dr < 0)
+        assert fast == [d["_id"] for d in docs][:n if n is not None else None]
+
+
+def test_prune_keeps_the_newest():
+    from docstore import DocStore
+    db = DocStore(":memory:")
+    for i in range(50):
+        db.logs.insert_one({"created_at": f"2026-10-{i:02d}"})
+    v = db.logs.version
+    assert db.logs.prune("created_at", 10, before="2026-10-05") == 40
+    left = sorted(d["created_at"] for d in db.logs.find({}).to_list())
+    assert left == [f"2026-10-{i:02d}" for i in range(40, 50)] and db.logs.version > v
