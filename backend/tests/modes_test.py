@@ -174,3 +174,26 @@ def test_questions_only_in_modes_that_ask(api, project):
     _, done = chat(api, sid, "ECOA:Antes do plano:\n" + block, mode="plan", mode_id="plan")
     if "Antes" in done["message"]["content"]:
         assert len(done["message"]["questions"]) == 1
+
+
+def test_off_in_the_app_leaves_every_project(api, project):
+    pid = project["id"]
+    i = api.post(f"{API}/modes/templates/ideias").json()
+    try:
+        # adding a mode links it to no project
+        assert i["key"] not in api.get(f"{API}/modes", params={"project_id": pid}).json()["chosen"]
+        api.put(f"{API}/modes/scope", json={"project_id": pid, "enabled": ["chat", i["key"]]})
+        d = {m["key"]: m for m in api.get(f"{API}/modes", params={"project_id": pid}).json()["modes"]}
+        assert d[i["key"]]["enabled"] and d[i["key"]]["active"]
+        api.put(f"{API}/modes/{i['key']}/active", json={"active": False})
+        d2 = api.get(f"{API}/modes", params={"project_id": pid}).json()
+        m = next(x for x in d2["modes"] if x["key"] == i["key"])
+        assert not m["active"] and not m["enabled"] and i["key"] in d2["chosen"]  # kept for when it comes back
+        sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "plan"}).json()["id"]
+        meta, _ = chat(api, sid, "oi", mode="plan", mode_id=i["key"])
+        assert meta["mode_id"] is None  # off in the app: not used
+        api.put(f"{API}/modes/chat/active", json={"active": False})
+        assert not next(x for x in api.get(f"{API}/modes").json()["modes"] if x["key"] == "chat")["active"]
+    finally:
+        api.put(f"{API}/modes/chat/active", json={"active": True})
+        api.delete(f"{API}/modes/{i['key']}")

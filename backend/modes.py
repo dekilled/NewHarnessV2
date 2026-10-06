@@ -61,6 +61,7 @@ class Recipe(BaseModel):
     terminal: bool = False   # propose commands and apps (COMMAND / RUN) and read the terminal
     context: bool = True     # the project's RAG and memories
     ask: bool = False        # may end an answer with a card of questions (ASK block; see extract_questions)
+    active: bool = True      # on in the app (the Modos library); off, it is in no project's switcher
     tools: list[str] = list(GROUPS)
     approval: str = "plan"   # file changes: the whole plan at once, or file by file
     requires: list[str] = []
@@ -194,10 +195,16 @@ async def usable(key: str, project_id: Optional[str]) -> Optional[Recipe]:
     r = await get_recipe(key)
     if not r:
         return None
-    on = set(await enabled_keys(project_id))
+    on = await on_keys(project_id)
     if key not in on or blocked(r, on, {}):
         return None
     return r
+
+
+async def on_keys(project_id: Optional[str], recipes: Optional[list[Recipe]] = None) -> set[str]:
+    """The modes in use where the chat is: chosen for it and on in the app."""
+    active = {r.key for r in recipes or await all_recipes() if r.active}
+    return set(await enabled_keys(project_id)) & active
 
 
 # ---------- what a recipe adds to a chat turn ----------
@@ -317,10 +324,12 @@ class RecipeIn(BaseModel):
 
 async def _listing(project_id: Optional[str]) -> dict:
     recipes = await all_recipes()
-    on = set(await enabled_keys(project_id))
+    chosen = await enabled_keys(project_id)
+    on = await on_keys(project_id, recipes)
     names = {r.key: r.name for r in recipes}
     return {
         "project_id": project_id,
+        "chosen": chosen,  # the modes picked for this project (or chat livre), on in the app or not
         "modes": [{**r.model_dump(), "enabled": r.key in on, "blocked": blocked(r, on, names)} for r in recipes],
         "templates": [{"key": k, **{f: t.get(f, []) for f in ("name", "tagline", "icon", "color", "engine", "requires")},
                        "needs": "Precisa do terminal isolado (só no PC)" if k == "hacking" else "",
@@ -373,6 +382,23 @@ async def update_mode(key: str, body: RecipeIn):
     else:
         await db.modes.insert_one(stored)
     return r.model_dump()
+
+
+class ActiveIn(BaseModel):
+    active: bool
+
+
+@router.put("/modes/{key}/active")
+async def set_active(key: str, body: ActiveIn):
+    """On or off in the whole app (the library); which projects use it is kept for when it comes back."""
+    cur = await get_recipe(key)
+    if not cur:
+        raise HTTPException(404, "Modo não encontrado")
+    if await db.modes.find_one({"key": key}):
+        await db.modes.update_one({"key": key}, {"$set": {"active": body.active}})
+    else:
+        await db.modes.insert_one({**cur.model_dump(), "active": body.active})
+    return {"key": key, "active": body.active}
 
 
 @router.post("/modes/{key}/reset")

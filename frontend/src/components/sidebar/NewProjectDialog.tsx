@@ -26,7 +26,7 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
       setFolders(data.folders);
       setRoot(data.root);
     });
-    api.get<ModesListing>("/modes").then(({ data }) => setRecipes(data.modes)).catch(() => setRecipes([]));
+    api.get<ModesListing>("/modes").then(({ data }) => setRecipes(data.modes.filter((r) => r.active))).catch(() => setRecipes([]));
   }, [open]);
   const flip = (k: string) => setModes((m) => (m.includes(k) ? m.filter((x) => x !== k) : [...m, k]));
 

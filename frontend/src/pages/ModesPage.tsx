@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, Copy, Loader2, Lock, MoreVertical, Pencil, Plus, RotateCcw, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Copy, Loader2, Lock, MoreVertical, Pencil, Plus, RotateCcw, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -16,7 +16,7 @@ import type { ModeRecipe, ModeTemplate } from "@/lib/types";
 // factory ones.
 
 type Engine = ModeRecipe["engine"];
-type Listing = { modes: ModeRecipe[]; templates: ModeTemplate[] };
+type Listing = { modes: ModeRecipe[]; templates: ModeTemplate[]; chosen: string[] };
 const ENGINES: Record<Engine, { label: string; hint: string }> = {
   chat: { label: "Conversa", hint: "conversa livre" },
   plan: { label: "Plano", hint: "planos e specs" },
@@ -43,18 +43,26 @@ const ModeIcon = ({ icon, color, dim }: { icon: string; color: string; dim?: boo
 };
 
 export default function ModesPage() {
-  const { projects, activeProject, refreshRecipes, refreshProjects } = useApp();
-  const [scope, setScope] = useState<string>(activeProject?.id ?? "free");
+  const { projects, refreshRecipes, refreshProjects } = useApp();
+  // null: the library (the app's modes, on or off in the whole app). A scope ("free" = chat livre, or a
+  // project): picking which of them that project uses, saved with "Salvar".
+  const [scope, setScope] = useState<string | null>(null);
   const [modes, setModes] = useState<ModeRecipe[] | null>(null);
   const [templates, setTemplates] = useState<ModeTemplate[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);  // the scope's modes being edited
+  const [saved, setSaved] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{ key: string | null; draft: Draft; builtin: boolean } | null>(null);
-  const pid = scope === "free" ? null : scope;
+  const pid = scope && scope !== "free" ? scope : null;
+  const scopeName = scope === "free" ? "Chat livre" : projects.find((p) => p.id === scope)?.name ?? "";
 
   const load = useCallback(async () => {
     try {
       const { data } = await api.get<Listing>("/modes", { params: pid ? { project_id: pid } : {} });
       setModes(data.modes);
       setTemplates(data.templates);
+      setChosen(data.chosen);
+      setSaved(data.chosen);
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -63,31 +71,41 @@ export default function ModesPage() {
     load();
   }, [load]);
   // What changed here also changes the switcher of the chat.
-  const changed = async (data?: Listing) => {
-    if (data) {
-      setModes(data.modes);
-      setTemplates(data.templates);
-    } else await load();
+  const changed = async () => {
+    await load();
     refreshRecipes();
   };
 
-  const toggle = async (key: string, on: boolean) => {
-    if (!modes) return;
-    const enabled = modes.filter((m) => (m.key === key ? on : m.enabled)).map((m) => m.key);
+  const setActive = async (m: ModeRecipe, active: boolean) => {
     try {
-      const { data } = await api.put("/modes/scope", { project_id: pid, enabled });
-      await changed(data);
+      await api.put(`/modes/${m.key}/active`, { active });
+      await changed();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  const pickScope = (id: string) => setScope((s) => (s === id ? null : id));
+  const flip = (key: string) => setChosen((c) => (c.includes(key) ? c.filter((k) => k !== key) : [...c, key]));
+  const dirty = chosen.length !== saved.length || chosen.some((k) => !saved.includes(k));
+  const saveScope = async () => {
+    setSaving(true);
+    try {
+      await api.put("/modes/scope", { project_id: pid, enabled: chosen });
+      toast.success(`Modos de ${scopeName} salvos`);
+      setScope(null);  // back to the library
+      refreshRecipes();
       if (pid) refreshProjects();
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      setSaving(false);
     }
   };
   const addTemplate = async (t: ModeTemplate) => {
     try {
       const { data } = await api.post<ModeRecipe>(`/modes/templates/${t.key}`);
-      await api.put("/modes/scope", { project_id: pid, enabled: [...(modes ?? []).filter((m) => m.enabled).map((m) => m.key), data.key] });
       await changed();
-      toast.success(`${data.name} adicionado e ligado aqui`);
+      toast.success(`${data.name} adicionado. Escolha em quais projetos usar.`);
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -112,82 +130,101 @@ export default function ModesPage() {
   };
   const save = async (key: string | null, draft: Draft) => {
     const { data } = key ? await api.patch<ModeRecipe>(`/modes/${key}`, draft) : await api.post<ModeRecipe>("/modes", draft);
-    if (!key) await api.put("/modes/scope", { project_id: pid, enabled: [...(modes ?? []).filter((m) => m.enabled).map((m) => m.key), data.key] });
     await changed();
-    toast.success(key ? "Modo salvo" : `${data.name} criado e ligado aqui`);
+    toast.success(key ? "Modo salvo" : `${data.name} criado. Escolha em quais projetos usar.`);
   };
 
-  const on = (modes ?? []).filter((m) => m.enabled && !m.blocked?.length).length;
-  const names = Object.fromEntries((modes ?? []).map((m) => [m.key, m.name]));
+  const list = modes ?? [];
+  const names = Object.fromEntries(list.map((m) => [m.key, m.name]));
+  const shown = scope ? list.filter((m) => m.active) : list;  // a project picks among the modes on in the app
+  const missing = (m: ModeRecipe) => m.requires.filter((r) => !chosen.includes(r)).map((r) => names[r] ?? r);
+  const activeCount = list.filter((m) => m.active).length;
 
   return (
     <div className="grain min-h-screen bg-tone-app text-slate-200" data-testid="modes-page">
-      <div className="relative z-10 max-w-4xl mx-auto px-4 md:px-8 py-6 md:py-10">
+      <div className={`relative z-10 max-w-4xl mx-auto px-4 md:px-8 py-6 md:py-10 ${scope ? "pb-28" : ""}`}>
         <Link to="/" data-testid="modes-back-link" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-100">
           <ArrowLeft className="w-3.5 h-3.5" /> voltar ao cockpit
         </Link>
         <div className="mt-6 flex items-end gap-3">
           <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight">Modos<span className="text-indigo-400">.</span></h1>
-          <button onClick={() => setEditing({ key: null, draft: BLANK, builtin: false })} data-testid="modes-create"
-            className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-indigo-500 text-white text-sm font-medium hover:bg-indigo-400">
-            <Plus className="w-4 h-4" /> Criar modo
-          </button>
+          {!scope && (
+            <button onClick={() => setEditing({ key: null, draft: BLANK, builtin: false })} data-testid="modes-create"
+              className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-indigo-500 text-white text-sm font-medium hover:bg-indigo-400">
+              <Plus className="w-4 h-4" /> Criar modo
+            </button>
+          )}
         </div>
         <p className="text-sm text-slate-400 mt-2 max-w-xl">
-          Cada modo é um jeito de trabalhar com a Emma: o motor (conversa, plano ou execução), as instruções, o que ela pode mexer e as ferramentas que pode usar. Ligue só os que fazem sentido em cada projeto.
+          {scope
+            ? <>Escolha os modos que o <span className="text-slate-200">{scopeName}</span> usa. Nada muda até você salvar.</>
+            : "Cada modo é um jeito de trabalhar com a Emma. Aqui você liga e desliga os modos do app; para escolher os modos de um projeto, toque nele abaixo."}
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/50 p-2 pl-3" data-testid="modes-project">
-          <span className="text-xs text-slate-500">Ligados em</span>
+        <div className={`mt-6 flex flex-wrap items-center gap-2 rounded-xl border p-2 pl-3 transition-colors ${scope ? "border-indigo-500/40 bg-indigo-500/5" : "border-slate-800 bg-slate-950/50"}`} data-testid="modes-project">
+          <span className="text-xs text-slate-500">Modos do projeto</span>
           <div className="flex gap-1 overflow-x-auto">
             {[{ id: "free", name: "Chat livre" }, ...projects.map((p) => ({ id: p.id, name: p.name }))].map((p) => (
-              <button key={p.id} onClick={() => setScope(p.id)} data-testid={`modes-scope-${p.id}`}
+              <button key={p.id} onClick={() => pickScope(p.id)} data-testid={`modes-scope-${p.id}`} data-selected={scope === p.id}
                 className={`shrink-0 px-3 h-8 rounded-lg text-xs transition-colors ${scope === p.id ? "bg-indigo-500/20 text-indigo-200 border border-indigo-500/40" : "text-slate-400 border border-transparent hover:text-slate-200"}`}>
                 {p.name}
               </button>
             ))}
           </div>
-          <span className="ml-auto text-xs text-slate-500 pr-1" data-testid="modes-count">{on} de {modes?.length ?? 0} ativos</span>
+          <span className="ml-auto text-xs text-slate-500 pr-1" data-testid="modes-count">
+            {scope ? `${chosen.filter((k) => shown.some((m) => m.key === k)).length} escolhidos` : `${activeCount} de ${list.length} ativos no app`}
+          </span>
         </div>
 
         {!modes ? (
           <Loader2 className="mt-6 w-5 h-5 animate-spin text-slate-500" />
         ) : (
           <section className="mt-6 grid gap-3 sm:grid-cols-2">
-            {modes.map((m) => {
-              const missing = m.blocked ?? [];
-              const active = !!m.enabled && !missing.length;
+            {shown.map((m) => {
+              const picked = chosen.includes(m.key);
+              const lacks = scope && picked ? missing(m) : [];
+              const lit = scope ? picked : m.active;
               return (
-                <article key={m.key} data-testid={`mode-card-${m.key}`} data-on={active}
-                  className={`rounded-2xl border p-4 transition-colors ${active ? "border-slate-700/80 bg-slate-950/60" : "border-slate-800/70 bg-slate-950/30"}`}
-                  style={active ? { boxShadow: `inset 3px 0 0 ${m.color}` } : undefined}>
+                <article key={m.key} data-testid={`mode-card-${m.key}`} data-on={lit}
+                  onClick={scope ? () => flip(m.key) : undefined}
+                  className={`rounded-2xl border p-4 transition-colors ${scope ? "cursor-pointer select-none" : ""} ${lit ? "border-slate-700/80 bg-slate-950/60" : "border-slate-800/70 bg-slate-950/30"}`}
+                  style={lit ? { boxShadow: `inset 3px 0 0 ${m.color}`, ...(scope ? { borderColor: `${m.color}88` } : {}) } : undefined}>
                   <div className="flex items-start gap-3">
-                    <ModeIcon icon={m.icon} color={m.color} dim={!active} />
+                    <ModeIcon icon={m.icon} color={m.color} dim={!lit} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <h2 className={`text-[15px] font-semibold truncate ${active ? "text-slate-100" : "text-slate-400"}`}>{m.name}</h2>
+                        <h2 className={`text-[15px] font-semibold truncate ${lit ? "text-slate-100" : "text-slate-400"}`}>{m.name}</h2>
                         {m.builtin && <span className="text-[10px] uppercase tracking-wider text-slate-500">de fábrica</span>}
                       </div>
                       <p className="text-xs text-slate-500 truncate">{m.tagline}</p>
                     </div>
-                    <Switch checked={!!m.enabled} onCheckedChange={(v: boolean) => toggle(m.key, v)} data-testid={`mode-switch-${m.key}`} />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button aria-label="Mais" data-testid={`mode-menu-${m.key}`} className="w-8 h-8 -mr-2 grid place-items-center rounded-md text-slate-500 hover:text-slate-200"><MoreVertical className="w-4 h-4" /></button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="bg-slate-950 border-slate-800 text-slate-200">
-                        <DropdownMenuItem onSelect={() => setEditing({ key: m.key, draft: pick(m), builtin: m.builtin })} data-testid={`mode-edit-${m.key}`}><Pencil className="w-3.5 h-3.5 mr-2" /> Editar</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setEditing({ key: null, draft: { ...pick(m), name: `${m.name} (cópia)`.slice(0, 40), template: "" }, builtin: false })}><Copy className="w-3.5 h-3.5 mr-2" /> Duplicar</DropdownMenuItem>
-                        {m.builtin ? (
-                          <DropdownMenuItem onSelect={() => reset(m)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Voltar ao original</DropdownMenuItem>
-                        ) : (
-                          <>
-                            <DropdownMenuSeparator className="bg-slate-800" />
-                            <DropdownMenuItem className="text-rose-300" onSelect={() => remove(m)} data-testid={`mode-delete-${m.key}`}><Trash2 className="w-3.5 h-3.5 mr-2" /> Apagar</DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    {scope ? (
+                      <span className={`w-6 h-6 rounded-md grid place-items-center border ${picked ? "" : "border-slate-600"}`} data-testid={`mode-pick-${m.key}`}
+                        style={picked ? { background: m.color, borderColor: m.color, color: "#0b0a14" } : undefined}>
+                        {picked && <Check className="w-4 h-4" />}
+                      </span>
+                    ) : (
+                      <>
+                        <Switch checked={m.active} onCheckedChange={(v: boolean) => setActive(m, v)} data-testid={`mode-switch-${m.key}`} />
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button aria-label="Mais" data-testid={`mode-menu-${m.key}`} className="w-8 h-8 -mr-2 grid place-items-center rounded-md text-slate-500 hover:text-slate-200"><MoreVertical className="w-4 h-4" /></button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="bg-slate-950 border-slate-800 text-slate-200">
+                            <DropdownMenuItem onSelect={() => setEditing({ key: m.key, draft: pick(m), builtin: m.builtin })} data-testid={`mode-edit-${m.key}`}><Pencil className="w-3.5 h-3.5 mr-2" /> Editar</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setEditing({ key: null, draft: { ...pick(m), name: `${m.name} (cópia)`.slice(0, 40), template: "" }, builtin: false })}><Copy className="w-3.5 h-3.5 mr-2" /> Duplicar</DropdownMenuItem>
+                            {m.builtin ? (
+                              <DropdownMenuItem onSelect={() => reset(m)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Voltar ao original</DropdownMenuItem>
+                            ) : (
+                              <>
+                                <DropdownMenuSeparator className="bg-slate-800" />
+                                <DropdownMenuItem className="text-rose-300" onSelect={() => remove(m)} data-testid={`mode-delete-${m.key}`}><Trash2 className="w-3.5 h-3.5 mr-2" /> Apagar</DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </>
+                    )}
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <Chip><span className="w-1.5 h-1.5 rounded-full" style={{ background: m.color }} /> {ENGINES[m.engine].label}</Chip>
@@ -198,9 +235,9 @@ export default function ModesPage() {
                     {m.tools.filter((t) => TOOLS[t]).map((t) => <Chip key={t}>{TOOLS[t]}</Chip>)}
                     {m.requires.map((r) => <Chip key={r}><Lock className="w-3 h-3" /> depende de {names[r] ?? r}</Chip>)}
                   </div>
-                  {!!missing.length && m.enabled && (
+                  {!!lacks.length && (
                     <p className="mt-3 flex items-center gap-1.5 text-[11px] text-amber-300/90" data-testid={`mode-blocked-${m.key}`}>
-                      <Lock className="w-3 h-3" /> Precisa do {missing.join(", ")} ligado
+                      <Lock className="w-3 h-3" /> Escolha também o {lacks.join(", ")} para este funcionar
                     </p>
                   )}
                 </article>
@@ -209,7 +246,7 @@ export default function ModesPage() {
           </section>
         )}
 
-        {!!templates.filter((t) => !t.added).length && (
+        {!scope && !!templates.filter((t) => !t.added).length && (
           <>
             <h3 className="mt-10 text-xs uppercase tracking-wider text-slate-500">Modelos prontos</h3>
             <section className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -234,6 +271,19 @@ export default function ModesPage() {
           </>
         )}
       </div>
+
+      {scope && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-800 bg-slate-950/95 backdrop-blur safe-bottom" data-testid="modes-save-bar">
+          <div className="max-w-4xl mx-auto px-4 md:px-8 py-3 flex items-center gap-2">
+            <span className="text-xs text-slate-400 truncate">Editando <span className="text-slate-100">{scopeName}</span>{dirty ? " · alterações não salvas" : ""}</span>
+            <button onClick={() => setScope(null)} className="ml-auto h-9 px-4 rounded-lg text-sm text-slate-400 hover:text-slate-200" data-testid="modes-cancel">Cancelar</button>
+            <button onClick={saveScope} disabled={saving || !dirty} data-testid="modes-save"
+              className="h-9 px-4 rounded-lg bg-indigo-500 text-white text-sm font-medium disabled:opacity-40 inline-flex items-center gap-1.5">
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Salvar
+            </button>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <ModeEditor key={editing.key ?? "new"} start={editing} modes={modes ?? []} onClose={() => setEditing(null)}

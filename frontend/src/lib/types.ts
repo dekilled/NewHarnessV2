@@ -38,6 +38,7 @@ export interface ModeRecipe {
   requires: string[];
   builtin: boolean;
   template: string;
+  active: boolean;
   enabled?: boolean;
   blocked?: string[];
 }
