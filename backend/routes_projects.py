@@ -22,7 +22,7 @@ class ProjectIn(BaseModel):
     name: str
     folder: Optional[str] = None
     description: str = ""
-    modes: Optional[list[str]] = None  # the modes on in the new project (see modes.py)
+    mode: Optional[str] = None  # the project's mode (see modes.py); none: Projeto
 
 
 class ProjectPatch(BaseModel):
@@ -30,7 +30,7 @@ class ProjectPatch(BaseModel):
     description: Optional[str] = None
     system_prompt: Optional[str] = None
     personality: Optional[str] = None
-    modes: Optional[list[str]] = None
+    mode: Optional[str] = None
 
 
 def slug(s: str) -> str:
@@ -60,9 +60,8 @@ async def create_project(body: ProjectIn, bg: BackgroundTasks):
     p = Project(name=body.name, folder=folder, description=body.description)
     res = await db.projects.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
-    if body.modes is not None:
-        import modes
-        p.modes = await modes.save_scope(p.id, body.modes)
+    import modes
+    p.mode = await modes.set_project_mode(p.id, body.mode or modes.DEFAULT_MODE)
     await audit("project", f"Projeto conectado: {p.name} ({folder})", p.id)
     bg.add_task(index_project, p)
     return p.out()
@@ -76,10 +75,10 @@ async def read_project(pid: str):
 @router.patch("/projects/{pid}")
 async def patch_project(pid: str, body: ProjectPatch):
     await get_project(pid)
-    upd = {k: v for k, v in body.model_dump().items() if v is not None and k != "modes"}
-    if body.modes is not None:
+    upd = {k: v for k, v in body.model_dump().items() if v is not None and k != "mode"}
+    if body.mode is not None:
         import modes
-        await modes.save_scope(pid, body.modes)
+        await modes.set_project_mode(pid, body.mode)
     if upd:
         await db.projects.update_one({"_id": oid(pid)}, {"$set": upd})
     return (await get_project(pid)).out()

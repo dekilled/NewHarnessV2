@@ -174,7 +174,7 @@ class Project(BaseDocument):
     chunk_count: int = 0
     embedded: bool = False
     git_repo: str = ""
-    modes: Optional[list[str]] = None  # the modes on in this project (None: Chat, Plan and Build; see modes.py)
+    mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
     created_at: str = Field(default_factory=now_iso)
 
 

@@ -1,15 +1,16 @@
-"""Modes: how the Lumna works in a conversation, as data.
+"""Modes and actions: how the Lumna works in a project, as data.
 
-A mode is a recipe: a base engine (chat = free conversation, plan = plans and specs, build = proposes
-file edits and commands), its own instructions, what it may touch (project files, the terminal, the
-project's context: RAG and memories), the tool groups it may use (Android, PC, web, lamps,
-reminders, terminal) and how file changes are approved (the whole plan at once, or file by file).
-Chat, Plan and Build are the factory modes: editable, never deleted. Which modes are on is decided
-per project (and for "chat livre"); a mode can depend on another one being on.
+An ACTION is one thing she knows how to do, built on one of three bases: chat (talk, ask with
+options), plan (a structured plan the user approves once) and build (carry out the approved plan:
+files, terminal). Chat, Planner and Build are the factory actions; others are made from them.
 
-The chat route reads a recipe only when the page names one (mode_id): without it, everything works
-as before. The tool loop is not touched: a recipe only narrows the tools offered and adds to the
-system prompt; file changes still become actions after the answer (plan approval runs them later).
+A MODE is a set of actions with a focus: its instructions hold for every action in it (a story mode
+turns down writing code), plus the tool groups it may use. Each project uses one mode (chat livre
+uses Chat); the switcher shows that mode's actions. A mode with a build action needs a plan one.
+
+The chat route reads them only when the page names an action (mode_id): without it, everything
+works as before. The tool loop is not touched: they only narrow the tools offered, add to the
+system prompt and decide which file/command blocks become actions after the answer.
 """
 import json
 import re
@@ -29,7 +30,7 @@ router = APIRouter(prefix="/api")
 ENGINES = ("chat", "plan", "build")
 GROUPS = ("android", "pc", "web", "lights", "reminders", "terminal")
 APPROVALS = ("plan", "file")
-BUILTIN_KEYS = ("chat", "plan", "build")
+CHAT_MODE, DEFAULT_MODE = "chat", "padrao"
 
 
 def tool_group(name: str, where: str) -> str:
@@ -49,166 +50,170 @@ def tool_group(name: str, where: str) -> str:
     return "other"
 
 
-class Recipe(BaseModel):
+def _key(name: str, fallback: str) -> str:
+    plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
+    return f"{re.sub(r'[^a-z0-9]+', '-', plain).strip('-')[:24] or fallback}-{secrets.token_hex(3)}"
+
+
+# ---------- actions ----------
+class ActionDef(BaseModel):
     key: str
     name: str = Field(min_length=1, max_length=40)
     tagline: str = Field(default="", max_length=90)
     icon: str = Field(default="Sparkles", max_length=40)
     color: str = Field(default="#818cf8", pattern=r"^#[0-9a-fA-F]{6}$")
-    engine: str = "chat"
+    engine: str = "chat"     # the base action it is made from
     instructions: str = Field(default="", max_length=6000)
     files: bool = False      # create / edit / delete project files (as actions)
     terminal: bool = False   # propose commands and apps (COMMAND / RUN) and read the terminal
     context: bool = True     # the project's RAG and memories
     ask: bool = False        # may end an answer with a card of questions (ASK block; see extract_questions)
-    active: bool = True      # on in the app (the Modos library); off, it is in no project's switcher
-    tools: list[str] = list(GROUPS)
-    approval: str = "plan"   # file changes: the whole plan at once, or file by file
-    requires: list[str] = []
+    approval: str = "plan"   # file changes outside an approved plan: all at once, or file by file
     builtin: bool = False
-    template: str = ""       # the ready-made model it came from (historia, aprendizado…)
+    template: str = ""
     created_at: str = Field(default_factory=now_iso)
 
-    def clean(self) -> "Recipe":
+    def clean(self) -> "ActionDef":
         if self.engine not in ENGINES:
-            raise HTTPException(400, "Motor inválido")
+            raise HTTPException(400, "Ação de base inválida")
         if self.approval not in APPROVALS:
             raise HTTPException(400, "Aprovação inválida")
-        self.tools = [t for t in dict.fromkeys(self.tools) if t in GROUPS]
-        self.requires = [r for r in dict.fromkeys(self.requires) if r != self.key][:4]
         if self.engine == "build":
-            self.files = self.files or not self.terminal  # build with neither would do nothing
+            self.files = self.files or not self.terminal  # a build with neither would do nothing
         return self
 
 
-BUILTINS: dict[str, Recipe] = {
-    "chat": Recipe(key="chat", name="Chat", tagline="Conversa e raciocínio", icon="MessageSquare", color="#818cf8",
-                   engine="chat", builtin=True),
-    "plan": Recipe(key="plan", name="Planejar", tagline="Arquitetura e specs", icon="Compass", color="#34d399",
-                   engine="plan", ask=True, builtin=True),
-    "build": Recipe(key="build", name="Construir", tagline="Geração e execução", icon="Cpu", color="#fbbf24",
-                    engine="build", files=True, terminal=True, ask=True, builtin=True),
+BUILTIN_ACTIONS: dict[str, ActionDef] = {
+    "chat": ActionDef(key="chat", name="Chat", tagline="Conversa e raciocínio", icon="MessageSquare", color="#818cf8",
+                      engine="chat", ask=True, builtin=True),
+    "plan": ActionDef(key="plan", name="Planner", tagline="Plano com aprovação única", icon="Compass", color="#34d399",
+                      engine="plan", ask=True, builtin=True),
+    "build": ActionDef(key="build", name="Build", tagline="Constrói o plano aprovado", icon="Hammer", color="#22d3ee",
+                       engine="build", files=True, terminal=True, builtin=True),
 }
 
-TEMPLATES: dict[str, dict] = {
-    "historia": dict(
-        name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6", engine="chat",
-        files=True, terminal=False, context=True, ask=True, tools=[], approval="plan",
-        instructions=(
-            "MODO HISTÓRIA: você é a parceira de escrita do usuário, numa história que é DELE.\n"
-            "- A história vive em arquivos Markdown do projeto: `historia/bible.md` (premissa, tom, regras do mundo), "
-            "`historia/personagens/<nome>.md`, `historia/lugares/<nome>.md`, `historia/capitulos/NN-titulo.md` e "
-            "`historia/linha-do-tempo.md`. Crie a estrutura quando ela ainda não existir.\n"
-            "- Antes de escrever ou opinar sobre uma cena, use o contexto do projeto: o que já aconteceu, quem sabe o "
-            "quê, como cada personagem fala. Aponte contradições com o que já está escrito.\n"
-            "- Proponha, não decida: ofereça caminhos e pergunte quando a escolha for do autor. Respeite a voz dele; "
-            "quando escrever trechos, escreva no estilo que ele já usa.\n"
-            "- Toda mudança na história (capítulo novo, ficha atualizada) vai como arquivo, e as fichas e a linha do "
-            "tempo acompanham o que mudou na mesma resposta.")),
-    "aprendizado": dict(
-        name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
-        engine="chat", files=True, terminal=False, context=True, ask=True, tools=["web"], approval="plan",
-        instructions=(
-            "MODO APRENDIZADO: você é a professora particular do usuário no assunto que ele escolheu.\n"
-            "- Comece descobrindo o que ele já sabe e o objetivo dele; monte uma trilha curta em `aprendizado/trilha.md` "
-            "(módulos pequenos, do básico ao avançado) e marque o progresso nela.\n"
-            "- Ensine uma ideia por vez, com exemplo concreto, e termine cada bloco com 1 a 3 perguntas de verificação. "
-            "Espere a resposta antes de seguir.\n"
-            "- Corrija com carinho e explique o porquê. Guarde o que ele errou em `aprendizado/revisar.md` e traga essas "
-            "perguntas de volta em sessões seguintes (repetição espaçada).\n"
-            "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")),
-    "ideias": dict(
-        name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
-        engine="plan", files=False, terminal=False, context=True, ask=True, tools=["web"], approval="plan",
-        instructions=(
-            "MODO IDEIAS: brainstorm em rodadas. 1) divergir: muitas ideias rápidas, sem julgar; 2) agrupar por tema; "
-            "3) escolher com o usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma (para quem é, o que precisa, "
-            "o primeiro passo). Não feche cedo demais.")),
-    "codigo": dict(
-        name="Código", tagline="Código e projeto", icon="Code2", color="#22d3ee", engine="build",
-        files=True, terminal=True, context=True, ask=True, tools=["web", "terminal"], approval="plan", requires=["build"],
-        instructions="MODO CÓDIGO: explique o código antes de mudá-lo, mantenha o estilo do projeto e prefira mudanças pequenas e verificáveis."),
-    "hacking": dict(
-        name="Hacking", tagline="Segurança e laboratório", icon="Bug", color="#fb7185", engine="build",
-        files=True, terminal=True, context=True, tools=["web", "terminal"], approval="file", requires=["build"],
-        instructions=(
-            "MODO HACKING (estudo e segurança defensiva): laboratórios, CTFs e sistemas do próprio usuário. Confirme o "
-            "escopo autorizado antes de qualquer teste; explique cada técnica e como se defender dela.")),
+ACTION_TEMPLATES: dict[str, dict] = {
+    "revisao": dict(name="Revisão", tagline="Lê o que existe e aponta furos", icon="Sparkles", color="#facc15", engine="chat",
+                    instructions="AÇÃO REVISÃO: leia com atenção o que já existe no projeto (pelo contexto) e aponte contradições, "
+                                 "furos, repetições e pontos fracos, do mais importante ao menos. Não reescreva: sugira."),
 }
 
 
-# The tagline is the mode's category, shown above its name ("Conversa e raciocínio" / "Chat"). Modes
-# added from a template before that kept a description there: those read as the new category.
-OLD_TAGLINES = {"historia": "Personagens, mundo e capítulos", "aprendizado": "Explica, faz quiz e revisa o que você errou",
-                "ideias": "Brainstorm em rodadas, do solto ao concreto", "codigo": "Assistência no código do projeto",
-                "hacking": "Lab, CTF e seus próprios sistemas"}
+# ---------- modes ----------
+class ModeDef(BaseModel):
+    key: str
+    name: str = Field(min_length=1, max_length=40)
+    tagline: str = Field(default="", max_length=90)   # its category, above its name
+    icon: str = Field(default="Sparkles", max_length=40)
+    color: str = Field(default="#818cf8", pattern=r"^#[0-9a-fA-F]{6}$")
+    focus: str = Field(default="", max_length=6000)    # holds for every action of the mode
+    actions: list[str] = ["chat"]
+    tools: list[str] = list(GROUPS)
+    builtin: bool = False
+    template: str = ""
+    created_at: str = Field(default_factory=now_iso)
+
+    def clean(self, known: dict[str, ActionDef]) -> "ModeDef":
+        self.actions = [a for a in dict.fromkeys(self.actions) if a in known][:6]
+        if not self.actions:
+            raise HTTPException(400, "Um modo precisa de pelo menos uma ação")
+        engines = {known[a].engine for a in self.actions}
+        if "build" in engines and "plan" not in engines:
+            raise HTTPException(400, "O Build precisa do Planner no mesmo modo")
+        self.tools = [t for t in dict.fromkeys(self.tools) if t in GROUPS]
+        return self
 
 
-def _stored(d: dict) -> Recipe:
-    r = Recipe(**{k: v for k, v in d.items() if k != "_id"})
-    if "ask" not in d and r.template in TEMPLATES:
-        r.ask = TEMPLATES[r.template].get("ask", False)  # added before questions existed: as its template
-    if r.template in TEMPLATES and r.tagline == OLD_TAGLINES.get(r.template):
-        r.tagline = TEMPLATES[r.template]["tagline"]
-    return r
+BUILTIN_MODES: dict[str, ModeDef] = {
+    "chat": ModeDef(key="chat", name="Chat", tagline="Conversa e ferramentas", icon="MessageSquare", color="#818cf8",
+                    actions=["chat"], builtin=True),
+    "padrao": ModeDef(key="padrao", name="Projeto", tagline="Conversa, plano e construção", icon="FolderGit2", color="#a78bfa",
+                      actions=["chat", "plan", "build"], builtin=True),
+}
+
+STORY_FOCUS = (
+    "Você é a parceira de escrita do usuário, numa história que é DELE.\n"
+    "- A história vive em arquivos Markdown do projeto: `historia/bible.md` (premissa, tom, regras do mundo), "
+    "`historia/personagens/<nome>.md`, `historia/lugares/<nome>.md`, `historia/capitulos/NN-titulo.md` e "
+    "`historia/linha-do-tempo.md`.\n"
+    "- Antes de escrever ou opinar sobre uma cena, use o contexto do projeto: o que já aconteceu, quem sabe o quê, como "
+    "cada personagem fala. Aponte contradições com o que já está escrito.\n"
+    "- Proponha, não decida: ofereça caminhos e pergunte quando a escolha for do autor. Escreva no estilo que ele já usa.\n"
+    "- Quando a história muda (capítulo novo), as fichas e a linha do tempo acompanham.")
+MODE_TEMPLATES: dict[str, dict] = {
+    "historia": dict(name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6",
+                     actions=["chat", "plan", "build"], tools=[], focus=STORY_FOCUS),
+    "aprendizado": dict(name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
+                        actions=["chat", "plan", "build"], tools=["web"], focus=(
+        "Você é a professora particular do usuário no assunto que ele escolheu.\n"
+        "- Descubra o que ele já sabe e o objetivo; monte uma trilha curta em `aprendizado/trilha.md` e marque o progresso.\n"
+        "- Ensine uma ideia por vez, com exemplo concreto, e verifique com 1 a 3 perguntas antes de seguir.\n"
+        "- Corrija com carinho e explique o porquê; guarde os erros em `aprendizado/revisar.md` e traga-os de volta depois.\n"
+        "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")),
+    "ideias": dict(name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
+                   actions=["chat", "plan"], tools=["web"], focus=(
+        "Brainstorm em rodadas: 1) divergir, muitas ideias rápidas sem julgar; 2) agrupar por tema; 3) escolher com o "
+        "usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma. Não feche cedo demais.")),
+    "codigo": dict(name="Código", tagline="Código e projeto", icon="Code2", color="#22d3ee",
+                   actions=["chat", "plan", "build"], tools=["web", "terminal"], focus=(
+        "Desenvolvimento de software neste projeto: explique o código antes de mudá-lo, mantenha o estilo do projeto e "
+        "prefira mudanças pequenas e verificáveis.")),
+    "hacking": dict(name="Hacking", tagline="Segurança e laboratório", icon="Bug", color="#fb7185",
+                    actions=["chat", "plan", "build"], tools=["web", "terminal"], focus=(
+        "Estudo e segurança defensiva: laboratórios, CTFs e sistemas do próprio usuário. Confirme o escopo autorizado antes "
+        "de qualquer teste; explique cada técnica e como se defender dela.")),
+}
 
 
 # ---------- storage ----------
-async def all_recipes() -> list[Recipe]:
-    """Factory modes (with the user's edits) first, then the user's own, oldest first."""
-    stored = {d["key"]: d for d in await db.modes.find({}).to_list(500)}
+async def all_actions() -> list[ActionDef]:
+    """Factory actions (with the user's edits) first, then the user's own, oldest first."""
+    stored = {d["key"]: d for d in await db.actions_defs.find({}).to_list(500)}
     out = []
-    for key, base in BUILTINS.items():
+    for key, base in BUILTIN_ACTIONS.items():
         d = stored.pop(key, None)
-        if d and key == "build" and d.get("tagline") == "Executa o plano e reporta":
-            d = {**d, "tagline": base.tagline}
-        if d and "ask" not in d:
-            d = {**d, "ask": base.ask}
-        out.append(Recipe(**{**base.model_dump(), **{k: v for k, v in (d or {}).items() if k not in ("_id", "key", "builtin", "engine")}}) if d else base)
-    out += sorted((_stored(d) for d in stored.values()), key=lambda r: r.created_at)
+        keep = ("_id", "key", "builtin", "engine")
+        out.append(ActionDef(**{**base.model_dump(), **{k: v for k, v in (d or {}).items() if k not in keep}}) if d else base)
+    out += sorted((ActionDef(**{k: v for k, v in d.items() if k != "_id"}) for d in stored.values()), key=lambda a: a.created_at)
     return out
 
 
-async def get_recipe(key: str) -> Optional[Recipe]:
-    return next((r for r in await all_recipes() if r.key == key), None)
+async def all_modes() -> list[ModeDef]:
+    stored = {d["key"]: d for d in await db.mode_sets.find({}).to_list(500)}
+    out = []
+    for key, base in BUILTIN_MODES.items():
+        d = stored.pop(key, None)
+        keep = ("_id", "key", "builtin")
+        out.append(ModeDef(**{**base.model_dump(), **{k: v for k, v in (d or {}).items() if k not in keep}}) if d else base)
+    out += sorted((ModeDef(**{k: v for k, v in d.items() if k != "_id"}) for d in stored.values()), key=lambda m: m.created_at)
+    return out
 
 
-async def enabled_keys(project_id: Optional[str]) -> list[str]:
-    if project_id:
-        p = await db.projects.find_one({"_id": oid(project_id)})
-        if not p:
-            raise HTTPException(404, "Projeto não encontrado")
-        keys = p.get("modes")
-    else:
-        doc = await db.mode_scopes.find_one({"key": "free"})
-        keys = doc.get("enabled") if doc else None
-    return list(BUILTIN_KEYS) if keys is None else keys
+async def mode_of(project_id: Optional[str]) -> ModeDef:
+    """The project's mode (Projeto when it has none yet); chat livre uses Chat."""
+    modes = {m.key: m for m in await all_modes()}
+    if not project_id:
+        return modes[CHAT_MODE]
+    p = await db.projects.find_one({"_id": oid(project_id)})
+    if not p:
+        raise HTTPException(404, "Projeto não encontrado")
+    return modes.get(p.get("mode") or DEFAULT_MODE) or modes[DEFAULT_MODE]
 
 
-def blocked(r: Recipe, on: set[str], names: dict[str, str]) -> list[str]:
-    """The modes this one needs that are off (by name)."""
-    return [names.get(k, k) for k in r.requires if k not in on]
-
-
-async def usable(key: str, project_id: Optional[str]) -> Optional[Recipe]:
-    """The recipe for a chat turn, when it is on (and not waiting on another mode) where the chat is."""
-    r = await get_recipe(key)
-    if not r:
+async def turn(action_key: str, project_id: Optional[str], engine_hint: str = "chat") -> Optional[tuple[ActionDef, ModeDef]]:
+    """The action and mode of a chat turn: the action asked for when the project's mode has it, else
+    the mode's first action of the same base (a page from before the refactor), else its first."""
+    mode = await mode_of(project_id)
+    acts = {a.key: a for a in await all_actions()}
+    mine = [acts[k] for k in mode.actions if k in acts]
+    if not mine:
         return None
-    on = await on_keys(project_id)
-    if key not in on or blocked(r, on, {}):
-        return None
-    return r
+    chosen = next((a for a in mine if a.key == action_key), None) or next((a for a in mine if a.engine == engine_hint), None) or mine[0]
+    return chosen, mode
 
 
-async def on_keys(project_id: Optional[str], recipes: Optional[list[Recipe]] = None) -> set[str]:
-    """The modes in use where the chat is: chosen for it and on in the app."""
-    active = {r.key for r in recipes or await all_recipes() if r.active}
-    return set(await enabled_keys(project_id)) & active
-
-
-# ---------- what a recipe adds to a chat turn ----------
-FILE_BLOCKS = """Neste modo você pode CRIAR, EDITAR e APAGAR arquivos do projeto usando blocos especiais (nada de comandos de terminal):
+# ---------- what an action and its mode add to a chat turn ----------
+FILE_BLOCKS = """Nesta ação você pode CRIAR, EDITAR e APAGAR arquivos do projeto usando blocos especiais (nada de comandos de terminal):
 <<<HARNESS:EDIT path="caminho/relativo.ext">>>
 (conteúdo COMPLETO e final do arquivo)
 <<<END>>>
@@ -217,6 +222,50 @@ FILE_BLOCKS = """Neste modo você pode CRIAR, EDITAR e APAGAR arquivos do projet
 Regras: caminhos relativos à raiz do projeto (sem o nome da pasta do projeto); sempre o arquivo inteiro no EDIT; diga brevemente o motivo antes de cada bloco."""
 
 PLAN_NOTE = """APROVAÇÃO PELO PLANO: as mudanças de arquivo desta resposta formam UM plano que o usuário aprova de uma vez; depois de aprovado, todos os arquivos são gravados em sequência. Então comece com um plano curto (quais arquivos e por quê), depois escreva todos os blocos, na ordem em que devem ser aplicados."""
+
+SPOKEN_NOTE = """O conteúdo dos arquivos aparece num cartão próprio e NÃO é lido em voz alta: no texto da resposta, diga em poucas frases o que fez (o que mudou e por quê), sem repetir o conteúdo."""
+
+
+def focus_note(mode: ModeDef) -> str:
+    if not mode.focus.strip():
+        return ""
+    return (f"MODO DO PROJETO: {mode.name}" + (f" ({mode.tagline})" if mode.tagline else "") + f". O foco abaixo vale para TODAS as ações:\n"
+            f"{mode.focus.strip()}\n"
+            "Se o usuário pedir algo que foge desse foco (por exemplo, código num modo de escrita), não faça: recuse com carinho e "
+            "bom humor, lembrando o foco (ex.: \"Amor, foco! Estamos desenvolvendo uma história aqui!\"), e sugira abrir o projeto ou "
+            "o modo certo para isso.")
+
+
+def terminal_on(a: ActionDef, mode: ModeDef) -> bool:
+    """Commands need an action that runs them and a mode that has the terminal."""
+    return a.terminal and "terminal" in mode.tools
+
+
+def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool) -> str:
+    parts = []
+    terminal = terminal_on(a, mode)
+    if (note := focus_note(mode)):
+        parts.append(note)
+    if not a.builtin or a.instructions:
+        parts.append(f"AÇÃO ATUAL: {a.name}" + (f" — {a.tagline}" if a.tagline else "") + ".")
+    if a.instructions:
+        parts.append(a.instructions)
+    if has_project:
+        if engine == "build" and not terminal:
+            parts.append("Neste modo você NÃO propõe COMMAND nem RUN: só mudanças de arquivo.")
+        if engine == "build" and not a.files and terminal:
+            parts.append("Nesta ação você NÃO propõe EDIT nem DELETE: só comandos.")
+        if engine != "build" and a.files:
+            parts.append(FILE_BLOCKS)
+        if a.files and a.approval == "plan":
+            parts.append(PLAN_NOTE)
+        if a.files:
+            parts.append(SPOKEN_NOTE)
+    elif a.files:
+        parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
+    if a.ask:
+        parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
+    return "\n\n".join(parts)
 
 
 ASK_WHEN = {
@@ -231,28 +280,6 @@ Para perguntar, termine a resposta com UM bloco (no máximo um por resposta), de
   "options": [{{"label": "opção curta", "description": "o que muda se escolher esta"}}]}}]}}
 <<<END>>>
 Regras: de 1 a 3 perguntas; de 2 a 4 opções cada, diferentes de verdade entre si; "multiple": true só quando faz sentido escolher várias. O usuário sempre pode escrever outra resposta. Não pergunte o que dá para decidir sozinha nem o que ele já disse. Depois do bloco não escreva mais nada: a resposta dele vem na próxima mensagem. Quando perguntar, não proponha mudanças de arquivo na mesma resposta."""
-
-
-def prompt_extra(r: Recipe, engine: str, has_project: bool) -> str:
-    parts = []
-    if not r.builtin or r.instructions:
-        parts.append(f"MODO ATUAL: {r.name}" + (f" — {r.tagline}" if r.tagline else "") + ".")
-    if r.instructions:
-        parts.append(r.instructions)
-    if has_project:
-        if engine == "build" and not r.terminal:
-            parts.append("Neste modo você NÃO propõe COMMAND nem RUN: só mudanças de arquivo.")
-        if engine == "build" and not r.files:
-            parts.append("Neste modo você NÃO propõe EDIT nem DELETE: só comandos.")
-        if engine != "build" and r.files:
-            parts.append(FILE_BLOCKS)
-        if r.files and r.approval == "plan":
-            parts.append(PLAN_NOTE)
-    elif r.files:
-        parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
-    if r.ask:
-        parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
-    return "\n\n".join(parts)
 
 
 ASK_RE = re.compile(r"<<<HARNESS:ASK>>>\s*(.*?)\s*<<<END>>>", re.S)
@@ -291,21 +318,54 @@ def extract_questions(text: str) -> tuple[str, list[dict]]:
     return clean, out
 
 
-def allowed_tool(r: Recipe, name: str, where: str) -> bool:
-    if set(GROUPS) <= set(r.tools):
-        return True  # everything: also tools without a group
+def allowed_tool(mode: ModeDef, a: ActionDef, name: str, where: str) -> bool:
+    """The tools of the mode; reading the terminal also needs an action that works with it."""
     g = tool_group(name, where)
     if g == "terminal":
-        return "terminal" in r.tools and r.terminal
-    return g in r.tools
+        return terminal_on(a, mode)
+    if set(GROUPS) - {"terminal"} <= set(mode.tools):
+        return True  # everything: also tools without a group
+    return g in mode.tools
 
 
-def allowed_kinds(r: Recipe) -> set[str]:
-    return ({"edit", "delete"} if r.files else set()) | ({"command", "run"} if r.terminal else set())
+def allowed_kinds(a: ActionDef, mode: ModeDef) -> set[str]:
+    return ({"edit", "delete"} if a.files else set()) | ({"command", "run"} if terminal_on(a, mode) else set())
 
 
-# ---------- routes: the modes ----------
-class RecipeIn(BaseModel):
+# ---------- the old "modes" (one list per project) to modes of actions, once ----------
+async def migrate() -> None:
+    """Before this, every "mode" was what is now an action, and a project had a list of them. A
+    custom one (História, Aprendizado…) becomes a MODE with its instructions as the focus; each
+    project gets the mode of the custom one it had, or Projeto. Runs once; the old data stays."""
+    if await db.mode_scopes.find_one({"key": "migrated_v2"}):
+        return
+    converted: dict[str, str] = {}
+    for d in await db.modes.find({}).to_list(500):
+        key = d.get("key", "")
+        if key in BUILTIN_ACTIONS:
+            if (d.get("instructions") or "").strip() and not await db.actions_defs.find_one({"key": key}):
+                await db.actions_defs.insert_one({"key": key, "instructions": d["instructions"]})
+            continue
+        engine, files, terminal = d.get("engine", "chat"), bool(d.get("files")), bool(d.get("terminal"))
+        acts = ["chat"] + (["plan"] if engine in ("plan", "build") or files else []) + (["build"] if files or terminal or engine == "build" else [])
+        focus = re.sub(r"^MODO [A-ZÁÉÍÓÚÂÊÔÃÕÇ ]+(\([^)]*\))?:\s*", "", (d.get("instructions") or "").strip())
+        tools = [t for t in (d.get("tools") or []) if t in GROUPS and t != "terminal"] + (["terminal"] if terminal else [])
+        m = ModeDef(key=_key(d.get("name") or "modo", "modo"), name=(d.get("name") or "Modo")[:40], tagline=(d.get("tagline") or "")[:90],
+                    icon=d.get("icon") or "Sparkles", color=d.get("color") or "#818cf8", focus=focus[:6000], actions=acts,
+                    tools=tools, template=d.get("template") or "", created_at=d.get("created_at") or now_iso())
+        await db.mode_sets.insert_one(m.model_dump())
+        converted[key] = m.key
+    for p in await db.projects.find({}).to_list(1000):
+        if p.get("mode"):
+            continue
+        old = p.get("modes") or []
+        mine = next((converted[k] for k in old if k in converted), None)
+        await db.projects.update_one({"_id": p["_id"]}, {"$set": {"mode": mine or DEFAULT_MODE}})
+    await db.mode_scopes.insert_one({"key": "migrated_v2", "at": now_iso(), "converted": converted})
+
+
+# ---------- routes: actions ----------
+class ActionIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     tagline: str = Field(default="", max_length=90)
     icon: str = Field(default="Sparkles", max_length=40)
@@ -316,170 +376,232 @@ class RecipeIn(BaseModel):
     terminal: bool = False
     context: bool = True
     ask: bool = False
-    tools: list[str] = []
     approval: str = "plan"
-    requires: list[str] = []
     template: str = ""
 
 
-async def _listing(project_id: Optional[str]) -> dict:
-    recipes = await all_recipes()
-    chosen = await enabled_keys(project_id)
-    on = await on_keys(project_id, recipes)
-    names = {r.key: r.name for r in recipes}
+async def _actions_listing() -> dict:
+    acts = await all_actions()
+    modes = await all_modes()
     return {
-        "project_id": project_id,
-        "chosen": chosen,  # the modes picked for this project (or chat livre), on in the app or not
-        "modes": [{**r.model_dump(), "enabled": r.key in on, "blocked": blocked(r, on, names)} for r in recipes],
-        "templates": [{"key": k, **{f: t.get(f, []) for f in ("name", "tagline", "icon", "color", "engine", "requires")},
+        "actions": [{**a.model_dump(), "modes": [m.name for m in modes if a.key in m.actions]} for a in acts],
+        "templates": [{"key": k, **{f: t[f] for f in ("name", "tagline", "icon", "color", "engine")},
+                       "added": any(a.template == k for a in acts)} for k, t in ACTION_TEMPLATES.items()],
+    }
+
+
+@router.get("/action-defs")
+async def list_actions():
+    return await _actions_listing()
+
+
+@router.post("/action-defs")
+async def create_action(body: ActionIn):
+    a = ActionDef(key=_key(body.name, "acao"), **body.model_dump()).clean()
+    await db.actions_defs.insert_one(a.model_dump())
+    await audit("mode", f"Ação criada: {a.name}")
+    return a.model_dump()
+
+
+@router.post("/action-defs/templates/{tkey}")
+async def add_action_template(tkey: str):
+    t = ACTION_TEMPLATES.get(tkey)
+    if not t:
+        raise HTTPException(404, "Modelo não encontrado")
+    a = ActionDef(key=_key(t["name"], "acao"), template=tkey, **t).clean()
+    await db.actions_defs.insert_one(a.model_dump())
+    return a.model_dump()
+
+
+async def _get_action(key: str) -> ActionDef:
+    a = next((x for x in await all_actions() if x.key == key), None)
+    if not a:
+        raise HTTPException(404, "Ação não encontrada")
+    return a
+
+
+@router.patch("/action-defs/{key}")
+async def update_action(key: str, body: ActionIn):
+    cur = await _get_action(key)
+    data = body.model_dump()
+    if cur.builtin:
+        data["engine"] = cur.engine  # a factory action keeps its base
+    a = ActionDef(**{**cur.model_dump(), **data, "key": key, "builtin": cur.builtin}).clean()
+    if await db.actions_defs.find_one({"key": key}):
+        await db.actions_defs.update_one({"key": key}, {"$set": a.model_dump()})
+    else:
+        await db.actions_defs.insert_one(a.model_dump())
+    return a.model_dump()
+
+
+@router.post("/action-defs/{key}/reset")
+async def reset_action(key: str):
+    if key not in BUILTIN_ACTIONS:
+        raise HTTPException(400, "Só as ações de base voltam ao original")
+    await db.actions_defs.delete_many({"key": key})
+    return BUILTIN_ACTIONS[key].model_dump()
+
+
+@router.delete("/action-defs/{key}")
+async def delete_action(key: str):
+    if key in BUILTIN_ACTIONS:
+        raise HTTPException(400, "As ações de base não podem ser apagadas")
+    if not await db.actions_defs.find_one({"key": key}):
+        raise HTTPException(404, "Ação não encontrada")
+    for m in await all_modes():
+        if key in m.actions and m.actions == [key]:
+            raise HTTPException(409, f"O modo {m.name} só tem esta ação: troque as ações dele antes")
+    await db.actions_defs.delete_many({"key": key})
+    for m in await all_modes():
+        if key in m.actions:
+            await _save_mode(m.model_copy(update={"actions": [k for k in m.actions if k != key]}))
+    return {"ok": True}
+
+
+# ---------- routes: modes ----------
+class ModeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    tagline: str = Field(default="", max_length=90)
+    icon: str = Field(default="Sparkles", max_length=40)
+    color: str = Field(default="#818cf8", pattern=r"^#[0-9a-fA-F]{6}$")
+    focus: str = Field(default="", max_length=6000)
+    actions: list[str] = Field(default=["chat"], max_length=6)
+    tools: list[str] = []
+    template: str = ""
+
+
+async def _save_mode(m: ModeDef) -> ModeDef:
+    if await db.mode_sets.find_one({"key": m.key}):
+        await db.mode_sets.update_one({"key": m.key}, {"$set": m.model_dump()})
+    else:
+        await db.mode_sets.insert_one(m.model_dump())
+    return m
+
+
+async def _modes_listing() -> dict:
+    modes = await all_modes()
+    projects = await db.projects.find({}).to_list(1000)
+    return {
+        "modes": [{**m.model_dump(), "projects": [p.get("name", "") for p in projects if (p.get("mode") or DEFAULT_MODE) == m.key]
+                   + (["chat livre"] if m.key == CHAT_MODE else [])} for m in modes],
+        "templates": [{"key": k, **{f: t[f] for f in ("name", "tagline", "icon", "color", "actions")},
                        "needs": "Precisa do terminal isolado (só no PC)" if k == "hacking" else "",
-                       "added": any(r.template == k for r in recipes)} for k, t in TEMPLATES.items()],
+                       "added": any(m.template == k for m in modes)} for k, t in MODE_TEMPLATES.items()],
     }
 
 
 @router.get("/modes")
-async def list_modes(project_id: Optional[str] = None):
-    return await _listing(project_id or None)
+async def list_modes():
+    return await _modes_listing()
 
 
-def _new_key(name: str) -> str:
-    plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
-    base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:24] or "modo"
-    return f"{base}-{secrets.token_hex(3)}"
+@router.get("/modes/current")
+async def current_mode(project_id: Optional[str] = None):
+    """The mode of a project (or chat livre) with its actions, in order: what the switcher shows."""
+    mode = await mode_of(project_id or None)
+    acts = {a.key: a for a in await all_actions()}
+    return {"mode": mode.model_dump(), "actions": [acts[k].model_dump() for k in mode.actions if k in acts]}
 
 
 @router.post("/modes")
-async def create_mode(body: RecipeIn):
-    r = Recipe(key=_new_key(body.name), **body.model_dump()).clean()
-    await db.modes.insert_one(r.model_dump())
-    await audit("mode", f"Modo criado: {r.name}")
-    return r.model_dump()
+async def create_mode(body: ModeIn):
+    known = {a.key: a for a in await all_actions()}
+    m = ModeDef(key=_key(body.name, "modo"), **body.model_dump()).clean(known)
+    await db.mode_sets.insert_one(m.model_dump())
+    await audit("mode", f"Modo criado: {m.name}")
+    return m.model_dump()
 
 
 @router.post("/modes/templates/{tkey}")
-async def add_template(tkey: str):
-    t = TEMPLATES.get(tkey)
+async def add_mode_template(tkey: str):
+    t = MODE_TEMPLATES.get(tkey)
     if not t:
         raise HTTPException(404, "Modelo não encontrado")
-    r = Recipe(key=_new_key(t["name"]), template=tkey, **t).clean()
-    await db.modes.insert_one(r.model_dump())
-    await audit("mode", f"Modo criado do modelo: {r.name}")
-    return r.model_dump()
+    known = {a.key: a for a in await all_actions()}
+    m = ModeDef(key=_key(t["name"], "modo"), template=tkey, **t).clean(known)
+    await db.mode_sets.insert_one(m.model_dump())
+    return m.model_dump()
 
 
 @router.patch("/modes/{key}")
-async def update_mode(key: str, body: RecipeIn):
-    cur = await get_recipe(key)
+async def update_mode(key: str, body: ModeIn):
+    cur = next((m for m in await all_modes() if m.key == key), None)
     if not cur:
         raise HTTPException(404, "Modo não encontrado")
-    data = body.model_dump()
-    if cur.builtin:
-        data["engine"] = cur.engine  # a factory mode keeps its engine
-    r = Recipe(**{**cur.model_dump(), **data, "key": key, "builtin": cur.builtin}).clean()
-    stored = {k: v for k, v in r.model_dump().items()}
-    if await db.modes.find_one({"key": key}):
-        await db.modes.update_one({"key": key}, {"$set": stored})
-    else:
-        await db.modes.insert_one(stored)
-    return r.model_dump()
-
-
-class ActiveIn(BaseModel):
-    active: bool
-
-
-@router.put("/modes/{key}/active")
-async def set_active(key: str, body: ActiveIn):
-    """On or off in the whole app (the library); which projects use it is kept for when it comes back."""
-    cur = await get_recipe(key)
-    if not cur:
-        raise HTTPException(404, "Modo não encontrado")
-    if await db.modes.find_one({"key": key}):
-        await db.modes.update_one({"key": key}, {"$set": {"active": body.active}})
-    else:
-        await db.modes.insert_one({**cur.model_dump(), "active": body.active})
-    return {"key": key, "active": body.active}
+    known = {a.key: a for a in await all_actions()}
+    m = ModeDef(**{**cur.model_dump(), **body.model_dump(), "key": key, "builtin": cur.builtin}).clean(known)
+    return (await _save_mode(m)).model_dump()
 
 
 @router.post("/modes/{key}/reset")
 async def reset_mode(key: str):
-    """A factory mode back to how it came."""
-    if key not in BUILTINS:
+    if key not in BUILTIN_MODES:
         raise HTTPException(400, "Só os modos de fábrica voltam ao original")
-    await db.modes.delete_many({"key": key})
-    return BUILTINS[key].model_dump()
+    await db.mode_sets.delete_many({"key": key})
+    return BUILTIN_MODES[key].model_dump()
 
 
 @router.delete("/modes/{key}")
 async def delete_mode(key: str):
-    if key in BUILTINS:
+    if key in BUILTIN_MODES:
         raise HTTPException(400, "Os modos de fábrica não podem ser apagados")
-    if not await db.modes.find_one({"key": key}):
+    if not await db.mode_sets.find_one({"key": key}):
         raise HTTPException(404, "Modo não encontrado")
-    await db.modes.delete_many({"key": key})
-    for p in await db.projects.find({}).to_list(500):
-        if key in (p.get("modes") or []):
-            await db.projects.update_one({"_id": p["_id"]}, {"$set": {"modes": [k for k in p["modes"] if k != key]}})
-    doc = await db.mode_scopes.find_one({"key": "free"})
-    if doc and key in (doc.get("enabled") or []):
-        await db.mode_scopes.update_one({"key": "free"}, {"$set": {"enabled": [k for k in doc["enabled"] if k != key]}})
+    await db.mode_sets.delete_many({"key": key})
+    for p in await db.projects.find({"mode": key}).to_list(1000):
+        await db.projects.update_one({"_id": p["_id"]}, {"$set": {"mode": DEFAULT_MODE}})
     return {"ok": True}
 
 
-class ScopeIn(BaseModel):
-    project_id: Optional[str] = None
-    enabled: list[str] = Field(max_length=60)
-
-
-async def save_scope(project_id: Optional[str], enabled: list[str]) -> list[str]:
-    known = {r.key for r in await all_recipes()}
-    keys = [k for k in dict.fromkeys(enabled) if k in known]
-    if project_id:
-        await get_project(project_id)
-        await db.projects.update_one({"_id": oid(project_id)}, {"$set": {"modes": keys}})
-    elif await db.mode_scopes.find_one({"key": "free"}):
-        await db.mode_scopes.update_one({"key": "free"}, {"$set": {"enabled": keys}})
-    else:
-        await db.mode_scopes.insert_one({"key": "free", "enabled": keys})
-    return keys
-
-
-@router.put("/modes/scope")
-async def put_scope(body: ScopeIn):
-    await save_scope(body.project_id or None, body.enabled)
-    return await _listing(body.project_id or None)
+async def set_project_mode(project_id: str, key: str) -> str:
+    if key not in {m.key for m in await all_modes()}:
+        raise HTTPException(400, "Modo desconhecido")
+    await db.projects.update_one({"_id": oid(project_id)}, {"$set": {"mode": key}})
+    return key
 
 
 class DraftIn(BaseModel):
     description: str = Field(min_length=3, max_length=1500)
+    kind: str = "mode"  # mode | action
 
 
-DRAFT_PROMPT = """O usuário quer um novo MODO de trabalho para a assistente Lumna (um app de IA pessoal). Monte a receita.
-Responda SOMENTE com um objeto JSON, sem texto extra, com os campos:
-{"name": "até 3 palavras", "tagline": "frase curta", "icon": "um ícone lucide (ex.: BookOpen, GraduationCap, Lightbulb, Code2, Music, Dumbbell, Languages, Sparkles)",
- "color": "#rrggbb", "engine": "chat|plan|build", "instructions": "como a Lumna deve agir neste modo, em português, 3 a 8 linhas",
- "files": true|false, "terminal": true|false, "context": true|false, "ask": true|false, "tools": ["android","pc","web","lights","reminders","terminal"], "approval": "plan|file"}
-Regras: engine "chat" para conversa, "plan" para planejamento estruturado, "build" só se o modo programa/executa coisas.
-files=true se o modo precisa guardar coisas em arquivos do projeto (textos, notas, código). terminal=true só para programação.
-tools: só as ferramentas de que o modo realmente precisa. ask=true se o modo se beneficia de perguntar com opções (planejar, escolher rumos, quizzes)."""
+DRAFT_MODE = """O usuário quer um novo MODO de trabalho para a assistente Lumna (um app de IA pessoal). Um modo é um foco
+(instruções que valem para tudo) mais um conjunto de ações: "chat" (conversa e perguntas), "plan" (plano com aprovação)
+e "build" (constrói o plano aprovado: arquivos e terminal; exige "plan").
+Responda SOMENTE com um objeto JSON, sem texto extra:
+{"name": "até 3 palavras", "tagline": "categoria curta", "icon": "um ícone lucide (ex.: BookOpen, GraduationCap, Lightbulb, Code2, Music, Dumbbell, Languages, Sparkles)",
+ "color": "#rrggbb", "focus": "o foco do modo, em português, 3 a 8 linhas", "actions": ["chat", "plan", "build"],
+ "tools": ["android","pc","web","lights","reminders","terminal"]}
+Regras: só "build" se o modo cria arquivos ou código; "terminal" só para programação; tools só as necessárias."""
+DRAFT_ACTION = """O usuário quer uma nova AÇÃO para a assistente Lumna, feita a partir de uma ação de base: "chat" (conversa),
+"plan" (plano com aprovação) ou "build" (constrói: arquivos e terminal). Responda SOMENTE com um objeto JSON, sem texto extra:
+{"name": "até 2 palavras", "tagline": "o que ela faz, curto", "icon": "um ícone lucide", "color": "#rrggbb", "engine": "chat|plan|build",
+ "instructions": "como a Lumna age nesta ação, 2 a 6 linhas", "files": true|false, "terminal": true|false, "context": true|false, "ask": true|false}"""
 
 
 @router.post("/modes/draft")
-async def draft_mode(body: DraftIn):
+async def draft(body: DraftIn):
     provider, model = await resolve("planner")
-    raw = await complete(provider, model, [{"role": "system", "content": DRAFT_PROMPT}, {"role": "user", "content": body.description}])
+    prompt = DRAFT_ACTION if body.kind == "action" else DRAFT_MODE
+    raw = await complete(provider, model, [{"role": "system", "content": prompt}, {"role": "user", "content": body.description}])
     m = re.search(r"\{.*\}", raw, re.S)
     try:
         d = json.loads(m.group(0)) if m else {}
     except json.JSONDecodeError:
         d = {}
     if not isinstance(d, dict) or not d.get("name"):
-        raise HTTPException(502, "A Emma não conseguiu montar o modo; tente descrever de outro jeito")
+        raise HTTPException(502, "A Emma não conseguiu montar; tente descrever de outro jeito")
     try:
-        r = Recipe(key="draft", **{k: v for k, v in d.items() if k in RecipeIn.model_fields}).clean()
+        if body.kind == "action":
+            a = ActionDef(key="draft", **{k: v for k, v in d.items() if k in ActionIn.model_fields}).clean()
+            return {k: v for k, v in a.model_dump().items() if k in ActionIn.model_fields}
+        known = {a.key: a for a in await all_actions()}
+        mo = ModeDef(key="draft", **{k: v for k, v in d.items() if k in ModeIn.model_fields}).clean(known)
+        return {k: v for k, v in mo.model_dump().items() if k in ModeIn.model_fields}
+    except HTTPException:
+        raise
     except Exception:
-        raise HTTPException(502, "A receita veio incompleta; tente de novo")
-    return {k: v for k, v in r.model_dump().items() if k in RecipeIn.model_fields}
+        raise HTTPException(502, "Veio incompleto; tente de novo")
 
 
 # ---------- routes: approving a whole plan ----------

@@ -95,7 +95,7 @@ class ChatIn(BaseModel):
     content: str = ""
     attachments: list[str] = Field(default=[], max_length=6)
     mode: str = "chat"
-    mode_id: Optional[str] = Field(default=None, max_length=60)  # a mode recipe (modes.py); without it, as before
+    mode_id: Optional[str] = Field(default=None, max_length=60)  # the action (modes.py) of the project's mode; without it, as before
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
@@ -288,8 +288,11 @@ async def chat(sid: str, body: ChatIn):
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "Mensagem vazia")
     mode = body.mode if body.mode in MODES else "chat"
-    # A mode recipe (when the page names one and it is on here): its engine, instructions, tools and files.
-    recipe = await modes.usable(body.mode_id, session.project_id) if body.mode_id and mode != "workspace" else None
+    # The action asked for, in the project's mode (modes.py): its base, instructions and files; the
+    # mode's focus and tools. From the Workspace too: the open file goes along with a build action.
+    picked = await modes.turn(body.mode_id, session.project_id, "build" if mode == "workspace" else mode) if body.mode_id else None
+    recipe, mode_def = picked if picked else (None, None)
+    in_workspace = mode == "workspace"
     if recipe:
         mode = recipe.engine
     use_rag = body.use_rag and (recipe is None or recipe.context)
@@ -324,7 +327,7 @@ async def chat(sid: str, body: ChatIn):
             memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
         if use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
-        if body.active_file and mode == "workspace":
+        if body.active_file and (mode in ("workspace", "build") or in_workspace):
             try:
                 active = wr.read_file(project.folder, body.active_file)
             except HTTPException:
@@ -332,7 +335,7 @@ async def chat(sid: str, body: ChatIn):
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     system = build_system(settings, project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
-    if recipe and (extra := modes.prompt_extra(recipe, mode, bool(project))):
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project))):
         system += "\n\n" + extra
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
     max_tokens = None
@@ -364,7 +367,7 @@ async def chat(sid: str, body: ChatIn):
     if not project:
         tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
     if recipe:
-        tool_list = [t for t in tool_list if modes.allowed_tool(recipe, t.name, t.where)]
+        tool_list = [t for t in tool_list if modes.allowed_tool(mode_def, recipe, t.name, t.where)]
     # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
@@ -627,7 +630,7 @@ async def chat(sid: str, body: ChatIn):
         am.id = str(r.inserted_id)
         actions = []
         if project and (mode in ("build", "workspace") or (recipe and recipe.files)):
-            actions = await _create_actions(project, sid, am.id, text, modes.allowed_kinds(recipe) if recipe else None)
+            actions = await _create_actions(project, sid, am.id, text, modes.allowed_kinds(recipe, mode_def) if recipe else None)
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).
