@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { useLook } from "@/lib/modeLook";
+import { speakable } from "@/lib/speakable";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
 import { MessageItem } from "./MessageItem";
@@ -15,7 +16,7 @@ import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
-import type { Action, Message, Mode } from "@/lib/types";
+import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
@@ -159,6 +160,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     reader.current = voice;
     readingSession.current = sid ?? null;
     let spoken = 0; // how much of the answer was handed to the voice
+    const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
@@ -167,7 +169,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
         } else if (ev.type === "delta") {
           patchTmp((x) => ({ ...x, content: x.content + ev.content }));
-          voice?.push(ev.content);
+          const words = say(ev.content);
+          if (words) voice?.push(words);
           spoken += ev.content.length;
         }
         else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));  // (a cut tool call: not re-read)
@@ -192,7 +195,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
           runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
-          if (voice && !spoken && ev.message.content.trim()) voice.push(ev.message.content);
+          if (voice && !spoken && ev.message.content.trim()) voice.push(speakable()(ev.message.content));
           voice?.finish();
           if (ev.actions.length) {
             bumpActions();
@@ -221,6 +224,14 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     setQueuedPrompt(null);
     send(q.content, { mode: q.mode, skill_id: q.skill_id });
   }, [queuedPrompt, busy, send, setQueuedPrompt]);
+
+  // A card of questions answered: marked on her message, and the answers go as the next message.
+  const answer = async (msg: Message, answers: AskAnswer[]) => {
+    setMessages((prev) => prev.map((x) => (x.id === msg.id ? { ...x, answers } : x)));
+    api.post(`/messages/${msg.id}/answers`, { answers }).catch(() => {});
+    const text = answers.map((a, n) => `${answers.length > 1 ? `${n + 1}. ` : ""}${a.question}\n→ ${[...a.choices, a.other].filter(Boolean).join("; ")}`).join("\n\n");
+    send(`Minhas respostas:\n\n${text}`, { mode: msg.mode, mode_id: msg.mode_id ?? undefined });
+  };
 
   // Actions on the last turn: edit/retry the last user message, regenerate the answer after it.
   const lastUser = messages.map((x) => x.role).lastIndexOf("user");
@@ -253,7 +264,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (
               <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
-                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))}
+                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))} onAnswer={busy ? undefined : answer}
                   turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
               </div>
             ))}

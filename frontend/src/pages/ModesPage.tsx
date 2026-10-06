@@ -24,10 +24,10 @@ const ENGINES: Record<Engine, { label: string; hint: string }> = {
 };
 const TOOLS: Record<string, string> = { android: "Android", pc: "PC", web: "Web", lights: "Lâmpadas", reminders: "Lembretes" };
 const COLORS = ["#818cf8", "#34d399", "#fbbf24", "#f472b6", "#22d3ee", "#a78bfa", "#fb7185", "#facc15", "#94a3b8"];
-const FIELDS = ["name", "tagline", "icon", "color", "engine", "instructions", "files", "terminal", "context", "tools", "approval", "requires", "template"] as const;
+const FIELDS = ["name", "tagline", "icon", "color", "engine", "instructions", "files", "terminal", "context", "ask", "tools", "approval", "requires", "template"] as const;
 type Draft = Pick<ModeRecipe, (typeof FIELDS)[number]>;
 const pick = (r: Partial<ModeRecipe>): Draft => Object.fromEntries(FIELDS.map((f) => [f, (r as any)[f]])) as Draft;
-const BLANK: Draft = { name: "", tagline: "", icon: "Sparkles", color: "#f472b6", engine: "chat", instructions: "", files: false, terminal: false, context: true, tools: [], approval: "plan", requires: [], template: "" };
+const BLANK: Draft = { name: "", tagline: "", icon: "Sparkles", color: "#f472b6", engine: "chat", instructions: "", files: false, terminal: false, context: true, ask: false, tools: [], approval: "plan", requires: [], template: "" };
 
 const Chip = ({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "amber" }) => (
   <span className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-[11px] border ${tone === "amber" ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-slate-800 bg-slate-900/70 text-slate-400"}`}>{children}</span>
@@ -194,6 +194,7 @@ export default function ModesPage() {
                     {m.files && <Chip>Arquivos · {m.approval === "plan" ? "pelo plano" : "por arquivo"}</Chip>}
                     {m.terminal && <Chip>Terminal</Chip>}
                     {m.context && <Chip>Contexto</Chip>}
+                    {m.ask && <Chip>Perguntas</Chip>}
                     {m.tools.filter((t) => TOOLS[t]).map((t) => <Chip key={t}>{TOOLS[t]}</Chip>)}
                     {m.requires.map((r) => <Chip key={r}><Lock className="w-3 h-3" /> depende de {names[r] ?? r}</Chip>)}
                   </div>
@@ -363,11 +364,12 @@ function ModeEditor({ start, modes, onClose, onSave }: {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">O que ela pode mexer</label>
-            <div className="grid grid-cols-3 gap-1.5">
+            <label className="text-xs text-slate-400">O que ela pode fazer</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               <Toggle on={d.files} label="Arquivos" hint="criar e editar no projeto" onClick={() => set({ files: !d.files })} testid="mode-cap-files" />
               <Toggle on={d.terminal} label="Terminal" hint="comandos e apps (sandbox)" onClick={() => set({ terminal: !d.terminal })} testid="mode-cap-terminal" />
               <Toggle on={d.context} label="Contexto" hint="RAG e memórias do projeto" onClick={() => set({ context: !d.context })} testid="mode-cap-context" />
+              <Toggle on={d.ask} label="Perguntas" hint="termina com um cartão de escolhas" onClick={() => set({ ask: !d.ask })} testid="mode-cap-ask" />
             </div>
           </div>
 

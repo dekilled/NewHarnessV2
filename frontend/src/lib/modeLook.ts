@@ -30,6 +30,7 @@ export const lookOf = (mode: Mode, recipe?: ModeRecipe | null): Look => {
       { label: recipe.files ? (recipe.approval === "plan" ? "Arquivos · pelo plano" : "Arquivos · por arquivo") : "Arquivos", ok: recipe.files },
       { label: "Terminal", ok: recipe.terminal },
       { label: "Contexto do projeto", ok: recipe.context },
+      { label: "Perguntas", ok: recipe.ask },
     ],
     suggestions: recipe.builtin && own ? own.suggestions : SUGGESTIONS[recipe.template] ?? [],
   };

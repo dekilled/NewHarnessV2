@@ -131,3 +131,46 @@ def test_off_mode_falls_back(api, project):
         assert meta["mode_id"] is None and done["actions"] == []  # off here: plain chat, no files
     finally:
         api.delete(f"{API}/modes/{h['key']}")
+
+
+def test_story_mode_questions_card(api, project):
+    h = api.post(f"{API}/modes/templates/historia").json()
+    pid = project["id"]
+    try:
+        assert h["ask"] is True
+        api.put(f"{API}/modes/scope", json={"project_id": pid, "enabled": ["chat", h["key"]]})
+        sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "chat"}).json()["id"]
+        card = {"questions": [
+            {"question": "Como ela descobre?", "options": [{"label": "Sozinha", "description": "mistério"}, {"label": "Pelo avô"}, {"label": "A"}, {"label": "B"}, {"label": "excesso"}]},
+            {"question": "Sentimentos?", "multiple": True, "options": ["Medo", "Esperança"]},
+            {"question": "Só uma opção não vale", "options": [{"label": "x"}]},
+            {"question": "Tamanho?", "options": [{"label": "Curto"}, {"label": "Longo"}]},
+            {"question": "Quarta pergunta sobra", "options": [{"label": "a"}, {"label": "b"}]},
+        ]}
+        meta, done = chat(api, sid, "ECOA:Preciso de duas decisões.\n<<<HARNESS:ASK>>>\n" + json.dumps(card, ensure_ascii=False) + "\n<<<END>>>",
+                          mode="chat", mode_id=h["key"])
+        msg = done["message"]
+        if "Preciso" not in msg["content"]:
+            pytest.skip("o provider não devolveu o texto (precisa do fake com ECOA)")
+        assert "HARNESS" not in msg["content"] and msg["content"] == "Preciso de duas decisões."
+        qs = msg["questions"]
+        assert [q["question"] for q in qs] == ["Como ela descobre?", "Sentimentos?", "Tamanho?"]
+        assert len(qs[0]["options"]) == 4 and qs[1]["multiple"] and qs[1]["options"][0]["label"] == "Medo"
+        r = api.post(f"{API}/messages/{msg['id']}/answers", json={"answers": [{"question": "Como ela descobre?", "choices": ["Pelo avô"], "other": ""}]})
+        assert r.status_code == 200
+        saved = next(m for m in api.get(f"{API}/sessions/{sid}/messages").json() if m["id"] == msg["id"])
+        assert saved["answers"][0]["choices"] == ["Pelo avô"]
+    finally:
+        api.delete(f"{API}/modes/{h['key']}")
+
+
+def test_questions_only_in_modes_that_ask(api, project):
+    pid = project["id"]
+    api.put(f"{API}/modes/scope", json={"project_id": pid, "enabled": ["chat", "plan", "build"]})
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "chat"}).json()["id"]
+    block = '<<<HARNESS:ASK>>>\n{"questions": [{"question": "Q?", "options": [{"label": "a"}, {"label": "b"}]}]}\n<<<END>>>'
+    _, done = chat(api, sid, "ECOA:" + block, mode="chat", mode_id="chat")  # Chat doesn't ask: left as is
+    assert done["message"]["questions"] == []
+    _, done = chat(api, sid, "ECOA:Antes do plano:\n" + block, mode="plan", mode_id="plan")
+    if "Antes" in done["message"]["content"]:
+        assert len(done["message"]["questions"]) == 1

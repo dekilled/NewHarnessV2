@@ -1,4 +1,8 @@
 export type Mode = "chat" | "plan" | "build" | "workspace";
+/** A card of questions she ends an answer with (backend modes.extract_questions). */
+export type AskOption = { label: string; description?: string };
+export type AskQuestion = { question: string; context?: string; options: AskOption[]; multiple?: boolean };
+export type AskAnswer = { question: string; choices: string[]; other: string };
 export type MemoryKind = "preference" | "decision" | "fact";
 
 export interface Project {
@@ -28,6 +32,7 @@ export interface ModeRecipe {
   files: boolean;
   terminal: boolean;
   context: boolean;
+  ask: boolean;
   tools: string[];
   approval: "plan" | "file";
   requires: string[];
@@ -67,6 +72,8 @@ export interface Message {
   mode_id?: string | null;
   plan?: boolean;
   plan_status?: string;
+  questions?: AskQuestion[];
+  answers?: AskAnswer[] | null;
   model?: string;
   provider?: string;
   task?: string;

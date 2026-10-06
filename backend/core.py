@@ -212,6 +212,8 @@ class Message(BaseDocument):
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)
     plan_status: str = ""  # executed | rejected | undone
+    questions: list[dict] = []  # the card of questions she ended with (modes.extract_questions)
+    answers: Optional[list[dict]] = None  # what the user picked: [{question, choices, other}]
     created_at: str = Field(default_factory=now_iso)
 
 

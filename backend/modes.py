@@ -60,6 +60,7 @@ class Recipe(BaseModel):
     files: bool = False      # create / edit / delete project files (as actions)
     terminal: bool = False   # propose commands and apps (COMMAND / RUN) and read the terminal
     context: bool = True     # the project's RAG and memories
+    ask: bool = False        # may end an answer with a card of questions (ASK block; see extract_questions)
     tools: list[str] = list(GROUPS)
     approval: str = "plan"   # file changes: the whole plan at once, or file by file
     requires: list[str] = []
@@ -83,15 +84,15 @@ BUILTINS: dict[str, Recipe] = {
     "chat": Recipe(key="chat", name="Chat", tagline="Conversa e raciocínio", icon="MessageSquare", color="#818cf8",
                    engine="chat", builtin=True),
     "plan": Recipe(key="plan", name="Planejar", tagline="Arquitetura e specs", icon="Compass", color="#34d399",
-                   engine="plan", builtin=True),
+                   engine="plan", ask=True, builtin=True),
     "build": Recipe(key="build", name="Construir", tagline="Geração e execução", icon="Cpu", color="#fbbf24",
-                    engine="build", files=True, terminal=True, builtin=True),
+                    engine="build", files=True, terminal=True, ask=True, builtin=True),
 }
 
 TEMPLATES: dict[str, dict] = {
     "historia": dict(
         name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6", engine="chat",
-        files=True, terminal=False, context=True, tools=[], approval="plan",
+        files=True, terminal=False, context=True, ask=True, tools=[], approval="plan",
         instructions=(
             "MODO HISTÓRIA: você é a parceira de escrita do usuário, numa história que é DELE.\n"
             "- A história vive em arquivos Markdown do projeto: `historia/bible.md` (premissa, tom, regras do mundo), "
@@ -105,7 +106,7 @@ TEMPLATES: dict[str, dict] = {
             "tempo acompanham o que mudou na mesma resposta.")),
     "aprendizado": dict(
         name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
-        engine="chat", files=True, terminal=False, context=True, tools=["web"], approval="plan",
+        engine="chat", files=True, terminal=False, context=True, ask=True, tools=["web"], approval="plan",
         instructions=(
             "MODO APRENDIZADO: você é a professora particular do usuário no assunto que ele escolheu.\n"
             "- Comece descobrindo o que ele já sabe e o objetivo dele; monte uma trilha curta em `aprendizado/trilha.md` "
@@ -117,14 +118,14 @@ TEMPLATES: dict[str, dict] = {
             "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")),
     "ideias": dict(
         name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
-        engine="plan", files=False, terminal=False, context=True, tools=["web"], approval="plan",
+        engine="plan", files=False, terminal=False, context=True, ask=True, tools=["web"], approval="plan",
         instructions=(
             "MODO IDEIAS: brainstorm em rodadas. 1) divergir: muitas ideias rápidas, sem julgar; 2) agrupar por tema; "
             "3) escolher com o usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma (para quem é, o que precisa, "
             "o primeiro passo). Não feche cedo demais.")),
     "codigo": dict(
         name="Código", tagline="Código e projeto", icon="Code2", color="#22d3ee", engine="build",
-        files=True, terminal=True, context=True, tools=["web", "terminal"], approval="plan", requires=["build"],
+        files=True, terminal=True, context=True, ask=True, tools=["web", "terminal"], approval="plan", requires=["build"],
         instructions="MODO CÓDIGO: explique o código antes de mudá-lo, mantenha o estilo do projeto e prefira mudanças pequenas e verificáveis."),
     "hacking": dict(
         name="Hacking", tagline="Segurança e laboratório", icon="Bug", color="#fb7185", engine="build",
@@ -144,6 +145,8 @@ OLD_TAGLINES = {"historia": "Personagens, mundo e capítulos", "aprendizado": "E
 
 def _stored(d: dict) -> Recipe:
     r = Recipe(**{k: v for k, v in d.items() if k != "_id"})
+    if "ask" not in d and r.template in TEMPLATES:
+        r.ask = TEMPLATES[r.template].get("ask", False)  # added before questions existed: as its template
     if r.template in TEMPLATES and r.tagline == OLD_TAGLINES.get(r.template):
         r.tagline = TEMPLATES[r.template]["tagline"]
     return r
@@ -158,6 +161,8 @@ async def all_recipes() -> list[Recipe]:
         d = stored.pop(key, None)
         if d and key == "build" and d.get("tagline") == "Executa o plano e reporta":
             d = {**d, "tagline": base.tagline}
+        if d and "ask" not in d:
+            d = {**d, "ask": base.ask}
         out.append(Recipe(**{**base.model_dump(), **{k: v for k, v in (d or {}).items() if k not in ("_id", "key", "builtin", "engine")}}) if d else base)
     out += sorted((_stored(d) for d in stored.values()), key=lambda r: r.created_at)
     return out
@@ -207,6 +212,20 @@ Regras: caminhos relativos à raiz do projeto (sem o nome da pasta do projeto); 
 PLAN_NOTE = """APROVAÇÃO PELO PLANO: as mudanças de arquivo desta resposta formam UM plano que o usuário aprova de uma vez; depois de aprovado, todos os arquivos são gravados em sequência. Então comece com um plano curto (quais arquivos e por quê), depois escreva todos os blocos, na ordem em que devem ser aplicados."""
 
 
+ASK_WHEN = {
+    "plan": "Antes de montar um plano, se faltar informação que muda o plano (objetivo, público, prazo, restrições), pergunte primeiro em vez de supor.",
+    "build": "Quando houver mais de um caminho de código razoável (biblioteca, arquitetura, escopo) e a escolha for do usuário, pergunte antes de propor as mudanças.",
+    "chat": "Quando houver uma escolha importante que é do usuário (um rumo, uma preferência, um nível), ofereça as opções em vez de decidir por ele.",
+}
+ASK_RULES = """PERGUNTAS COM OPÇÕES: {when}
+Para perguntar, termine a resposta com UM bloco (no máximo um por resposta), depois de uma frase curta dizendo por que precisa saber:
+<<<HARNESS:ASK>>>
+{{"questions": [{{"question": "pergunta curta", "context": "por que isso importa (opcional)", "multiple": false,
+  "options": [{{"label": "opção curta", "description": "o que muda se escolher esta"}}]}}]}}
+<<<END>>>
+Regras: de 1 a 3 perguntas; de 2 a 4 opções cada, diferentes de verdade entre si; "multiple": true só quando faz sentido escolher várias. O usuário sempre pode escrever outra resposta. Não pergunte o que dá para decidir sozinha nem o que ele já disse. Depois do bloco não escreva mais nada: a resposta dele vem na próxima mensagem. Quando perguntar, não proponha mudanças de arquivo na mesma resposta."""
+
+
 def prompt_extra(r: Recipe, engine: str, has_project: bool) -> str:
     parts = []
     if not r.builtin or r.instructions:
@@ -224,7 +243,45 @@ def prompt_extra(r: Recipe, engine: str, has_project: bool) -> str:
             parts.append(PLAN_NOTE)
     elif r.files:
         parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
+    if r.ask:
+        parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
     return "\n\n".join(parts)
+
+
+ASK_RE = re.compile(r"<<<HARNESS:ASK>>>\s*(.*?)\s*<<<END>>>", re.S)
+
+
+def _clip(v, n: int) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def extract_questions(text: str) -> tuple[str, list[dict]]:
+    """The answer without its ASK block, and the questions in it (up to 3, 2 to 4 options each).
+    A block that can't be read is left out of the text all the same: raw JSON helps nobody."""
+    m = ASK_RE.search(text)
+    if not m:
+        return text, []
+    clean = (text[:m.start()] + text[m.end():]).strip()
+    raw = m.group(1).strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return clean, []
+    items = data.get("questions") if isinstance(data, dict) else data
+    out = []
+    for q in items if isinstance(items, list) else []:
+        if not isinstance(q, dict) or not _clip(q.get("question"), 200):
+            continue
+        opts = [{"label": _clip(o.get("label") if isinstance(o, dict) else o, 120), "description": _clip(o.get("description"), 240) if isinstance(o, dict) else ""}
+                for o in (q.get("options") or [])][:4]
+        opts = [o for o in opts if o["label"]]
+        if len(opts) < 2:
+            continue
+        out.append({"question": _clip(q["question"], 200), "context": _clip(q.get("context"), 300), "multiple": bool(q.get("multiple")), "options": opts})
+        if len(out) == 3:
+            break
+    return clean, out
 
 
 def allowed_tool(r: Recipe, name: str, where: str) -> bool:
@@ -251,6 +308,7 @@ class RecipeIn(BaseModel):
     files: bool = False
     terminal: bool = False
     context: bool = True
+    ask: bool = False
     tools: list[str] = []
     approval: str = "plan"
     requires: list[str] = []
@@ -374,10 +432,10 @@ DRAFT_PROMPT = """O usuário quer um novo MODO de trabalho para a assistente Lum
 Responda SOMENTE com um objeto JSON, sem texto extra, com os campos:
 {"name": "até 3 palavras", "tagline": "frase curta", "icon": "um ícone lucide (ex.: BookOpen, GraduationCap, Lightbulb, Code2, Music, Dumbbell, Languages, Sparkles)",
  "color": "#rrggbb", "engine": "chat|plan|build", "instructions": "como a Lumna deve agir neste modo, em português, 3 a 8 linhas",
- "files": true|false, "terminal": true|false, "context": true|false, "tools": ["android","pc","web","lights","reminders","terminal"], "approval": "plan|file"}
+ "files": true|false, "terminal": true|false, "context": true|false, "ask": true|false, "tools": ["android","pc","web","lights","reminders","terminal"], "approval": "plan|file"}
 Regras: engine "chat" para conversa, "plan" para planejamento estruturado, "build" só se o modo programa/executa coisas.
 files=true se o modo precisa guardar coisas em arquivos do projeto (textos, notas, código). terminal=true só para programação.
-tools: só as ferramentas de que o modo realmente precisa."""
+tools: só as ferramentas de que o modo realmente precisa. ask=true se o modo se beneficia de perguntar com opções (planejar, escolher rumos, quizzes)."""
 
 
 @router.post("/modes/draft")
@@ -472,3 +530,25 @@ async def undo_plan(mid: str):
     await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_status": "undone"}})
     await audit("action", f"Plano desfeito: {undone} arquivos" + (f" ({len(kept)} mudaram depois e ficaram)" if kept else ""), p.id, message_id=mid)
     return {"actions": [a.out() for a in acts], "undone": undone, "kept": kept}
+
+
+# ---------- routes: answering a card of questions ----------
+class AnswerIn(BaseModel):
+    question: str = Field(max_length=300)
+    choices: list[str] = Field(default=[], max_length=4)
+    other: str = Field(default="", max_length=1000)
+
+
+class AnswersIn(BaseModel):
+    answers: list[AnswerIn] = Field(min_length=1, max_length=3)
+
+
+@router.post("/messages/{mid}/answers")
+async def save_answers(mid: str, body: AnswersIn):
+    """Marks the card answered (it shows what was picked); the answers themselves go as the next message."""
+    msg = await db.messages.find_one({"_id": oid(mid)})
+    if not msg or not msg.get("questions"):
+        raise HTTPException(404, "Perguntas não encontradas")
+    answers = [a.model_dump() for a in body.answers]
+    await db.messages.update_one({"_id": oid(mid)}, {"$set": {"answers": answers}})
+    return {"answers": answers}

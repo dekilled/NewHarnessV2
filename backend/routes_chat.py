@@ -618,7 +618,10 @@ async def chat(sid: str, body: ChatIn):
             yield sse({"type": "error", "error": msg})
             if not text and not trail:
                 return
-        am = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        questions: list[dict] = []
+        if recipe and recipe.ask:
+            text, questions = modes.extract_questions(text)  # the card goes apart from the text
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)

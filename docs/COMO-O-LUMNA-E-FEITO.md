@@ -274,6 +274,16 @@ Quais modos ficam ligados é guardado por projeto (`projects.modes`) e para o ch
   - Comandos continuam com card próprio.
   - "Desfazer o plano" (`/plans/{id}/undo`) volta cada arquivo ao conteúdo que a ação guardou antes de gravar. Um arquivo que mudou de novo depois fica como está, e o app avisa.
 
+### Perguntas com opções (cartão de slides)
+
+Os modos com a capacidade **Perguntas** ligada podem terminar a resposta com um bloco `<<<HARNESS:ASK>>>` em JSON. Saem ligados de fábrica: Planejar, Construir, História, Aprendizado, Ideias e Código.
+
+- **No backend:** `modes.extract_questions` tira o bloco do texto e guarda em `message.questions`, com no máximo 3 perguntas e de 2 a 4 opções cada.
+- **No app:** a página mostra o cartão em slides (`QuestionCard.tsx`), com uma pergunta por tela e o campo "Outra resposta".
+- **Ao enviar:** as respostas são marcadas na mensagem (`POST /api/messages/{id}/answers`) e seguem como a próxima mensagem, no mesmo modo.
+- **Fora do loop:** não é uma ferramenta e não passa pelo loop. Funciona com qualquer modelo, sem o Modo Full, e o cartão fica no histórico para responder depois.
+- **Na voz:** ela nunca lê os blocos especiais (`lib/speakable.ts`).
+
 ## O que o projeto NÃO usa (e já pareceu que usava)
 
 | Não usa | Usa no lugar |

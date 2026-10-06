@@ -5,6 +5,7 @@ import { useLookFor } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
+import { QuestionCard, type AskAnswer } from "./QuestionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
@@ -164,8 +165,10 @@ function split(content: string): Part[] {
 const hardBreaks = (text: string) =>
   text.split(/(```[\s\S]*?(?:```|$))/g).map((chunk, i) => (i % 2 ? chunk : chunk.replace(/(?<!\n)\n(?!\n)/g, "  \n"))).join("");
 
-export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
+export const MessageItem = ({ msg, actions, onAction, projectId, turn, onAnswer }: {
   msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string; turn?: TurnActions;
+  /** Answers to the card of questions this message ended with (they go as the next message). */
+  onAnswer?: (msg: Message, answers: AskAnswer[]) => void;
 }) => {
   const [editing, setEditing] = useState(false);
   const m = MODES[msg.mode] || MODES.chat;
@@ -198,7 +201,9 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
     );
   }
 
-  const parts = split(msg.content);
+  // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
+  const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
+  const parts = split(msg.content.replace(/<<<HARNESS:ASK>>>[\s\S]*?(<<<END>>>|$)/g, ""));
   return (
     <div className="group rise pl-4 border-l-2" style={{ borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
@@ -238,8 +243,12 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn }: {
             </div>
           );
         })}
+        {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
         {msg.streaming && msg.content && <span className="caret" />}
       </div>
+      {!!msg.questions?.length && !msg.streaming && (
+        <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
+      )}
       {msg.plan && !msg.streaming && (
         <PlanCard messageId={msg.id} actions={(msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean)} onAction={onAction} />
       )}
