@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
-import { useLookFor } from "@/lib/modeLook";
+import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
@@ -10,7 +10,7 @@ import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import { ToolTrail } from "./ToolTrail";
-import type { Action, Message } from "@/lib/types";
+import type { Action, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
 import { FileChip, FileViewer } from "@/components/common/FileViewer";
@@ -165,18 +165,21 @@ function split(content: string): Part[] {
 const hardBreaks = (text: string) =>
   text.split(/(```[\s\S]*?(?:```|$))/g).map((chunk, i) => (i % 2 ? chunk : chunk.replace(/(?<!\n)\n(?!\n)/g, "  \n"))).join("");
 
-export const MessageItem = ({ msg, actions, onAction, projectId, turn, onAnswer }: {
+type ItemProps = {
   msg: Message; actions: Record<string, Action>; onAction: (a: Action) => void; projectId?: string; turn?: TurnActions;
+  /** From the page, not the app context: a context change (sessions, panels…) would redraw every message. */
+  sessionId?: string | null; recipes?: ModeRecipe[];
   /** Answers to the card of questions this message ended with (they go as the next message). */
   onAnswer?: (msg: Message, answers: AskAnswer[]) => void;
-}) => {
+};
+
+const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes }: ItemProps) => {
   const [editing, setEditing] = useState(false);
   const m = MODES[msg.mode] || MODES.chat;
   const [saving, setSaving] = useState(false);
   const [cite, setCite] = useState<number | null>(null);
-  const { activeSessionId } = useApp();
   // The mode it was written in (a recipe from the Modos page): its name and color.
-  const look = useLookFor(msg.mode, msg.mode_id);
+  const look = lookOf(msg.mode, msg.mode_id ? recipes?.find((r) => r.key === msg.mode_id) : null);
 
   if (msg.role === "user") {
     return (
@@ -225,7 +228,7 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn, onAnswer 
         )}
       </div>
       <Attachments ids={msg.attachments} />
-      <ToolTrail tools={msg.tools} sessionId={activeSessionId} />
+      <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />
       <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
@@ -273,3 +276,12 @@ export const MessageItem = ({ msg, actions, onAction, projectId, turn, onAnswer 
     </div>
   );
 };
+
+// A finished message draws once: while an answer streams in, only that one changes (msg is a new
+// object) and the rest of the conversation is left alone. Of the actions, only its own matter.
+const same = (a: ItemProps, b: ItemProps) =>
+  a.msg === b.msg && a.onAction === b.onAction && a.projectId === b.projectId && a.turn === b.turn && a.onAnswer === b.onAnswer &&
+  a.sessionId === b.sessionId && a.recipes === b.recipes &&
+  (a.msg.action_ids ?? []).every((id) => a.actions[id] === b.actions[id]);
+
+export const MessageItem = memo(MessageItemView, same);

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remindersChanged } from "@/lib/reminders";
 import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
@@ -19,7 +19,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, recipes, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -128,6 +128,17 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     const n = ++tmpSeq.current;
     const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
     const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
+    // The text that streams in is drawn once per frame, not once per token (a fast model sends dozens a second).
+    let pending = "";
+    let frame = 0;
+    const flush = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pending) return;
+      const piece = pending;
+      pending = "";
+      patchTmp((x) => ({ ...x, content: x.content + piece }));
+    };
     // Edit / retry / regenerate: the old turn leaves the screen; the server drops it too, unless it
     // never got stored (a placeholder id: the request failed before reaching the history).
     const replace_from = opts.replace_from && !opts.replace_from.startsWith("tmp-") ? opts.replace_from : undefined;
@@ -164,16 +175,23 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     try {
       await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
+        if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
         } else if (ev.type === "delta") {
-          patchTmp((x) => ({ ...x, content: x.content + ev.content }));
+          pending += ev.content;
+          if (!frame) frame = requestAnimationFrame(flush);
           const words = say(ev.content);
           if (words) voice?.push(words);
           spoken += ev.content.length;
         }
-        else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));  // (a cut tool call: not re-read)
+        else if (ev.type === "rewrite") {
+          pending = "";  // the rewrite already has everything that arrived
+          if (frame) cancelAnimationFrame(frame);
+          frame = 0;
+          patchTmp((x) => ({ ...x, content: ev.content }));
+        }  // (a cut tool call: not re-read)
         else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
         else if (ev.type === "tool_client") {
           // Actions that open another screen come with check: only confirmed now, run after the answer.
@@ -204,11 +222,13 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         }
       }, ctrl.signal);
     } catch (e) {
+      flush();  // what arrived before "Parar" or the failure stays
       if (stopped(e)) {
         patchTmp((x) => ({ ...x, interrupted: true }));
         voice?.stop();  // "Parar" also silences her
       } else patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
+      flush();
       voice?.finish();  // (a no-op if already closed or stopped)
       if (abortRef.current === ctrl) abortRef.current = null;
       setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
@@ -227,22 +247,33 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
 
   // A card of questions answered: marked on her message, and the answers go as the next message.
   const answer = async (msg: Message, answers: AskAnswer[]) => {
+    if (busy) return toast.message("Espere a resposta terminar para enviar");
     setMessages((prev) => prev.map((x) => (x.id === msg.id ? { ...x, answers } : x)));
     api.post(`/messages/${msg.id}/answers`, { answers }).catch(() => {});
     const text = answers.map((a, n) => `${answers.length > 1 ? `${n + 1}. ` : ""}${a.question}\n→ ${[...a.choices, a.other].filter(Boolean).join("; ")}`).join("\n\n");
     send(`Minhas respostas:\n\n${text}`, { mode: msg.mode, mode_id: msg.mode_id ?? undefined });
   };
 
+  // Stable callbacks: the messages are memoized (MessageItem) and only redraw when their own props change.
+  const onAction = useCallback((a: Action) => setActions((p) => ({ ...p, [a.id]: a })), []);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  const onAnswer = useCallback((msg: Message, answers: AskAnswer[]) => answerRef.current(msg, answers), []);
+
   // Actions on the last turn: edit/retry the last user message, regenerate the answer after it.
   const lastUser = messages.map((x) => x.role).lastIndexOf("user");
   const lu = lastUser >= 0 ? messages[lastUser] : undefined;
   const after = lastUser >= 0 ? messages[lastUser + 1] : undefined;
   const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, mode_id: lu.mode_id ?? undefined, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
-  const userTurn = lu && {
+  const resendRef = useRef(resend);
+  resendRef.current = resend;
+  const hasAfter = !!after;
+  // Kept the same object while streaming, so the last question doesn't redraw with every frame.
+  const userTurn = useMemo(() => lu && {
     busy,
-    onEdit: (t: string) => resend(t),
-    onRetry: !after ? () => resend() : undefined,
-  };
+    onEdit: (t: string) => resendRef.current(t),
+    onRetry: !hasAfter ? () => resendRef.current() : undefined,
+  }, [lu, busy, hasAfter]);
   const answerTurn = after && { busy, onRegenerate: after.error ? undefined : () => resend(), onRetry: after.error ? () => resend() : undefined };
 
   const m = look;
@@ -264,7 +295,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (
               <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
-                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))} onAnswer={busy ? undefined : answer}
+                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
+                  sessionId={activeSessionId} recipes={recipes}
                   turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
               </div>
             ))}
