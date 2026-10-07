@@ -3,11 +3,15 @@ import { Check, FilePen, FilePlus2, Loader2, ListChecks, RotateCcw, Trash2, X } 
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
-import type { Action } from "@/lib/types";
+import type { Action, BuildInfo } from "@/lib/types";
 
 /** Approval by plan (backend modes.py): an answer's file changes approved, discarded or undone together.
  *  Commands keep their own cards. */
-export const PlanCard = ({ messageId, actions, onAction, outside = false }: { messageId: string; actions: Action[]; onAction: (a: Action) => void; outside?: boolean }) => {
+export const PlanCard = ({ messageId, actions, onAction, outside = false, onBuild }: {
+  messageId: string; actions: Action[]; onAction: (a: Action) => void; outside?: boolean;
+  /** A build's files approved here: its card is recounted (one of them may be the plan's). */
+  onBuild?: (id: string, b: BuildInfo) => void;
+}) => {
   const { bumpActions } = useApp();
   const [busy, setBusy] = useState<"" | "approve" | "reject" | "undo">("");
   const files = actions.filter((a) => a.type === "edit" || a.type === "delete");
@@ -23,6 +27,7 @@ export const PlanCard = ({ messageId, actions, onAction, outside = false }: { me
       const { data } = await api.post(`/plans/${messageId}/${kind}`);
       (data.actions as Action[]).forEach(onAction);
       bumpActions();
+      if (data.build && onBuild) onBuild(messageId, data.build);
       if (kind === "approve") {
         const failed = data.total - data.done;
         if (failed) toast.warning(`Plano aplicado: ${data.done} de ${data.total} arquivos (veja os que falharam)`);

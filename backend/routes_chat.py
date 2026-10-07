@@ -250,11 +250,12 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
     """What runs without asking: the files of an approved plan, and the commands the user allowed
     for good in this project ("Permitir sempre"). Everything else stays pending as before."""
     from routes_projects import execute_action
-    paths = {f["path"] for f in (plan_msg or {}).get("plan_doc", {}).get("files", [])}
+    paths = [f["path"] for f in (plan_msg or {}).get("plan_doc", {}).get("files", [])]
     allowed = set(project.allowed_commands)
     out = []
     for d in actions:
-        go = d["status"] == "pending" and ((d["type"] in ("edit", "delete") and d["path"] in paths) or (d["type"] == "command" and d["command"] in allowed))
+        in_plan = d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"]) is not None
+        go = d["status"] == "pending" and (in_plan or (d["type"] == "command" and d["command"] in allowed))
         if go:
             a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
             a.auto = "always" if a.type == "command" else "plan"
@@ -269,9 +270,10 @@ async def _record_build(plan_msg: dict, actions: list[dict]) -> dict:
     """The build card: what this turn wrote from the plan, what it proposed outside it, what is missing."""
     files = [f["path"] for f in plan_msg["plan_doc"].get("files", [])]
     applied = [a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed"]
-    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + applied))
+    # The plan's names (a block may write "caido" for the plan's "caído"): what is done and what is missing.
+    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + [modes.plan_match(files, p) or p for p in applied]))
     await db.messages.update_one({"_id": plan_msg["_id"]}, {"$set": {"plan_done": done}})
-    outside = [a["path"] for a in actions if a["type"] in ("edit", "delete") and a["path"] not in files]
+    outside = [a["path"] for a in actions if a["type"] in ("edit", "delete") and modes.plan_match(files, a["path"]) is None]
     return {"plan_id": str(plan_msg["_id"]), "title": plan_msg["plan_doc"].get("title", ""), "applied": applied,
             "outside": outside, "missing": [p for p in files if p not in done]}
 
@@ -285,7 +287,7 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
         a = Action(project_id=project.id, session_id=session_id, message_id=message_id, type=kind)
         try:
             if kind in ("edit", "delete"):
-                a.path = path.strip().lstrip("/")
+                a.path = modes.clean_path(path)
                 prefix = project.folder + "/"
                 if a.path.startswith(prefix) and not wr.safe_path(project.folder, a.path).exists():
                     a.path = a.path[len(prefix):]

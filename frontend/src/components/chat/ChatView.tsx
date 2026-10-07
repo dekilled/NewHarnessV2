@@ -294,6 +294,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       goTo(msg.mode, msg.mode_id);
       setSeed({ text: "Ajuste no plano: ", n: Date.now() });
     },
+    onRecount: (id, build) => patch(id, (x) => ({ ...x, build })),
     onContinue: (msg) => {
       if (busyRef.current || !msg.build) return void toast.message("Espere a resposta terminar");
       sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id });

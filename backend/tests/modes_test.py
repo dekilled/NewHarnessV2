@@ -217,3 +217,21 @@ def test_permitir_sempre(api, project):
     _, d2 = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nls\n<<<END>>>", mode="build", mode_id="build")
     assert [(x["command"], x["status"], x.get("auto") or None) for x in d2["actions"]] == [("pwd", "executed", "always"), ("ls", "pending", None)]
     assert api.post(f"{API}/projects/{pid}/allowed-commands/remove", json={"command": "pwd"}).json()["commands"] == []
+
+
+def test_plan_files_match_other_spellings(api, project):
+    """The plan says "caído"; the block may come decomposed (i + ́) or without the accent: same file."""
+    import unicodedata
+    pid = project["id"]
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "plan"}).json()["id"]
+    plan = {"title": "Cap 4", "steps": ["Escrever"], "files": [{"path": "historia/04-o-voo-caído.md", "op": "create"}, {"path": "historia/05-fim.md", "op": "create"}]}
+    _, d = chat(api, sid, "ECOA:Plano.\n<<<HARNESS:PLAN>>>\n" + json.dumps(plan, ensure_ascii=False) + "\n<<<END>>>", mode="plan", mode_id="plan")
+    if not d["message"].get("plan_doc"):
+        pytest.skip("o provider não devolveu o plano")
+    mid = d["message"]["id"]
+    api.post(f"{API}/plans/{mid}/accept")
+    nfd = unicodedata.normalize("NFD", "historia/04-o-voo-caído.md")
+    _, b = chat(api, sid, f'ECOA:<<<HARNESS:EDIT path="{nfd}">>>\n# Quatro\n<<<END>>>\n<<<HARNESS:EDIT path="historia/05-FIM.md">>>\n# Fim\n<<<END>>>',
+                mode="build", mode_id="build", approved_plan=mid)
+    assert [a["status"] for a in b["actions"]] == ["executed", "executed"]
+    assert b["message"]["build"]["missing"] == [] and b["message"]["build"]["outside"] == []

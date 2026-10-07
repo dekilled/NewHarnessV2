@@ -11,7 +11,7 @@ import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import { ToolTrail } from "./ToolTrail";
-import type { Action, Message, ModeRecipe } from "@/lib/types";
+import type { Action, BuildInfo, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
 import { FileChip, FileViewer } from "@/components/common/FileViewer";
@@ -177,7 +177,10 @@ type ItemProps = {
   /** The plan flow (PlanFlow.tsx): approve and build, ask for changes, continue a build. */
   plan?: PlanHandlers;
 };
-export type PlanHandlers = { canBuild: boolean; onBuild: (m: Message) => Promise<void>; onAdjust: (m: Message) => void; onContinue: (m: Message) => void };
+export type PlanHandlers = {
+  canBuild: boolean; onBuild: (m: Message) => Promise<void>; onAdjust: (m: Message) => void; onContinue: (m: Message) => void;
+  onRecount: (id: string, b: BuildInfo) => void;
+};
 
 const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
   const [editing, setEditing] = useState(false);
@@ -271,7 +274,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
       )}
       {msg.plan && !msg.streaming && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
-        <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} />
+        <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} onBuild={plan?.onRecount} />
       )}
       {msg.error && (
         <div className="mt-2 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/60 rounded px-3 py-2" data-testid="chat-error">

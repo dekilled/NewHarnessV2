@@ -344,6 +344,29 @@ def extract_questions(text: str) -> tuple[str, list[dict]]:
     return clean, out
 
 
+def clean_path(p: str) -> str:
+    """A file path as written by the model: one Unicode form (an "í" can come as one or two code
+    points), no "./" or leading "/"."""
+    p = unicodedata.normalize("NFC", (p or "").strip()).replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p.lstrip("/")
+
+
+def path_key(p: str) -> str:
+    """To match a block's file with the plan's: also without accents and case ("caido" = "caído")."""
+    p = unicodedata.normalize("NFKD", clean_path(p))
+    return "".join(c for c in p if not unicodedata.combining(c)).casefold()
+
+
+def plan_match(plan_files: list[str], path: str) -> Optional[str]:
+    """The plan's file this path is, if any."""
+    if path in plan_files:
+        return path
+    k = path_key(path)
+    return next((f for f in plan_files if path_key(f) == k), None)
+
+
 PLAN_RE = re.compile(r"<<<HARNESS:PLAN>>>\s*(.*?)\s*<<<END>>>", re.S)
 PLAN_OPS = {"create", "edit", "delete"}
 
@@ -366,7 +389,7 @@ def extract_plan(text: str) -> tuple[str, Optional[dict]]:
     for f in data.get("files") or []:
         if not isinstance(f, dict):
             continue
-        path = _clip(f.get("path"), 300).lstrip("/")
+        path = clean_path(_clip(f.get("path"), 300))
         if not path or ".." in path.split("/") or path in seen:
             continue
         seen.add(path)
@@ -685,6 +708,27 @@ async def _plan(mid: str) -> tuple[dict, Project, list[Action]]:
     return msg, p, acts
 
 
+async def _recount_build(msg: dict, acts: list[Action]) -> None:
+    """A build's file approved by hand that is one of the plan's (by another spelling) counts as done."""
+    b = msg.get("build")
+    if not b:
+        return
+    plan_msg = await db.messages.find_one({"_id": oid(b["plan_id"])})
+    if not plan_msg or not plan_msg.get("plan_doc"):
+        return
+    files = [f["path"] for f in plan_msg["plan_doc"].get("files", [])]
+    hit = {a.path: plan_match(files, a.path) for a in acts if a.status == "executed" and a.type in ("edit", "delete")}
+    hit = {p: f for p, f in hit.items() if f}
+    if not hit:
+        return
+    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + list(hit.values())))
+    await db.messages.update_one({"_id": plan_msg["_id"]}, {"$set": {"plan_done": done}})
+    b = {**b, "applied": list(dict.fromkeys(b["applied"] + list(hit))), "outside": [p for p in b["outside"] if p not in hit],
+         "missing": [p for p in files if p not in done]}
+    await db.messages.update_one({"_id": msg["_id"]}, {"$set": {"build": b}})
+    msg["build"] = b
+
+
 @router.post("/plans/{mid}/accept")
 async def accept_plan(mid: str):
     """ "Aprovar e construir" on the Planner's card: marks the plan approved; the page then sends the
@@ -716,8 +760,9 @@ async def approve_plan(mid: str):
         await execute_action(a, p)
     done = sum(a.status == "executed" for a in todo)
     await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_status": "executed", "plan_at": now_iso()}})
+    await _recount_build(msg, acts)
     await audit("action", f"Plano aprovado: {done} de {len(todo)} arquivos", p.id, message_id=mid)
-    return {"actions": [a.out() for a in acts], "done": done, "total": len(todo)}
+    return {"actions": [a.out() for a in acts], "done": done, "total": len(todo), "build": msg.get("build")}
 
 
 @router.post("/plans/{mid}/reject")
