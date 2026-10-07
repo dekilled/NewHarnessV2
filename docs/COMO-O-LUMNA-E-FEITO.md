@@ -283,6 +283,7 @@ Duas peças, as duas guardadas no banco:
 0. **Chat → Planner sozinha:** num modo com Planner, o Chat conversa e faz o brainstorm, mas não escreve o plano.
    - Quando o usuário pede o plano ou concorda que está pronto, ela responde numa frase e termina com `<<<HARNESS:PLANNER>>>`.
    - O backend tira o bloco do texto e marca `message.handoff`. A página troca para o Planner e manda "Manda o plano do que conversamos."
+   - Cada modo tem o toggle **"Trocar de ação sozinha"** (`mode.auto_switch`, ligado por padrão). Desligado, ela não recebe a regra, e um bloco que venha mesmo assim só sai do texto.
 1. **Planner:** termina com um bloco `<<<HARNESS:PLAN>>>`. O backend tira esse bloco do texto e guarda em `message.plan_doc` (passos e arquivos, sem conteúdo), que aparece como cartão.
    - Perguntas vêm só antes do plano, nunca junto.
    - O cartão tem **Rejeitar** e **Aprovar e construir**. Rejeitar (`POST /plans/{id}/decline`) marca `rejected` e volta ao Chat, com o composer pronto ("Rejeitei o plano porque…").

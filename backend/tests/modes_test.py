@@ -259,3 +259,21 @@ def test_chat_hands_off_to_planner_and_reject(api, project):
         assert "PASSAR PARA O PLANNER" not in last_system_prompt() and d2["message"]["handoff"] is None
     finally:
         api.patch(f"{API}/projects/{pid}", json={"mode": "padrao"})
+
+
+def test_auto_switch_off(api, project):
+    """The mode's "Trocar de ação sozinha" off: no handoff rules, and a block she sends anyway is dropped."""
+    pid = project["id"]
+    m = api.post(f"{API}/modes", json={"name": "Sem troca", "actions": ["chat", "plan", "build"], "auto_switch": False}).json()
+    assert m["auto_switch"] is False
+    api.patch(f"{API}/projects/{pid}", json={"mode": m["key"]})
+    try:
+        sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "chat"}).json()["id"]
+        _, d = chat(api, sid, "ECOA:Fechado!\n<<<HARNESS:PLANNER>>>\n<<<END>>>", mode="chat", mode_id="chat")
+        if "Fechado" not in d["message"]["content"]:
+            pytest.skip("o provider não devolveu o texto")
+        assert "PASSAR PARA O PLANNER" not in last_system_prompt()
+        assert d["message"]["content"] == "Fechado!" and d["message"]["handoff"] is None
+    finally:
+        api.patch(f"{API}/projects/{pid}", json={"mode": "padrao"})
+        api.delete(f"{API}/modes/{m['key']}")

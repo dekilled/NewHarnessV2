@@ -109,6 +109,7 @@ class ModeDef(BaseModel):
     focus: str = Field(default="", max_length=6000)    # holds for every action of the mode
     actions: list[str] = ["chat"]
     tools: list[str] = list(GROUPS)
+    auto_switch: bool = True  # she may pass the turn between actions by herself (Chat → Planner)
     builtin: bool = False
     template: str = ""
     created_at: str = Field(default_factory=now_iso)
@@ -579,6 +580,7 @@ class ModeIn(BaseModel):
     focus: str = Field(default="", max_length=6000)
     actions: list[str] = Field(default=["chat"], max_length=6)
     tools: list[str] = []
+    auto_switch: bool = True
     template: str = ""
 
 

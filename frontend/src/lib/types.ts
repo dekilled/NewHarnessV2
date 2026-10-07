@@ -51,6 +51,8 @@ export interface ModeSet {
   focus: string;
   actions: string[];
   tools: string[];
+  /** She may pass the turn between actions by herself (Chat → Planner). */
+  auto_switch: boolean;
   builtin: boolean;
   template: string;
   /** In the listing: the projects that use it. */

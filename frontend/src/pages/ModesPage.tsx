@@ -24,10 +24,10 @@ const BASE: Record<Engine, { label: string; hint: string }> = {
 const TOOLS: Record<string, string> = { android: "Android", pc: "PC", web: "Web", lights: "Lâmpadas", reminders: "Lembretes", terminal: "Terminal" };
 const COLORS = ["#818cf8", "#34d399", "#22d3ee", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185", "#facc15", "#94a3b8"];
 
-const MODE_FIELDS = ["name", "tagline", "icon", "color", "focus", "actions", "tools", "template"] as const;
+const MODE_FIELDS = ["name", "tagline", "icon", "color", "focus", "actions", "tools", "auto_switch", "template"] as const;
 type ModeDraft = Pick<ModeSet, (typeof MODE_FIELDS)[number]>;
 const pickMode = (m: Partial<ModeSet>): ModeDraft => Object.fromEntries(MODE_FIELDS.map((f) => [f, (m as any)[f]])) as ModeDraft;
-const BLANK_MODE: ModeDraft = { name: "", tagline: "", icon: "Sparkles", color: "#f472b6", focus: "", actions: ["chat"], tools: [], template: "" };
+const BLANK_MODE: ModeDraft = { name: "", tagline: "", icon: "Sparkles", color: "#f472b6", focus: "", actions: ["chat"], tools: [], auto_switch: true, template: "" };
 
 const ACTION_FIELDS = ["name", "tagline", "icon", "color", "engine", "instructions", "files", "terminal", "context", "ask", "approval", "template"] as const;
 type ActionDraft = Pick<ActionDef, (typeof ACTION_FIELDS)[number]>;
@@ -183,6 +183,7 @@ export default function ModesPage() {
                     ))}
                     {builds(m) && <Chip><Code2 className="w-3 h-3" /> Workspace</Chip>}
                     {m.tools.filter((t) => TOOLS[t]).map((t) => <Chip key={t}>{TOOLS[t]}</Chip>)}
+                    {!m.auto_switch && <Chip tone="amber">troca de ação só manual</Chip>}
                   </div>
                   {!!m.projects?.length && <p className="mt-2 text-[11px] text-slate-500 truncate">Usado em: <span className="text-slate-300">{m.projects.join(", ")}</span></p>}
                 </article>
@@ -391,6 +392,7 @@ function ModeEditor({ start, actions, onClose, onSave }: {
   // The chosen ones first, in their order; then the rest.
   const ordered = [...chosen.map((k) => byKey[k]), ...actions.filter((a) => !d.actions.includes(a.key))];
   const files = chosen.some((k) => byKey[k].files || byKey[k].terminal);
+  const hasPlanner = engines.has("chat") && engines.has("plan");
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -446,6 +448,18 @@ function ModeEditor({ start, actions, onClose, onSave }: {
               {problem || (files ? "Com o Build, o projeto ganha o Workspace." : "Sem ações que criam arquivos: o projeto não mostra o Workspace.")}
             </p>
           </div>
+          {hasPlanner && (
+            <button onClick={() => set({ auto_switch: !d.auto_switch })} data-testid="mode-auto-switch" data-on={d.auto_switch} role="switch" aria-checked={d.auto_switch}
+              className={`w-full flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${d.auto_switch ? "border-indigo-500/60 bg-indigo-500/10" : "border-slate-800 hover:border-slate-700"}`}>
+              <span className="flex-1 min-w-0">
+                <span className={`block text-sm ${d.auto_switch ? "text-indigo-100" : "text-slate-300"}`}>Trocar de ação sozinha</span>
+                <span className="block text-[11px] text-slate-500 leading-tight">Do Chat ela passa para o Planner quando você pede o plano. Desligado, só você troca.</span>
+              </span>
+              <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${d.auto_switch ? "bg-indigo-500" : "bg-slate-700"}`}>
+                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${d.auto_switch ? "left-[18px]" : "left-0.5"}`} />
+              </span>
+            </button>
+          )}
           <div className="space-y-1.5">
             <label className="text-xs text-slate-400">Ferramentas</label>
             <div className="flex flex-wrap gap-1.5">
