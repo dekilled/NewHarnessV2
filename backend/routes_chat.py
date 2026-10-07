@@ -375,7 +375,9 @@ async def chat(sid: str, body: ChatIn):
         if d and d.get("plan_doc") and d.get("plan_doc_status") == "approved" and d.get("session_id") == sid:
             plan_msg = d
     can_build = bool(recipe and mode == "plan" and project and await modes.build_action(mode_def))
-    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build)):
+    # The Chat of a mode with a Planner passes the turn to it by itself (modes.HANDOFF_RULES).
+    plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project else None
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key))):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
@@ -666,12 +668,16 @@ async def chat(sid: str, body: ChatIn):
         questions: list[dict] = []
         if recipe and recipe.ask:
             text, questions = modes.extract_questions(text)  # the card goes apart from the text
+        handoff = None
+        if plan_key:
+            text, passed = modes.extract_handoff(text)
+            handoff = plan_key if passed and not questions else None
         plan_doc = None
         if recipe and mode == "plan":
             text, plan_doc = modes.extract_plan(text)
             if questions:
                 plan_doc = None  # questions come before the plan, never with it
-        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
             for old in await db.messages.find({"session_id": sid, "plan_doc_status": "proposed"}).to_list(50):

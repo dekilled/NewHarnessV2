@@ -219,6 +219,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
+          if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
           runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
@@ -277,6 +278,14 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     else setMode(m, key);
   }, [compact, setMode, setWsAction]);
   const canBuild = !!activeProject && recipes.some((r) => r.engine === "build");
+  // She passed the turn from the Chat to the Planner: once this answer is done, switch and ask for the plan.
+  const [handoff, setHandoff] = useState<string | null>(null);
+  useEffect(() => {
+    if (!handoff || busy) return;
+    setHandoff(null);
+    goTo("plan", handoff);
+    sendRef.current("Manda o plano do que conversamos.", { mode: compact ? "workspace" : "plan", mode_id: handoff });
+  }, [handoff, busy, goTo, compact]);
   const plan = useMemo<PlanHandlers>(() => ({
     canBuild,
     onBuild: async (msg) => {
@@ -290,9 +299,15 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         toast.error(errMsg(e));
       }
     },
-    onAdjust: (msg) => {
-      goTo(msg.mode, msg.mode_id);
-      setSeed({ text: "Ajuste no plano: ", n: Date.now() });
+    onReject: async (msg) => {
+      try {
+        const { data } = await api.post(`/plans/${msg.id}/decline`);
+        patch(msg.id, (x) => ({ ...x, plan_doc_status: "rejected" }));
+        goTo("chat", data.chat_action);
+        setSeed({ text: "Rejeitei o plano porque ", n: Date.now() });
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
     },
     onRecount: (id, build) => patch(id, (x) => ({ ...x, build })),
     onContinue: (msg) => {

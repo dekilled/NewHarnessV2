@@ -219,6 +219,7 @@ class Message(BaseDocument):
     plan_doc_status: str = ""  # proposed | approved | superseded
     plan_done: list[str] = []  # files of this plan the builds already wrote
     build: Optional[dict] = None  # a build of an approved plan: {plan_id, applied, outside, missing}
+    handoff: Optional[str] = None  # the Chat passed the turn to this action (the Planner): the page switches and asks for the plan
     created_at: str = Field(default_factory=now_iso)
 
 

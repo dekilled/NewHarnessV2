@@ -280,9 +280,13 @@ Duas peças, as duas guardadas no banco:
 
 ### Planner → aprovação única → Build
 
+0. **Chat → Planner sozinha:** num modo com Planner, o Chat conversa e faz o brainstorm, mas não escreve o plano.
+   - Quando o usuário pede o plano ou concorda que está pronto, ela responde numa frase e termina com `<<<HARNESS:PLANNER>>>`.
+   - O backend tira o bloco do texto e marca `message.handoff`. A página troca para o Planner e manda "Manda o plano do que conversamos."
 1. **Planner:** termina com um bloco `<<<HARNESS:PLAN>>>`. O backend tira esse bloco do texto e guarda em `message.plan_doc` (passos e arquivos, sem conteúdo), que aparece como cartão.
    - Perguntas vêm só antes do plano, nunca junto.
-   - "Pedir ajuste" volta ao Planner com o composer pronto. O plano novo substitui o anterior (`superseded`).
+   - O cartão tem **Rejeitar** e **Aprovar e construir**. Rejeitar (`POST /plans/{id}/decline`) marca `rejected` e volta ao Chat, com o composer pronto ("Rejeitei o plano porque…").
+   - Uma mensagem no próprio Planner pedindo mudança faz ela mandar o plano de novo. O novo substitui o anterior (`superseded`).
 2. **"Aprovar e construir":** chama `POST /plans/{id}/accept`, e a página manda o turno de Build com `approved_plan`.
    - O prompt leva o plano.
    - Os arquivos do plano são gravados sem pedir, com `auto: "plan"` e o mesmo `execute_action` do botão Aprovar.

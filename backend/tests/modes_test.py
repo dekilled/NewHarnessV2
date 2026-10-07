@@ -235,3 +235,27 @@ def test_plan_files_match_other_spellings(api, project):
                 mode="build", mode_id="build", approved_plan=mid)
     assert [a["status"] for a in b["actions"]] == ["executed", "executed"]
     assert b["message"]["build"]["missing"] == [] and b["message"]["build"]["outside"] == []
+
+
+def test_chat_hands_off_to_planner_and_reject(api, project):
+    pid = project["id"]
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "chat"}).json()["id"]
+    _, d = chat(api, sid, "ECOA:Fechado, vou montar o plano!\n<<<HARNESS:PLANNER>>>\n<<<END>>>", mode="chat", mode_id="chat")
+    msg = d["message"]
+    if "Fechado" not in msg["content"]:
+        pytest.skip("o provider não devolveu o texto")
+    assert "PASSAR PARA O PLANNER" in last_system_prompt()
+    assert msg["content"] == "Fechado, vou montar o plano!" and msg["handoff"] == "plan"
+    # the Planner's card, rejected: back to the Chat
+    _, p = chat(api, sid, "ECOA:Plano.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
+    pm = p["message"]["id"]
+    r = api.post(f"{API}/plans/{pm}/decline").json()
+    assert r["plan_doc_status"] == "rejected" and r["chat_action"] == "chat"
+    assert api.post(f"{API}/plans/{pm}/accept").status_code == 409
+    # a chat-only mode has no Planner: no handoff rules
+    api.patch(f"{API}/projects/{pid}", json={"mode": "chat"})
+    try:
+        _, d2 = chat(api, sid, "ECOA:oi", mode="chat", mode_id="chat")
+        assert "PASSAR PARA O PLANNER" not in last_system_prompt() and d2["message"]["handoff"] is None
+    finally:
+        api.patch(f"{API}/projects/{pid}", json={"mode": "padrao"})

@@ -265,7 +265,7 @@ def build_note(plan: dict, done: list[str]) -> str:
     return "\n".join(lines)
 
 
-def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False) -> str:
+def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False, can_plan: bool = False) -> str:
     parts = []
     terminal = terminal_on(a, mode)
     if (note := focus_note(mode)):
@@ -289,6 +289,8 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
         parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
     if engine == "plan" and has_project and can_build:
         parts.append(PLAN_RULES)
+    if engine == "chat" and has_project and can_plan:
+        parts.append(HANDOFF_RULES)
     if a.ask:
         parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
     return "\n\n".join(parts)
@@ -402,10 +404,30 @@ def extract_plan(text: str) -> tuple[str, Optional[dict]]:
     return clean, {"title": _clip(data.get("title"), 120) or "Plano", "summary": _clip(data.get("summary"), 400), "steps": steps, "files": files}
 
 
+async def action_with(mode: ModeDef, engine: str) -> Optional[str]:
+    """The mode's first action of this base, if it has one."""
+    acts = {a.key: a for a in await all_actions()}
+    return next((k for k in mode.actions if k in acts and acts[k].engine == engine), None)
+
+
 async def build_action(mode: ModeDef) -> Optional[str]:
     """The mode's action that builds (the target of "Aprovar e construir"), if it has one."""
-    acts = {a.key: a for a in await all_actions()}
-    return next((k for k in mode.actions if k in acts and acts[k].engine == "build"), None)
+    return await action_with(mode, "build")
+
+
+HANDOFF_RULES = """PASSAR PARA O PLANNER: este projeto tem a ação Planner, onde o plano vira um cartão que o usuário aprova ou rejeita. Aqui no Chat você conversa, faz o brainstorm e tira dúvidas; o plano NÃO é escrito aqui.
+Quando o usuário pedir o plano ou para fazer/construir ("manda o plano", "pode fazer", "bora", "fecha"), ou concordar quando você perguntar se já dá para planejar, responda em UMA frase curta (ex.: "Fechado, vou montar o plano!") e termine com o bloco abaixo; o app passa sozinho para o Planner e pede o plano:
+<<<HARNESS:PLANNER>>>
+<<<END>>>
+Não use o bloco no meio do brainstorm sem o usuário pedir ou concordar, nem junto com um cartão de perguntas."""
+HANDOFF_RE = re.compile(r"<<<HARNESS:PLANNER>>>\s*(?:<<<END>>>)?")
+
+
+def extract_handoff(text: str) -> tuple[str, bool]:
+    """The answer without the PLANNER block, and whether she passed the turn to the Planner."""
+    if not HANDOFF_RE.search(text):
+        return text, False
+    return HANDOFF_RE.sub("", text).strip(), True
 
 
 def allowed_tool(mode: ModeDef, a: ActionDef, name: str, where: str) -> bool:
@@ -736,8 +758,8 @@ async def accept_plan(mid: str):
     msg = await db.messages.find_one({"_id": oid(mid)})
     if not msg or not msg.get("plan_doc"):
         raise HTTPException(404, "Plano não encontrado")
-    if msg.get("plan_doc_status") == "superseded":
-        raise HTTPException(409, "Este plano foi substituído por um mais novo")
+    if msg.get("plan_doc_status") in ("superseded", "rejected"):
+        raise HTTPException(409, "Este plano foi substituído por um mais novo" if msg.get("plan_doc_status") == "superseded" else "Este plano foi rejeitado")
     session = await db.sessions.find_one({"_id": oid(msg["session_id"])})
     mode = await mode_of(session.get("project_id") if session else None)
     target = await build_action(mode)
@@ -746,6 +768,21 @@ async def accept_plan(mid: str):
     await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_doc_status": "approved", "plan_doc_at": now_iso()}})
     await audit("action", f"Plano aprovado: {msg['plan_doc'].get('title', '')}", session.get("project_id") if session else None, message_id=mid)
     return {"id": mid, "plan_doc_status": "approved", "build_action": target}
+
+
+@router.post("/plans/{mid}/decline")
+async def decline_plan(mid: str):
+    """ "Rejeitar" on the Planner's card: the plan is set aside and the page goes back to the Chat."""
+    msg = await db.messages.find_one({"_id": oid(mid)})
+    if not msg or not msg.get("plan_doc"):
+        raise HTTPException(404, "Plano não encontrado")
+    if msg.get("plan_doc_status") != "proposed":
+        raise HTTPException(409, "Este plano não está mais esperando resposta")
+    await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_doc_status": "rejected", "plan_doc_at": now_iso()}})
+    session = await db.sessions.find_one({"_id": oid(msg["session_id"])})
+    mode = await mode_of(session.get("project_id") if session else None)
+    await audit("action", f"Plano rejeitado: {msg['plan_doc'].get('title', '')}", session.get("project_id") if session else None, message_id=mid)
+    return {"id": mid, "plan_doc_status": "rejected", "chat_action": await action_with(mode, "chat")}
 
 
 @router.post("/plans/{mid}/approve")

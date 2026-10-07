@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { AlertTriangle, BookmarkPlus, Check, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, Compass, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
@@ -178,7 +178,7 @@ type ItemProps = {
   plan?: PlanHandlers;
 };
 export type PlanHandlers = {
-  canBuild: boolean; onBuild: (m: Message) => Promise<void>; onAdjust: (m: Message) => void; onContinue: (m: Message) => void;
+  canBuild: boolean; onBuild: (m: Message) => Promise<void>; onReject: (m: Message) => Promise<void>; onContinue: (m: Message) => void;
   onRecount: (id: string, b: BuildInfo) => void;
 };
 
@@ -216,7 +216,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
   const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
   const planning = !!msg.streaming && /<<<HARNESS:PLAN>>>/.test(msg.content);
-  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
+  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN|PLANNER)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
   // A build of an approved plan: its files are in the build card, not one card each.
   const inBuild = (a: Action) => !!msg.build && (a.type === "edit" || a.type === "delete") && msg.build.applied.includes(a.path);
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
@@ -267,8 +267,13 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}
+      {msg.handoff && !msg.streaming && (
+        <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-emerald-300/90" data-testid={`handoff-${msg.id}`}>
+          <Compass className="w-3.5 h-3.5" /> passou para o Planner
+        </div>
+      )}
       {msg.plan_doc && !msg.streaming && (
-        <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onAdjust={plan?.onAdjust} />
+        <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onReject={plan?.onReject} />
       )}
       {msg.build && !msg.streaming && (
         <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, CheckCircle2, Circle, Clock, FilePen, FilePlus2, Hammer, ListChecks, Loader2, Pencil, Play, Square, Trash2, Undo2, Volume2 } from "lucide-react";
+import { Check, CheckCircle2, Circle, Clock, FilePen, FilePlus2, Hammer, ListChecks, Loader2, Play, Square, Trash2, Undo2, Volume2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -57,22 +57,23 @@ export const ListenButton = ({ id, text, label = "Ouvir" }: { id: string; text: 
 };
 
 // ---------- the Planner's card: the plan approved once ----------
-export const PlanDocCard = ({ msg, onBuild, onAdjust, canBuild }: { msg: Message; onBuild?: (m: Message) => Promise<void> | void; onAdjust?: (m: Message) => void; canBuild: boolean }) => {
-  const [busy, setBusy] = useState(false);
+export const PlanDocCard = ({ msg, onBuild, onReject, canBuild }: { msg: Message; onBuild?: (m: Message) => Promise<void> | void; onReject?: (m: Message) => Promise<void> | void; canBuild: boolean }) => {
+  const [busy, setBusy] = useState<"" | "build" | "reject">("");
   const plan = msg.plan_doc!;
   const st = msg.plan_doc_status;
-  const state = st === "approved" ? `aprovado${msg.plan_done?.length ? ` · ${msg.plan_done.length} de ${plan.files.length} gravados` : ""}` : st === "superseded" ? "substituído por um ajuste" : canBuild ? "aguardando sua aprovação" : "plano";
-  const build = async () => {
-    if (!onBuild) return;
-    setBusy(true);
+  const state = st === "approved" ? `aprovado${msg.plan_done?.length ? ` · ${msg.plan_done.length} de ${plan.files.length} gravados` : ""}` : st === "superseded" ? "substituído por um ajuste" : st === "rejected" ? "rejeitado" : canBuild ? "aguardando sua aprovação" : "plano";
+  const go = async (kind: "build" | "reject") => {
+    const fn = kind === "build" ? onBuild : onReject;
+    if (!fn) return;
+    setBusy(kind);
     try {
-      await onBuild(msg);
+      await fn(msg);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
   return (
-    <div className={`mt-3 rounded-xl border overflow-hidden ${st === "superseded" ? "opacity-60" : ""}`} style={{ borderColor: `${PLAN}55`, background: `${PLAN}0a` }} data-testid={`plan-doc-${msg.id}`}>
+    <div className={`mt-3 rounded-xl border overflow-hidden ${st === "superseded" || st === "rejected" ? "opacity-60" : ""}`} style={{ borderColor: `${PLAN}55`, background: `${PLAN}0a` }} data-testid={`plan-doc-${msg.id}`}>
       <div className="flex items-center gap-2 px-3 py-2 border-b border-emerald-500/20">
         <ListChecks className="w-4 h-4 text-emerald-300 shrink-0" />
         <span className="text-xs font-semibold text-emerald-200 truncate">{plan.title}</span>
@@ -100,18 +101,20 @@ export const PlanDocCard = ({ msg, onBuild, onAdjust, canBuild }: { msg: Message
           })}
         </ul>
       )}
-      {st === "proposed" && (onAdjust || (canBuild && onBuild)) && (
+      {st === "proposed" && (onReject || (canBuild && onBuild)) && (
+        // Aprovar: on to the Build. Rejeitar: back to the Chat to talk it over. (A message here in the
+        // Planner asking for a change makes her send the plan again, adjusted.)
         <div className="px-3 pb-3 pt-1 flex flex-wrap gap-2 justify-end">
-          {onAdjust && (
-            <button onClick={() => onAdjust(msg)} disabled={busy} data-testid={`plan-adjust-${msg.id}`}
-              className="inline-flex items-center gap-1 h-9 px-3 rounded-md text-xs text-slate-300 border border-slate-700 hover:bg-slate-800/60 active:scale-95">
-              <Pencil className="w-3.5 h-3.5" /> Pedir ajuste
+          {onReject && (
+            <button onClick={() => go("reject")} disabled={!!busy} data-testid={`plan-reject-doc-${msg.id}`}
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-md text-xs text-rose-200 bg-rose-900/30 border border-rose-700/50 hover:bg-rose-800/50 active:scale-95">
+              {busy === "reject" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />} Rejeitar
             </button>
           )}
           {canBuild && onBuild && (
-            <button onClick={build} disabled={busy} data-testid={`plan-build-${msg.id}`}
+            <button onClick={() => go("build")} disabled={!!busy} data-testid={`plan-build-${msg.id}`}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-semibold text-slate-950 active:scale-95 disabled:opacity-60" style={{ background: PLAN }}>
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprovar e construir
+              {busy === "build" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprovar e construir
             </button>
           )}
         </div>
