@@ -18,8 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
-      actions: write # to delete old APK artifacts (storage quota)
+      contents: write # to publish the APK as a release (and delete the old ones)
     steps:
       - uses: actions/checkout@v4
 
@@ -86,21 +85,24 @@ jobs:
           ./gradlew --no-daemon testDebugUnitTest assembleRelease
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | grep -E "DN|SHA-256"
 
-      # Only the newest APKs matter (the app updates to the latest): delete the older ones before
-      # uploading, keeping the last one, so the artifact storage quota is never hit.
-      - name: Delete old APK artifacts
+      # The APK goes out as a GitHub Release ("apk-<run>"), not an Actions artifact: releases don't
+      # count toward the artifact storage quota (which once blocked every upload). The app's
+      # "Atualizar" (backend/app_update.py) finds the newest release of its branch by the body's
+      # "branch:" line. Only the newest 3 APK releases are kept.
+      - name: Publish the APK as a release
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
-          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
-            --jq '[.artifacts[] | select(.name | startswith("harness-apk-")) | select(.expired | not)] | sort_by(.created_at) | reverse | .[1:] | .[].id' \
-          | while read -r id; do
-              echo "apagando artefato $id"
-              gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          cp android/app/build/outputs/apk/release/*.apk "lumna-$RUN.apk"
+          gh release create "apk-$RUN" "lumna-$RUN.apk" --repo "${{ github.repository }}" --target "$SHA" \
+            --title "LUMNA $RUN" --notes "branch: $BRANCH
+          sha: $SHA" --prerelease
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("apk-")) | .tag_name' \
+          | sort -t- -k2 -n -r | tail -n +4 | while read -r tag; do
+              echo "apagando release antiga $tag"
+              gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
             done
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: harness-apk-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/*.apk
-          retention-days: 3 # only the latest APKs matter; old ones cost storage
