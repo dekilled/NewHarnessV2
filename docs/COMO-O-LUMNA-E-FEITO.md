@@ -294,6 +294,7 @@ Duas peças, as duas guardadas no banco:
    - Um arquivo fora do plano espera uma aprovação.
    - `message.build` guarda aplicados, fora do plano e faltando.
    - O cartão de construção tem checklist, "Ouvir" por arquivo, Desfazer (`/plans/{id}/undo`) e "Continuar construção" quando falta algo.
+   - Quando a construção termina (nenhum arquivo do plano faltando e nada esperando aprovação), o seletor volta sozinho ao Chat, a não ser que o toggle "Trocar de ação sozinha" do modo esteja desligado. Não manda nenhuma mensagem.
 3. **Build sem plano aprovado:** as mudanças de arquivo da resposta são aprovadas juntas (`/plans/{id}/approve`).
 4. **Comandos:** o cartão tem Negar, Permitir e Permitir sempre.
    - Permitir sempre guarda o comando exato em `projects.allowed_commands`; dali em diante ele roda sozinho, com `auto: "always"`, sempre pela sandbox.

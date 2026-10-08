@@ -20,7 +20,7 @@ import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -220,6 +220,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
           if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
+          // The plan is built (every file written, nothing waiting for approval): back to the Chat.
+          const b = ev.message.build;
+          if (b && !b.missing.length && !ev.actions.some((a: Action) => a.status === "pending")) setBuilt(true);
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
           runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
@@ -280,6 +283,13 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const canBuild = !!activeProject && recipes.some((r) => r.engine === "build");
   // She passed the turn from the Chat to the Planner: once this answer is done, switch and ask for the plan.
   const [handoff, setHandoff] = useState<string | null>(null);
+  const [built, setBuilt] = useState(false);
+  useEffect(() => {
+    if (!built || busy) return;
+    setBuilt(false);
+    if (projectMode?.auto_switch === false) return;  // the mode's "Trocar de ação sozinha" is off
+    goTo("chat", recipes.find((r) => r.engine === "chat")?.key);
+  }, [built, busy, goTo, projectMode, recipes]);
   useEffect(() => {
     if (!handoff || busy) return;
     setHandoff(null);
@@ -309,7 +319,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         toast.error(errMsg(e));
       }
     },
-    onRecount: (id, build) => patch(id, (x) => ({ ...x, build })),
+    onRecount: (id, build) => {
+      patch(id, (x) => ({ ...x, build }));
+      if (!build.missing.length && !build.outside.length) setBuilt(true);  // the last file approved by hand
+    },
     onContinue: (msg) => {
       if (busyRef.current || !msg.build) return void toast.message("Espere a resposta terminar");
       sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id, marker: "continue" });
