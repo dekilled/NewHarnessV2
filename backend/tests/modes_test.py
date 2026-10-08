@@ -277,3 +277,22 @@ def test_auto_switch_off(api, project):
     finally:
         api.patch(f"{API}/projects/{pid}", json={"mode": "padrao"})
         api.delete(f"{API}/modes/{m['key']}")
+
+
+def test_plan_with_the_project_folder_in_front_and_a_folder_entry(api, project):
+    """The plan says "<project folder>/estrutura/a.md" and lists "…/estrutura/"; the build writes "estrutura/a.md"."""
+    pid, folder = project["id"], project["folder"]
+    sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "plan"}).json()["id"]
+    plan = {"title": "Trilha", "steps": ["Criar"], "files": [{"path": f"{folder}/estrutura/", "op": "create"},
+                                                         {"path": f"{folder}/estrutura/01-wifi/README.md", "op": "create"},
+                                                         {"path": f"{folder}/lab-setup.md", "op": "create"}]}
+    _, d = chat(api, sid, "ECOA:Plano.\n<<<HARNESS:PLAN>>>\n" + json.dumps(plan) + "\n<<<END>>>", mode="plan", mode_id="plan")
+    if not d["message"].get("plan_doc"):
+        pytest.skip("o provider não devolveu o plano")
+    assert [f["path"] for f in d["message"]["plan_doc"]["files"]] == ["estrutura/", "estrutura/01-wifi/README.md", "lab-setup.md"]
+    mid = d["message"]["id"]
+    api.post(f"{API}/plans/{mid}/accept")
+    _, b = chat(api, sid, 'ECOA:<<<HARNESS:EDIT path="estrutura/01-wifi/README.md">>>\n# Wi-Fi\n<<<END>>>\n<<<HARNESS:EDIT path="lab-setup.md">>>\n# Lab\n<<<END>>>',
+                mode="build", mode_id="build", approved_plan=mid)
+    assert [a["status"] for a in b["actions"]] == ["executed", "executed"]
+    assert b["message"]["build"]["missing"] == [] and b["message"]["build"]["outside"] == []  # the folder entry doesn't count

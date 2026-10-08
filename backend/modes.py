@@ -248,12 +248,12 @@ PLAN_RULES = """CARTÃO DO PLANO: este projeto tem a ação de construir, então
  "steps": ["passo curto e verificável", "..."],
  "files": [{"path": "caminho/relativo.ext", "op": "create|edit|delete", "why": "o que muda nele"}]}
 <<<END>>>
-Regras: liste TODOS os arquivos que a construção vai criar, editar ou apagar (caminhos relativos à raiz do projeto); nada de conteúdo de arquivo nem código no plano; se ainda faltar informação, pergunte primeiro e mande o plano só na resposta seguinte (nunca perguntas e plano juntos). Se o usuário pedir ajuste, mande o plano inteiro de novo, já ajustado."""
+Regras: liste TODOS os arquivos que a construção vai criar, editar ou apagar, com caminhos relativos à raiz do projeto, SEM o nome da pasta do projeto na frente e exatamente como vão aparecer nos blocos da construção; só arquivos (uma pasta nasce sozinha com o primeiro arquivo dela, não a liste); nada de conteúdo de arquivo nem código no plano; se ainda faltar informação, pergunte primeiro e mande o plano só na resposta seguinte (nunca perguntas e plano juntos). Se o usuário pedir ajuste, mande o plano inteiro de novo, já ajustado."""
 
 
 def build_note(plan: dict, done: list[str]) -> str:
     """The approved plan a build turn carries out (and, when continuing, what is still missing)."""
-    files = plan.get("files") or []
+    files = [f for f in plan.get("files") or [] if not f["path"].endswith("/")]
     left = [f for f in files if f["path"] not in done]
     lines = [f"PLANO APROVADO pelo usuário: \"{plan.get('title') or 'Plano'}\"" + (f" — {plan['summary']}" if plan.get("summary") else ""),
              "Passos:", *[f"{i}. {st}" for i, st in enumerate(plan.get("steps") or [], 1)],
@@ -362,19 +362,34 @@ def path_key(p: str) -> str:
     return "".join(c for c in p if not unicodedata.combining(c)).casefold()
 
 
-def plan_match(plan_files: list[str], path: str) -> Optional[str]:
-    """The plan's file this path is, if any."""
+def in_project(p: str, folder: str) -> str:
+    """Without the project's folder in front ("aprender-hacking/estrutura/x.md" → "estrutura/x.md"):
+    paths are relative to the project's root, but the model sometimes writes its name first."""
+    p = clean_path(p)
+    if folder and path_key(p).startswith(path_key(folder) + "/"):
+        return p[len(folder) + 1:]
+    return p
+
+
+def plan_files(plan: dict) -> list[str]:
+    """The plan's files (a folder listed on its own is created with its files: not something to write)."""
+    return [f["path"] for f in plan.get("files", []) if not f["path"].endswith("/")]
+
+
+def plan_match(plan_files: list[str], path: str, folder: str = "") -> Optional[str]:
+    """The plan's file this path is, if any: also with the project's folder in front, another
+    Unicode form, without accents or in other case."""
     if path in plan_files:
         return path
-    k = path_key(path)
-    return next((f for f in plan_files if path_key(f) == k), None)
+    k = path_key(in_project(path, folder))
+    return next((f for f in plan_files if path_key(in_project(f, folder)) == k), None)
 
 
 PLAN_RE = re.compile(r"<<<HARNESS:PLAN>>>\s*(.*?)\s*<<<END>>>", re.S)
 PLAN_OPS = {"create", "edit", "delete"}
 
 
-def extract_plan(text: str) -> tuple[str, Optional[dict]]:
+def extract_plan(text: str, folder: str = "") -> tuple[str, Optional[dict]]:
     """The answer without its PLAN block, and the plan card in it (up to 20 steps and 40 files)."""
     m = PLAN_RE.search(text)
     if not m:
@@ -392,7 +407,7 @@ def extract_plan(text: str) -> tuple[str, Optional[dict]]:
     for f in data.get("files") or []:
         if not isinstance(f, dict):
             continue
-        path = clean_path(_clip(f.get("path"), 300))
+        path = in_project(_clip(f.get("path"), 300), folder)
         if not path or ".." in path.split("/") or path in seen:
             continue
         seen.add(path)
@@ -732,7 +747,7 @@ async def _plan(mid: str) -> tuple[dict, Project, list[Action]]:
     return msg, p, acts
 
 
-async def _recount_build(msg: dict, acts: list[Action]) -> None:
+async def _recount_build(msg: dict, acts: list[Action], folder: str = "") -> None:
     """A build's file approved by hand that is one of the plan's (by another spelling) counts as done."""
     b = msg.get("build")
     if not b:
@@ -740,8 +755,8 @@ async def _recount_build(msg: dict, acts: list[Action]) -> None:
     plan_msg = await db.messages.find_one({"_id": oid(b["plan_id"])})
     if not plan_msg or not plan_msg.get("plan_doc"):
         return
-    files = [f["path"] for f in plan_msg["plan_doc"].get("files", [])]
-    hit = {a.path: plan_match(files, a.path) for a in acts if a.status == "executed" and a.type in ("edit", "delete")}
+    files = plan_files(plan_msg["plan_doc"])
+    hit = {a.path: plan_match(files, a.path, folder) for a in acts if a.status == "executed" and a.type in ("edit", "delete")}
     hit = {p: f for p, f in hit.items() if f}
     if not hit:
         return
@@ -799,7 +814,7 @@ async def approve_plan(mid: str):
         await execute_action(a, p)
     done = sum(a.status == "executed" for a in todo)
     await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_status": "executed", "plan_at": now_iso()}})
-    await _recount_build(msg, acts)
+    await _recount_build(msg, acts, p.folder)
     await audit("action", f"Plano aprovado: {done} de {len(todo)} arquivos", p.id, message_id=mid)
     return {"actions": [a.out() for a in acts], "done": done, "total": len(todo), "build": msg.get("build")}
 

@@ -251,11 +251,11 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
     """What runs without asking: the files of an approved plan, and the commands the user allowed
     for good in this project ("Permitir sempre"). Everything else stays pending as before."""
     from routes_projects import execute_action
-    paths = [f["path"] for f in (plan_msg or {}).get("plan_doc", {}).get("files", [])]
+    paths = modes.plan_files((plan_msg or {}).get("plan_doc") or {})
     allowed = set(project.allowed_commands)
     out = []
     for d in actions:
-        in_plan = d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"]) is not None
+        in_plan = d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"], project.folder) is not None
         go = d["status"] == "pending" and (in_plan or (d["type"] == "command" and d["command"] in allowed))
         if go:
             a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
@@ -267,14 +267,14 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
     return out
 
 
-async def _record_build(plan_msg: dict, actions: list[dict]) -> dict:
+async def _record_build(plan_msg: dict, actions: list[dict], folder: str = "") -> dict:
     """The build card: what this turn wrote from the plan, what it proposed outside it, what is missing."""
-    files = [f["path"] for f in plan_msg["plan_doc"].get("files", [])]
+    files = modes.plan_files(plan_msg["plan_doc"])
     applied = [a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed"]
     # The plan's names (a block may write "caido" for the plan's "caído"): what is done and what is missing.
-    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + [modes.plan_match(files, p) or p for p in applied]))
+    done = list(dict.fromkeys((plan_msg.get("plan_done") or []) + [modes.plan_match(files, p, folder) or p for p in applied]))
     await db.messages.update_one({"_id": plan_msg["_id"]}, {"$set": {"plan_done": done}})
-    outside = [a["path"] for a in actions if a["type"] in ("edit", "delete") and modes.plan_match(files, a["path"]) is None]
+    outside = [a["path"] for a in actions if a["type"] in ("edit", "delete") and modes.plan_match(files, a["path"], folder) is None]
     return {"plan_id": str(plan_msg["_id"]), "title": plan_msg["plan_doc"].get("title", ""), "applied": applied,
             "outside": outside, "missing": [p for p in files if p not in done]}
 
@@ -680,7 +680,7 @@ async def chat(sid: str, body: ChatIn):
                 text = ""  # the Planner explains it right after: nothing said twice
         plan_doc = None
         if recipe and mode == "plan":
-            text, plan_doc = modes.extract_plan(text)
+            text, plan_doc = modes.extract_plan(text, project.folder if project else "")
             if questions:
                 plan_doc = None  # questions come before the plan, never with it
         am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
@@ -700,7 +700,7 @@ async def chat(sid: str, body: ChatIn):
                 am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
         if plan_msg:
-            am.build = await _record_build(plan_msg, actions)
+            am.build = await _record_build(plan_msg, actions, project.folder)
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})
