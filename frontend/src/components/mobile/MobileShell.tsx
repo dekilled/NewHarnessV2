@@ -3,6 +3,7 @@ import { Code2, Download, Layers, FolderGit2, KeyRound, LogOut, MessageSquare, M
 import { Link } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
+import { autoHideNav } from "@/lib/navPref";
 import { useLook, useWorkspaceAvailable } from "@/lib/modeLook";
 import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
 import { useInstallPrompt } from "@/lib/pwa";
@@ -64,8 +65,12 @@ export const MobileShell = () => {
   const { logout } = useAuth();
   const [tab, setTab] = useState("chat");
   // The chat composer's handle can hide the tab bar to give the conversation more room.
-  const [navHidden, setNavHidden] = useState(false);
+  // "Esconder a barra de abas no Chat" (Aparência): it starts hidden, and hides again each time the Chat comes back.
+  const [navHidden, setNavHidden] = useState(autoHideNav);
   const hideNav = navHidden && tab === "chat";
+  useEffect(() => {
+    if (tab === "chat" && autoHideNav()) setNavHidden(true);
+  }, [tab]);
   const first = useRef(true);
   const m = useLook();
   const workspace = useWorkspaceAvailable();

@@ -97,6 +97,8 @@ export interface Message {
   plan_doc_status?: "" | "proposed" | "approved" | "superseded" | "rejected";
   /** The Chat passed the turn to this action (the Planner): the page switches and asks for the plan. */
   handoff?: string | null;
+  /** Sent by the app for the user (asking the plan, building it): drawn as a step marker. */
+  marker?: "plan" | "build" | "continue" | null;
   plan_done?: string[];
   build?: BuildInfo | null;
   questions?: AskQuestion[];

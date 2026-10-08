@@ -99,7 +99,8 @@ class ChatIn(BaseModel):
     use_rag: bool = True
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
-    approved_plan: Optional[str] = Field(default=None, max_length=40)  # build turn: the Planner message whose plan was approved
+    approved_plan: Optional[str] = Field(default=None, max_length=40)
+    marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue)$")  # sent by the app, not typed  # build turn: the Planner message whose plan was approved
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
@@ -350,7 +351,7 @@ async def chat(sid: str, body: ChatIn):
         await cut_session(sid, body.replace_from)
     history = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW)
     history.reverse()
-    user_msg = Message(session_id=sid, role="user", content=body.content, mode=mode, mode_id=recipe.key if recipe else None, skill_id=body.skill_id, attachments=attach_ids)
+    user_msg = Message(session_id=sid, role="user", content=body.content, marker=body.marker, mode=mode, mode_id=recipe.key if recipe else None, skill_id=body.skill_id, attachments=attach_ids)
     res = await db.messages.insert_one(user_msg.to_mongo())
     user_msg.id = str(res.inserted_id)
 
@@ -672,7 +673,11 @@ async def chat(sid: str, body: ChatIn):
         handoff = None
         if recipe and mode == "chat":
             text, passed = modes.extract_handoff(text)  # (switched off: the block only leaves the text)
+            if "<<<HARNESS:" not in text:
+                text = re.sub(r"\s*<<<END>>>\s*", "\n", text).strip()  # a block she closed in the wrong place
             handoff = plan_key if plan_key and passed and not questions else None
+            if handoff:
+                text = ""  # the Planner explains it right after: nothing said twice
         plan_doc = None
         if recipe and mode == "plan":
             text, plan_doc = modes.extract_plan(text)

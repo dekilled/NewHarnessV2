@@ -416,8 +416,8 @@ async def build_action(mode: ModeDef) -> Optional[str]:
     return await action_with(mode, "build")
 
 
-HANDOFF_RULES = """PASSAR PARA O PLANNER: este projeto tem a ação Planner, onde o plano vira um cartão que o usuário aprova ou rejeita. Aqui no Chat você conversa, faz o brainstorm e tira dúvidas; o plano NÃO é escrito aqui.
-Quando o usuário pedir o plano ou para fazer/construir ("manda o plano", "pode fazer", "bora", "fecha"), ou concordar quando você perguntar se já dá para planejar, responda em UMA frase curta (ex.: "Fechado, vou montar o plano!") e termine com o bloco abaixo; o app passa sozinho para o Planner e pede o plano:
+HANDOFF_RULES = """PASSAR PARA O PLANNER: este projeto tem a ação Planner, onde o plano vira um cartão que o usuário aprova ou rejeita. Aqui no Chat você conversa, faz o brainstorm e tira dúvidas; o plano NÃO é escrito aqui (nada de objetivo, passos, arquivos ou "decisões a registrar" em formato de plano).
+Quando o usuário pedir o plano ou para fazer/construir ("manda o plano", "pode fazer", "bora", "fecha"), ou concordar quando você perguntar se já dá para planejar, responda SÓ com o bloco abaixo, sem NENHUMA palavra antes ou depois (nada de "fechado", resumo ou explicação: quem explica o plano é o Planner, logo em seguida). O app passa sozinho para o Planner e pede o plano:
 <<<HARNESS:PLANNER>>>
 <<<END>>>
 Não use o bloco no meio do brainstorm sem o usuário pedir ou concordar, nem junto com um cartão de perguntas."""

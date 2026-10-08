@@ -242,10 +242,10 @@ def test_chat_hands_off_to_planner_and_reject(api, project):
     sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "chat"}).json()["id"]
     _, d = chat(api, sid, "ECOA:Fechado, vou montar o plano!\n<<<HARNESS:PLANNER>>>\n<<<END>>>", mode="chat", mode_id="chat")
     msg = d["message"]
-    if "Fechado" not in msg["content"]:
+    if not msg.get("handoff") and "Fechado" not in msg["content"]:
         pytest.skip("o provider não devolveu o texto")
     assert "PASSAR PARA O PLANNER" in last_system_prompt()
-    assert msg["content"] == "Fechado, vou montar o plano!" and msg["handoff"] == "plan"
+    assert msg["content"] == "" and msg["handoff"] == "plan"  # nothing said twice: the Planner explains
     # the Planner's card, rejected: back to the Chat
     _, p = chat(api, sid, "ECOA:Plano.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
     pm = p["message"]["id"]

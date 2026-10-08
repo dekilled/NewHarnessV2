@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { AlertTriangle, BookmarkPlus, Check, Compass, Copy, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
@@ -190,6 +190,21 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   // The mode it was written in (a recipe from the Modos page): its name and color.
   const look = lookOf(msg.mode, msg.mode_id ? recipes?.find((r) => r.key === msg.mode_id) : null);
 
+  // A message the app sent for you (plan / build): a step in the conversation, not a bubble.
+  if (msg.role === "user" && msg.marker) {
+    const step = msg.marker === "plan" ? { icon: Compass, text: "Planner · montando o plano" }
+      : msg.marker === "build" ? { icon: CheckCircle2, text: "Plano aprovado · Build" } : { icon: Hammer, text: "Continuando a construção" };
+    const I = step.icon;
+    return (
+      <div className="flex items-center gap-3 rise" data-testid={`step-marker-${msg.id}`}>
+        <span className="flex-1 h-px" style={{ background: `${look.hex}40` }} />
+        <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em]" style={{ color: look.hex }}>
+          <I className="w-3.5 h-3.5" /> {step.text}
+        </span>
+        <span className="flex-1 h-px" style={{ background: `${look.hex}40` }} />
+      </div>
+    );
+  }
   if (msg.role === "user") {
     return (
       <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
@@ -213,6 +228,8 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
     );
   }
 
+  // She passed the turn to the Planner without a word: the step marker that follows says it all.
+  if (msg.handoff && !msg.streaming && !msg.content.trim() && !msg.tools?.length) return null;
   // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
   const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
   const planning = !!msg.streaming && /<<<HARNESS:PLAN>>>/.test(msg.content);
@@ -266,11 +283,6 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       </div>
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
-      )}
-      {msg.handoff && !msg.streaming && (
-        <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-emerald-300/90" data-testid={`handoff-${msg.id}`}>
-          <Compass className="w-3.5 h-3.5" /> passou para o Planner
-        </div>
       )}
       {msg.plan_doc && !msg.streaming && (
         <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onReject={plan?.onReject} />

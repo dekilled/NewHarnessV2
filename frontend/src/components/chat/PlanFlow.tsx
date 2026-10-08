@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, CheckCircle2, Circle, Clock, FilePen, FilePlus2, Hammer, ListChecks, Loader2, Play, Square, Trash2, Undo2, Volume2, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Circle, Clock, FilePen, FilePlus2, Hammer, ListChecks, Loader2, Play, Square, Trash2, Undo2, Volume2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -59,6 +59,7 @@ export const ListenButton = ({ id, text, label = "Ouvir" }: { id: string; text: 
 // ---------- the Planner's card: the plan approved once ----------
 export const PlanDocCard = ({ msg, onBuild, onReject, canBuild }: { msg: Message; onBuild?: (m: Message) => Promise<void> | void; onReject?: (m: Message) => Promise<void> | void; canBuild: boolean }) => {
   const [busy, setBusy] = useState<"" | "build" | "reject">("");
+  const [open, setOpen] = useState(false);
   const plan = msg.plan_doc!;
   const st = msg.plan_doc_status;
   const state = st === "approved" ? `aprovado${msg.plan_done?.length ? ` · ${msg.plan_done.length} de ${plan.files.length} gravados` : ""}` : st === "superseded" ? "substituído por um ajuste" : st === "rejected" ? "rejeitado" : canBuild ? "aguardando sua aprovação" : "plano";
@@ -72,12 +73,24 @@ export const PlanDocCard = ({ msg, onBuild, onReject, canBuild }: { msg: Message
       setBusy("");
     }
   };
+  // Decided (approved, rejected, replaced): one line that opens on a tap; the construction is below.
+  if (st && st !== "proposed" && !open)
+    return (
+      <button onClick={() => setOpen(true)} data-testid={`plan-doc-${msg.id}`} aria-expanded={false}
+        className={`mt-3 w-full flex items-center gap-2 rounded-xl border px-3 h-10 text-left ${st === "approved" ? "" : "opacity-60"}`} style={{ borderColor: `${PLAN}44`, background: `${PLAN}08` }}>
+        {st === "approved" ? <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" /> : <ListChecks className="w-4 h-4 text-slate-500 shrink-0" />}
+        <span className="text-xs font-semibold text-emerald-200 truncate">{plan.title}</span>
+        <span className="text-[11px] text-slate-500 shrink-0" data-testid={`plan-doc-state-${msg.id}`}>· {plan.steps.length} passos · {plan.files.length} {plan.files.length === 1 ? "arquivo" : "arquivos"}{st !== "approved" ? ` · ${state}` : ""}</span>
+        <ChevronDown className="ml-auto w-4 h-4 text-slate-500 shrink-0" />
+      </button>
+    );
   return (
     <div className={`mt-3 rounded-xl border overflow-hidden ${st === "superseded" || st === "rejected" ? "opacity-60" : ""}`} style={{ borderColor: `${PLAN}55`, background: `${PLAN}0a` }} data-testid={`plan-doc-${msg.id}`}>
       <div className="flex items-center gap-2 px-3 py-2 border-b border-emerald-500/20">
         <ListChecks className="w-4 h-4 text-emerald-300 shrink-0" />
         <span className="text-xs font-semibold text-emerald-200 truncate">{plan.title}</span>
         <span className="ml-auto text-[11px] text-slate-400 shrink-0" data-testid={`plan-doc-state-${msg.id}`}>{state}</span>
+        {open && <button onClick={() => setOpen(false)} aria-label="Recolher" className="-mr-1 w-6 h-6 grid place-items-center text-slate-500"><ChevronUp className="w-4 h-4" /></button>}
       </div>
       {plan.summary && <p className="px-3 pt-2 text-[12.5px] text-slate-300">{plan.summary}</p>}
       {!!plan.steps.length && (
@@ -153,7 +166,10 @@ export const BuildCard = ({ msg, actions, onAction, onContinue, color }: { msg: 
     <div className="mt-3 rounded-xl border overflow-hidden" style={{ borderColor: `${color}55`, background: `${color}0a` }} data-testid={`build-card-${msg.id}`}>
       <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: `${color}33` }}>
         <Hammer className="w-4 h-4 shrink-0" style={{ color }} />
-        <span className="text-xs font-semibold truncate" style={{ color }}>{b.title || "Construindo o plano"}</span>
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold truncate" style={{ color }}>{b.title || "Construindo o plano"}</span>
+          <span className="block text-[10.5px] text-slate-500">construção do plano aprovado</span>
+        </span>
         <span className="ml-auto text-[11px] text-slate-400 shrink-0" data-testid={`build-state-${msg.id}`}>
           {undone ? "desfeito" : b.missing.length ? `${applied.length} de ${total} arquivos` : "plano concluído"}
         </span>

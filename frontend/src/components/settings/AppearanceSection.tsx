@@ -3,9 +3,25 @@ import { Check, ImageUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTheme } from "@/context/ThemeContext";
+import { Switch } from "@/components/ui/switch";
+import { autoHideNav, setAutoHideNav } from "@/lib/navPref";
 import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
+
+/** Phone: the tab bar starts hidden whenever the Chat comes back (lib/navPref). */
+const AutoHideNav = () => {
+  const [on, setOn] = useState(autoHideNav);
+  return (
+    <label className="flex items-center gap-3 rounded-xl border border-slate-800 bg-tone-panel/70 p-4 cursor-pointer" data-testid="auto-hide-nav">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm text-slate-100">Esconder a barra de abas no Chat</span>
+        <span className="block text-xs text-slate-400 mt-0.5">No celular: toda vez que você volta para o Chat a barra já vem escondida. Para mostrar, toque ou deslize no composer.</span>
+      </span>
+      <Switch checked={on} onCheckedChange={(v: boolean) => { setOn(v); setAutoHideNav(v); }} data-testid="auto-hide-nav-switch" />
+    </label>
+  );
+};
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="border border-slate-800 rounded-xl bg-tone-panel/70 p-4 md:p-5 space-y-4">
@@ -152,6 +168,8 @@ export const AppearanceSection = () => {
         <h2 className="font-display text-2xl font-bold text-slate-100">Aparência</h2>
         <p className="text-sm text-slate-400 mt-1">Personalize background, superfícies, cores e fontes. Tudo salvo só neste navegador — funciona offline.</p>
       </div>
+
+      <AutoHideNav />
 
       <PreviewMock t={draft} />
 

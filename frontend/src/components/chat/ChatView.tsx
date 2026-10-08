@@ -118,7 +118,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const chipFile = activeFile && activeProject && (compact || engineNow === "build") && dropped !== activeFile ? activeFile : null;
   const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string } = {}) => {
+  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string; marker?: Message["marker"] } = {}) => {
     const m = opts.mode || mode;
     // The action (modes.py): the one asked for, the chosen one, or the one the resent turn had.
     // The Workspace's chat uses its own action (wsAction): the whole mode in a smaller window.
@@ -155,7 +155,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       const i = prev.findIndex((x) => x.id === opts.replace_from);
       return i >= 0 ? prev.slice(0, i) : prev;
     });
-    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, mode_id: mid, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, mode_id: mid, streaming: true }]);
+    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, mode_id: mid, skill_id: opts.skill_id, attachments: opts.attachments, marker: opts.marker }, { id: aId, role: "assistant", content: "", mode: m, mode_id: mid, streaming: true }]);
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -182,7 +182,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -284,7 +284,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     if (!handoff || busy) return;
     setHandoff(null);
     goTo("plan", handoff);
-    sendRef.current("Manda o plano do que conversamos.", { mode: compact ? "workspace" : "plan", mode_id: handoff });
+    sendRef.current("Manda o plano do que conversamos.", { mode: compact ? "workspace" : "plan", mode_id: handoff, marker: "plan" });
   }, [handoff, busy, goTo, compact]);
   const plan = useMemo<PlanHandlers>(() => ({
     canBuild,
@@ -294,7 +294,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         const { data } = await api.post(`/plans/${msg.id}/accept`);
         patch(msg.id, (x) => ({ ...x, plan_doc_status: "approved" }));
         goTo("build", data.build_action);
-        sendRef.current("Plano aprovado. Pode construir.", { mode: compact ? "workspace" : "build", mode_id: data.build_action, approved_plan: msg.id });
+        sendRef.current("Plano aprovado. Pode construir.", { mode: compact ? "workspace" : "build", mode_id: data.build_action, approved_plan: msg.id, marker: "build" });
       } catch (e) {
         toast.error(errMsg(e));
       }
@@ -312,7 +312,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     onRecount: (id, build) => patch(id, (x) => ({ ...x, build })),
     onContinue: (msg) => {
       if (busyRef.current || !msg.build) return void toast.message("Espere a resposta terminar");
-      sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id });
+      sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id, marker: "continue" });
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [canBuild, compact, goTo]);
