@@ -39,9 +39,10 @@ def apply(settings, on: bool) -> None:
 
 def mask(data: dict, on: bool) -> dict:
     """GET /settings: the other profile's texts are left out."""
+    # profile_nsfw: which profile these settings were read in (the page edits only that one's texts).
     if on:
-        return {**data, "personality_sfw": "", "system_prompt_sfw": ""}
-    return {**data, "personality": "", "system_prompt": ""}
+        return {**data, "personality_sfw": "", "system_prompt_sfw": "", "profile_nsfw": True}
+    return {**data, "personality": "", "system_prompt": "", "profile_nsfw": False}
 
 
 async def nsfw() -> bool:

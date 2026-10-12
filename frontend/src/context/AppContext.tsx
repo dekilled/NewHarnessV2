@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import { MODES } from "@/lib/modes";
@@ -191,6 +191,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     if (nsfw === null) return;
     setActiveSessionId(null);
     setMV((v) => v + 1);
+    refreshConfigRef.current();  // the settings carry the current profile's personality and guidelines
   }, [nsfw]);
 
   const refreshSessions = useCallback(async () => {
@@ -237,6 +238,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setSettings(s.data);
     setProviders(p.data);
   }, []);
+  const refreshConfigRef = useRef(refreshConfig);
+  refreshConfigRef.current = refreshConfig;
 
   useEffect(() => {
     refreshProjects();

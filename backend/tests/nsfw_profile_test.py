@@ -112,3 +112,30 @@ def test_boot_opens_in_sfw_unless_locked(api):
     finally:
         api.put(f"{API}/settings", json={"nsfw_on_start": False})
         api.post(f"{API}/profile", json={"nsfw": False})
+
+
+def test_each_profile_keeps_its_own_texts(api):
+    """Switching never blanks the other profile's personality/guidelines: each comes back as it was."""
+    old_on = api.get(f"{API}/profile").json()["nsfw"]
+    to_nsfw(api)
+    keep = api.get(f"{API}/settings").json()
+    api.put(f"{API}/settings", json={"personality": "EMMA-PRIVADA", "system_prompt": "REGRAS-PRIVADAS"})
+    api.post(f"{API}/profile", json={"nsfw": False})
+    try:
+        s = api.get(f"{API}/settings").json()
+        assert s["profile_nsfw"] is False and s["personality"] == "" and s["system_prompt"] == ""  # never sent in SFW
+        api.put(f"{API}/settings", json={"personality_sfw": "EMMA-COMUM", "system_prompt_sfw": "REGRAS-COMUNS"})
+        to_nsfw(api)
+        s = api.get(f"{API}/settings").json()
+        assert s["profile_nsfw"] is True and (s["personality"], s["system_prompt"]) == ("EMMA-PRIVADA", "REGRAS-PRIVADAS")
+        assert s["personality_sfw"] == ""  # the other one's left out here too
+        api.post(f"{API}/profile", json={"nsfw": False})
+        s = api.get(f"{API}/settings").json()
+        assert (s["personality_sfw"], s["system_prompt_sfw"]) == ("EMMA-COMUM", "REGRAS-COMUNS")
+    finally:
+        to_nsfw(api)
+        api.put(f"{API}/settings", json={"personality": keep.get("personality", ""), "system_prompt": keep.get("system_prompt", "")})
+        api.post(f"{API}/profile", json={"nsfw": False})
+        api.put(f"{API}/settings", json={"personality_sfw": "", "system_prompt_sfw": ""})
+        if old_on:
+            to_nsfw(api)

@@ -209,6 +209,8 @@ export interface Settings {
   /** The SFW profile's (empty while in NSFW). */
   personality_sfw: string;
   system_prompt_sfw: string;
+  /** The profile these settings were read in (its texts are the ones filled in). */
+  profile_nsfw: boolean;
   /** "Abrir sempre no perfil privado". */
   nsfw_on_start: boolean;
   sandbox_profile: string;

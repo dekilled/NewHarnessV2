@@ -11,13 +11,16 @@ export const PersonaSection = () => {
   // Each profile has its own Emma: here only the current profile's texts (the other one's never
   // reach the page — someone may be looking).
   const nsfw = useNsfw();
+  // Settings read in the other profile have this one's texts blank: never show nor save those.
+  const ready = !!settings && settings.profile_nsfw === nsfw;
   const [f, setF] = useState({ personality: "", system_prompt: "" });
   useEffect(() => {
-    if (settings) setF(nsfw ? { personality: settings.personality, system_prompt: settings.system_prompt }
+    if (settings && ready) setF(nsfw ? { personality: settings.personality, system_prompt: settings.system_prompt }
       : { personality: settings.personality_sfw, system_prompt: settings.system_prompt_sfw });
-  }, [settings, nsfw]);
+  }, [settings, nsfw, ready]);
 
   const save = async () => {
+    if (!ready) return;
     try {
       await api.put("/settings", nsfw ? f : { personality_sfw: f.personality, system_prompt_sfw: f.system_prompt });
       toast.success("Personalidade salva");
@@ -38,7 +41,7 @@ export const PersonaSection = () => {
         <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">System prompt / diretrizes globais</div>
         <Textarea data-testid="persona-system-prompt-input" rows={8} className="font-mono text-xs" value={f.system_prompt} onChange={(e) => setF({ ...f, system_prompt: e.target.value })} placeholder="Ex.: Prefira TypeScript. Explique trade-offs em bullets. Nunca use emojis." />
       </div>
-      <Button data-testid="persona-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
+      <Button data-testid="persona-save-btn" onClick={save} disabled={!ready} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
     </div>
   );
 };

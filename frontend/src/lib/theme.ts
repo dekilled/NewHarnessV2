@@ -176,9 +176,15 @@ export const PRESETS: Theme[] = [
 const THEMES_KEY = "harness_themes";
 const ACTIVE_KEY = "harness_active_theme";
 
-export function loadThemes(): Theme[] {
+// Each profile (SFW / NSFW, lib/profile) has its OWN list of themes and its own chosen one: a wallpaper
+// set or a theme edited in one never shows in the other. The NSFW profile keeps the old keys (the
+// themes the user always had); the SFW one starts from the factory presets, without any wallpaper.
+const themesKey = (nsfw: boolean) => (nsfw ? THEMES_KEY : `${THEMES_KEY}_sfw`);
+const activeKey = (nsfw: boolean) => (nsfw ? ACTIVE_KEY : `${ACTIVE_KEY}_sfw`);
+
+export function loadThemes(nsfw = true): Theme[] {
   try {
-    const raw = localStorage.getItem(THEMES_KEY);
+    const raw = localStorage.getItem(themesKey(nsfw));
     if (raw) {
       const arr = JSON.parse(raw) as Theme[];
       // Presets saved before tones existed get their tone.
@@ -186,31 +192,28 @@ export function loadThemes(): Theme[] {
     }
   } catch {}
   const seed = structuredClone(PRESETS);
-  saveThemes(seed);
+  saveThemes(seed, nsfw);
   return seed;
 }
 
-export function saveThemes(themes: Theme[]) {
+export function saveThemes(themes: Theme[], nsfw = true) {
   try {
-    localStorage.setItem(THEMES_KEY, JSON.stringify(themes));
+    localStorage.setItem(themesKey(nsfw), JSON.stringify(themes));
   } catch {
     // Provável estouro de cota (imagens grandes). Tenta salvar sem imagens.
     try {
       const light = themes.map((t) => ({ ...t, bg: { ...t.bg, desktop: null, mobile: null } }));
-      localStorage.setItem(THEMES_KEY, JSON.stringify(light));
+      localStorage.setItem(themesKey(nsfw), JSON.stringify(light));
     } catch {}
   }
 }
 
-// Each profile (SFW / NSFW, lib/profile) has its own chosen theme. The NSFW one keeps the old key (the
-// theme the user always had); the SFW one starts at the factory look without any wallpaper.
-export const SFW_THEME_ID = "__sfw";
-const activeKey = (nsfw: boolean) => (nsfw ? ACTIVE_KEY : `${ACTIVE_KEY}_sfw`);
 export const loadActiveId = (nsfw = true): string => {
   try {
-    return localStorage.getItem(activeKey(nsfw)) || (nsfw ? "default" : SFW_THEME_ID);
+    const id = localStorage.getItem(activeKey(nsfw));
+    return id && id !== "__sfw" ? id : "default";  // ("__sfw": the SFW look of a build that had one)
   } catch {
-    return nsfw ? "default" : SFW_THEME_ID;
+    return "default";
   }
 };
 export const saveActiveId = (id: string, nsfw = true) => {
