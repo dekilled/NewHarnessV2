@@ -202,8 +202,24 @@ export function saveThemes(themes: Theme[]) {
   }
 }
 
-export const loadActiveId = (): string => localStorage.getItem(ACTIVE_KEY) || "default";
-export const saveActiveId = (id: string) => localStorage.setItem(ACTIVE_KEY, id);
+// Each profile (SFW / NSFW, lib/profile) has its own chosen theme. The NSFW one keeps the old key (the
+// theme the user always had); the SFW one starts at the factory look without any wallpaper.
+export const SFW_THEME_ID = "__sfw";
+const activeKey = (nsfw: boolean) => (nsfw ? ACTIVE_KEY : `${ACTIVE_KEY}_sfw`);
+export const loadActiveId = (nsfw = true): string => {
+  try {
+    return localStorage.getItem(activeKey(nsfw)) || (nsfw ? "default" : SFW_THEME_ID);
+  } catch {
+    return nsfw ? "default" : SFW_THEME_ID;
+  }
+};
+export const saveActiveId = (id: string, nsfw = true) => {
+  try {
+    localStorage.setItem(activeKey(nsfw), id);
+  } catch {
+    /* not remembered */
+  }
+};
 
 function withAlpha(hex: string, a: number): string {
   const h = hex.replace("#", "");

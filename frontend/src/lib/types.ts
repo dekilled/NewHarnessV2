@@ -203,8 +203,14 @@ export interface Settings {
   voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string;
     tts_engine: "fish" | "local"; stt_engine: "fish" | "local"; whisper_model: string; local_voice: string;
     /** the server can speak / hear: Fish with its key, or the PC's local engines */ server_tts: boolean; server_stt: boolean };
+  /** The NSFW profile's (empty while in SFW: the server never sends it then). */
   personality: string;
   system_prompt: string;
+  /** The SFW profile's (empty while in NSFW). */
+  personality_sfw: string;
+  system_prompt_sfw: string;
+  /** "Abrir sempre no perfil privado". */
+  nsfw_on_start: boolean;
   sandbox_profile: string;
   tools: { protocol: "auto" | "native" | "text"; permissions: Record<string, "auto" | "ask" | "off"> };
 }

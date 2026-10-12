@@ -7,6 +7,7 @@ import { useApp } from "@/context/AppContext";
 import { useLook } from "@/lib/modeLook";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { ModeSwitcher } from "./ModeSwitcher";
+import { ProfileButton } from "./ProfileButton";
 
 const PanelToggle = ({ k, icon: Icon, label }: { k: "left" | "right" | "bottom"; icon: any; label: string }) => {
   const { panels, togglePanel } = useApp();
@@ -79,6 +80,7 @@ export const TopBar = () => {
           </TooltipTrigger>
           <TooltipContent>Comandos do assistente</TooltipContent>
         </Tooltip>
+        <ProfileButton className="p-1.5 hover:bg-slate-800" />
         <Link to="/config" data-testid="open-settings-link" className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors">
           <Settings2 className="w-4 h-4" />
         </Link>

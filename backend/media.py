@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import workspace_runtime as wr
 from core import DB_PATH, cut_session, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
 from netguard import assert_public_url
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -284,7 +285,8 @@ class ImageIn(BaseModel):
 
 @router.post("/sessions/{sid}/image")
 async def session_image(sid: str, body: ImageIn):
-    session = Session.from_mongo(await db.sessions.find_one({"_id": oid(sid)}))
+    doc = await db.sessions.find_one({"_id": oid(sid)})
+    session = Session.from_mongo(doc) if await nsfw_profile.visible(doc) else None
     if not session:
         raise HTTPException(404, "Sessão não encontrada")
     cfg = (await get_settings()).image_gen

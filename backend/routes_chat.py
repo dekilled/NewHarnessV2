@@ -19,6 +19,7 @@ import reminders  # registers the reminder tools
 import yeelight  # registers the lamp tools
 import isolated_shell
 import modes
+import nsfw_profile
 import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
@@ -47,7 +48,8 @@ class SessionPatch(BaseModel):
 
 
 async def _session(sid: str) -> Session:
-    s = Session.from_mongo(await db.sessions.find_one({"_id": oid(sid)}))
+    d = await db.sessions.find_one({"_id": oid(sid)})
+    s = Session.from_mongo(d) if await nsfw_profile.visible(d) else None  # the other profile's: as if it didn't exist
     if not s:
         raise HTTPException(404, "Sessão não encontrada")
     return s
@@ -56,14 +58,14 @@ async def _session(sid: str) -> Session:
 @router.get("/sessions")
 async def list_sessions(project_id: Optional[str] = None):
     q = {"project_id": project_id if project_id and project_id != "none" else None}
-    docs = await db.sessions.find(q).sort("updated_at", -1).to_list(400)
+    docs = await db.sessions.find(await nsfw_profile.scope(q)).sort("updated_at", -1).to_list(400)
     # Commands from the assistant panel live in the command log (GET /api/commands), not here.
     return [Session.from_mongo(d).out() for d in docs if not d.get("assist_log")][:200]
 
 
 @router.post("/sessions")
 async def create_session(body: SessionIn):
-    s = Session(**body.model_dump())
+    s = Session(**body.model_dump(), nsfw=await nsfw_profile.nsfw())
     res = await db.sessions.insert_one(s.to_mongo())
     s.id = str(res.inserted_id)
     return s.out()
@@ -79,6 +81,7 @@ async def patch_session(sid: str, body: SessionPatch):
 
 @router.delete("/sessions/{sid}")
 async def delete_session(sid: str):
+    await _session(sid)
     await db.sessions.delete_one({"_id": oid(sid)})
     await db.messages.delete_many({"session_id": sid})
     return {"ok": True}
@@ -86,6 +89,7 @@ async def delete_session(sid: str):
 
 @router.get("/sessions/{sid}/messages")
 async def list_messages(sid: str):
+    await _session(sid)
     docs = await db.messages.find({"session_id": sid}).sort("created_at", 1).to_list(1000)
     return [Message.from_mongo(d).out() for d in docs]
 
@@ -358,7 +362,7 @@ async def chat(sid: str, body: ChatIn):
     memories, citations, active = [], [], None
     if project:
         if recipe is None or recipe.context:
-            memories = [Memory.from_mongo(d) for d in await db.memories.find({"project_id": project.id}).sort("created_at", -1).to_list(40)]
+            memories = [Memory.from_mongo(d) for d in await db.memories.find(await nsfw_profile.scope({"project_id": project.id})).sort("created_at", -1).to_list(40)]
         if use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
         if body.active_file and (mode in ("workspace", "build") or in_workspace):
@@ -367,6 +371,8 @@ async def chat(sid: str, body: ChatIn):
             except HTTPException:
                 active = None
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
+    # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
+    nsfw_profile.apply(settings, await nsfw_profile.nsfw())
     system = build_system(settings, project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.

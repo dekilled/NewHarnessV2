@@ -345,3 +345,14 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
 - **Windows:** o terminal da sandbox roda sem os limites POSIX (CPU/memória) e sem troca de usuário.
 - **Rodar sem empacotar:** `cd frontend && yarn build`, `desktop/scripts/prepare.sh linux`,
   `cd desktop && npm i && npm start`.
+
+
+## Perfil comum e perfil privado (SFW / NSFW, `backend/nsfw_profile.py`)
+
+- **A tag:** cada conversa e cada memória de projeto tem `nsfw` (o perfil em que nasceu). Um check único filtra tudo pelo perfil atual: `scope(query)` nas listas e `visible(doc)` ao abrir por id. O que é do outro perfil responde 404, como se não existisse.
+- **O que é filtrado:** a lista de conversas, as mensagens, o chat, a geração de imagem, as memórias, a busca e o registro de comandos.
+- **Migração:** uma vez só, tudo o que existia antes vira privado (NSFW).
+- **Persona:** `personality` e `system_prompt` valem pro privado; `personality_sfw` e `system_prompt_sfw` pro comum. Com o comum vazio, entra uma Emma apropriada (`SFW_PERSONALITY`). O `GET /settings` nunca manda os textos do outro perfil (`mask`).
+- **Troca:** `POST /api/profile`. Ir pro privado pede a senha; no Android, a digital libera a senha salva pelo "Entrar com digital". Depois de 5 erros, trava por 5 minutos. Voltar pro comum é livre.
+- **Ao abrir o app:** `POST /api/profile/boot` volta pro comum, a não ser que "Abrir sempre no perfil privado" (`nsfw_on_start`) esteja ligado. Isso roda uma vez por carregamento da página.
+- **Tela:** o cadeado (`ProfileButton`) fica no topo; a interface fala "perfil comum" e "perfil privado". O tema escolhido é guardado por perfil (`lib/theme`). O comum começa no tema de fábrica sem wallpaper, e é esse visual que aparece enquanto o perfil ainda não carregou.

@@ -2,6 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { bootProfile, useProfile } from "@/lib/profile";
 import type { AppProcess, LastRun, Mode, ModeRecipe, ModeSet, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
 
 type Panels = { left: boolean; right: boolean; bottom: boolean; explorer: boolean };
@@ -179,10 +180,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // SFW / NSFW (lib/profile): the app opens in SFW; switching profile shows the other profile's
+  // conversations and memories only (the backend filters them), so the open one is closed.
+  const profile = useProfile();
+  const nsfw = profile ? profile.nsfw : null;
+  useEffect(() => {
+    bootProfile().catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (nsfw === null) return;
+    setActiveSessionId(null);
+    setMV((v) => v + 1);
+  }, [nsfw]);
+
   const refreshSessions = useCallback(async () => {
+    if (nsfw === null) return;  // not before the profile is known
     const { data } = await api.get<Session[]>("/sessions", { params: { project_id: activeProjectId ?? "none" } });
     setSessions(data);
-  }, [activeProjectId]);
+  }, [activeProjectId, nsfw]);
 
   const refreshRecipes = useCallback(async () => {
     try {

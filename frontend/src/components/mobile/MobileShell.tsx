@@ -16,6 +16,7 @@ import { SidebarTabs } from "@/components/shell/LeftSidebar";
 import { MobileWorkspace } from "./MobileWorkspace";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { MobileTerminal } from "./MobileTerminal";
+import { ProfileButton } from "@/components/shell/ProfileButton";
 
 const TABS = [
   { k: "chat", label: "Chat", icon: MessageSquare },
@@ -114,6 +115,7 @@ export const MobileShell = () => {
             <InstallButton />
             <Link to="/modos" data-testid="mobile-modes-link" aria-label="Modos" className="w-11 h-11 grid place-items-center text-slate-400"><Layers className="w-4 h-4" /></Link>
             <Link to="/comandos" data-testid="mobile-commands-link" aria-label="Comandos do assistente" className="w-11 h-11 grid place-items-center text-slate-400"><Zap className="w-4 h-4" /></Link>
+            <ProfileButton className="w-11 h-11" />
             <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
             <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>
             {IN_ANDROID_APP && <AndroidAppMenu />}

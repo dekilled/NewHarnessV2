@@ -10,6 +10,7 @@ from netguard import assert_public_url
 from llm import PRESETS, client_for, embed
 from workspace_runtime import PROFILES
 import tools as lumna_tools
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -29,6 +30,9 @@ class SettingsIn(BaseModel):
     voice: Optional[dict] = None
     tools: Optional[dict] = None
     personality: Optional[str] = None
+    personality_sfw: Optional[str] = None
+    system_prompt_sfw: Optional[str] = None
+    nsfw_on_start: Optional[bool] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
 
@@ -147,7 +151,9 @@ async def test_provider(pid: str, body: TestIn):
 
 @router.get("/settings")
 async def read_settings():
-    return public_settings(await get_settings())
+    # In the SFW profile the NSFW personality and guidelines never leave the server (someone may be
+    # looking at the screen); the page edits only the current profile's (nsfw_profile.py).
+    return nsfw_profile.mask(public_settings(await get_settings()), await nsfw_profile.nsfw())
 
 
 @router.put("/settings")
@@ -172,6 +178,12 @@ async def write_settings(body: SettingsIn):
             raise HTTPException(400, "Permissão inválida (auto, ask ou off)")
     if body.personality is not None:
         s.personality = body.personality
+    if body.personality_sfw is not None:
+        s.personality_sfw = body.personality_sfw
+    if body.system_prompt_sfw is not None:
+        s.system_prompt_sfw = body.system_prompt_sfw
+    if body.nsfw_on_start is not None:
+        s.nsfw_on_start = body.nsfw_on_start
     if body.system_prompt is not None:
         s.system_prompt = body.system_prompt
     if body.sandbox_profile is not None:
@@ -183,7 +195,7 @@ async def write_settings(body: SettingsIn):
     data.pop("_id", None)
     await db.settings.update_one({"key": "global"}, {"$set": data}, upsert=True)
     await audit("config", "Configurações atualizadas")
-    return public_settings(s)
+    return nsfw_profile.mask(public_settings(s), await nsfw_profile.nsfw())
 
 
 @router.post("/settings/embedding/test")

@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from core import db
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -133,7 +134,7 @@ def _snippet(text: str, terms: list[str]) -> tuple[str, list[list[int]]]:
     return prefix + window + suffix, merged
 
 
-def _run(q: str, project_id: Optional[str]) -> list[dict]:
+def _run(q: str, project_id: Optional[str], nsfw: bool = False) -> list[dict]:
     terms = quick_fold(q).split()
     if not terms:
         return []
@@ -147,6 +148,8 @@ def _run(q: str, project_id: Optional[str]) -> list[dict]:
         pid = s.get("project_id")
         if project_id is not None and (pid or "none") != project_id:
             continue
+        if bool(s.get("nsfw")) != nsfw:
+            continue  # the other profile's conversations (nsfw_profile.py)
         sessions[key] = {"title": s.get("title", ""), "project_id": pid, "project_name": projects.get(pid or "", ""), "updated_at": s.get("updated_at", "")}
 
     hits: list[dict] = []
@@ -202,4 +205,4 @@ async def search(q: str = Query("", max_length=200), project_id: Optional[str] =
     """Newest first. `project_id` narrows to one project ("none" = chats outside projects)."""
     if len(q.strip()) < 2:
         raise HTTPException(422, "Digite pelo menos 2 caracteres")
-    return await asyncio.to_thread(_run, q, project_id)
+    return await asyncio.to_thread(_run, q, project_id, await nsfw_profile.nsfw())

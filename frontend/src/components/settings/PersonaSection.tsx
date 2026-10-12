@@ -4,17 +4,22 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
+import { useNsfw } from "@/lib/profile";
 
 export const PersonaSection = () => {
   const { settings, refreshConfig } = useApp();
+  // Each profile has its own Emma: here only the current profile's texts (the other one's never
+  // reach the page — someone may be looking).
+  const nsfw = useNsfw();
   const [f, setF] = useState({ personality: "", system_prompt: "" });
   useEffect(() => {
-    if (settings) setF({ personality: settings.personality, system_prompt: settings.system_prompt });
-  }, [settings]);
+    if (settings) setF(nsfw ? { personality: settings.personality, system_prompt: settings.system_prompt }
+      : { personality: settings.personality_sfw, system_prompt: settings.system_prompt_sfw });
+  }, [settings, nsfw]);
 
   const save = async () => {
     try {
-      await api.put("/settings", f);
+      await api.put("/settings", nsfw ? f : { personality_sfw: f.personality, system_prompt_sfw: f.system_prompt });
       toast.success("Personalidade salva");
       refreshConfig();
     } catch (e) {
@@ -27,7 +32,7 @@ export const PersonaSection = () => {
       <p className="text-sm text-slate-400">Camadas de prompt: base de segurança → modo → <b className="text-slate-200">personalidade global</b> → <b className="text-slate-200">diretrizes globais</b> → projeto → sessão → memória → RAG.</p>
       <div>
         <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">Personalidade</div>
-        <Textarea data-testid="persona-personality-input" rows={3} value={f.personality} onChange={(e) => setF({ ...f, personality: e.target.value })} />
+        <Textarea data-testid="persona-personality-input" rows={3} placeholder={nsfw ? "" : "Vazio: a Emma carinhosa e bem-humorada, mas apropriada para qualquer pessoa ver a tela."} value={f.personality} onChange={(e) => setF({ ...f, personality: e.target.value })} />
       </div>
       <div>
         <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">System prompt / diretrizes globais</div>

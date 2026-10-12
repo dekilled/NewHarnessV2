@@ -8,6 +8,8 @@ import { api, errMsg, setTokens } from "@/lib/api";
 import { DESKTOP, IN_ANDROID_APP, runNativeAction } from "@/lib/nativeApp";
 import { clearBiometric, enrollBiometric, offerBiometric, useBiometric } from "@/lib/biometric";
 import { KeepAliveSettings } from "./KeepAliveSettings";
+import { Switch } from "@/components/ui/switch";
+import { setOnStart, useProfile } from "@/lib/profile";
 import { UpdateSection } from "./UpdateSection";
 
 const MIN = 8;
@@ -68,8 +70,38 @@ export const AccountSection = () => {
         </p>
       </form>
       {IN_ANDROID_APP && <BiometricSettings />}
+      <PrivateOnStart />
       {IN_ANDROID_APP && <KeepAliveSettings />}
       {(IN_ANDROID_APP || DESKTOP) && <UpdateSection />}
+    </div>
+  );
+};
+
+/** "Abrir sempre no perfil privado": only shown inside the private profile (nothing to see in SFW). */
+const PrivateOnStart = () => {
+  const profile = useProfile();
+  const [busy, setBusy] = useState(false);
+  if (!profile?.nsfw) return null;
+  const flip = async (on: boolean) => {
+    setBusy(true);
+    try {
+      await api.put("/settings", { nsfw_on_start: on });
+      setOnStart(on);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-800 pt-6" data-testid="account-private-on-start">
+      <label className="flex items-center gap-3 cursor-pointer">
+        <span className="flex-1">
+          <span className="block font-display text-base font-semibold text-slate-100">Abrir sempre no perfil privado</span>
+          <span className="block text-xs text-slate-500 mt-0.5">Desligado (padrão), o LUMNA abre no perfil comum toda vez e pede a digital ou a senha para entrar no privado.</span>
+        </span>
+        <Switch checked={profile.on_start} disabled={busy} onCheckedChange={flip} data-testid="account-private-on-start-switch" />
+      </label>
     </div>
   );
 };

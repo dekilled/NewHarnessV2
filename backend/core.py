@@ -142,7 +142,10 @@ class Settings(BaseDocument):
     image_gen: ImageGenConfig = ImageGenConfig()
     voice: VoiceConfig = VoiceConfig()
     tools: ToolsConfig = ToolsConfig()
-    personality: str = ""
+    personality: str = ""  # the Emma in the NSFW profile (nsfw_profile.py)
+    personality_sfw: str = ""  # the Emma in the SFW profile
+    system_prompt_sfw: str = ""  # the global guidelines in the SFW profile (system_prompt: the NSFW one)
+    nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "safe"
 
@@ -181,6 +184,7 @@ class Project(BaseDocument):
 
 class Session(BaseDocument):
     project_id: Optional[str] = None
+    nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     title: str = "Nova sessão"
     mode: str = "chat"
     mode_id: Optional[str] = None  # the recipe (modes.py) the last turn used, when the page named one
@@ -226,6 +230,7 @@ class Message(BaseDocument):
 
 class Memory(BaseDocument):
     project_id: str
+    nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     kind: str = "fact"
     content: str
     source: str = "manual"

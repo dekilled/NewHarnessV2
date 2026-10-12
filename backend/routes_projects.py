@@ -14,6 +14,7 @@ import workspace_runtime as wr
 from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -151,7 +152,7 @@ class MemoryIn(BaseModel):
 
 @router.get("/projects/{pid}/memories")
 async def list_memories(pid: str):
-    docs = await db.memories.find({"project_id": pid}).sort("created_at", -1).to_list(500)
+    docs = await db.memories.find(await nsfw_profile.scope({"project_id": pid})).sort("created_at", -1).to_list(500)
     return [Memory.from_mongo(d).out() for d in docs]
 
 
@@ -160,7 +161,7 @@ async def add_memory(pid: str, body: MemoryIn):
     await get_project(pid)
     if body.kind not in ("preference", "decision", "fact"):
         raise HTTPException(400, "Tipo inválido")
-    m = Memory(project_id=pid, **body.model_dump())
+    m = Memory(project_id=pid, **body.model_dump(), nsfw=await nsfw_profile.nsfw())
     res = await db.memories.insert_one(m.to_mongo())
     m.id = str(res.inserted_id)
     await audit("memory", f"Memória adicionada [{m.kind}]", pid, content=m.content)
@@ -169,12 +170,16 @@ async def add_memory(pid: str, body: MemoryIn):
 
 @router.patch("/memories/{mid}")
 async def patch_memory(mid: str, body: MemoryIn):
+    if not await nsfw_profile.visible(await db.memories.find_one({"_id": oid(mid)})):
+        raise HTTPException(404, "Memória não encontrada")
     await db.memories.update_one({"_id": oid(mid)}, {"$set": {"kind": body.kind, "content": body.content}})
     return Memory.from_mongo(await db.memories.find_one({"_id": oid(mid)})).out()
 
 
 @router.delete("/memories/{mid}")
 async def delete_memory(mid: str):
+    if not await nsfw_profile.visible(await db.memories.find_one({"_id": oid(mid)})):
+        raise HTTPException(404, "Memória não encontrada")
     await db.memories.delete_one({"_id": oid(mid)})
     return {"ok": True}
 
@@ -418,7 +423,7 @@ async def approve(aid: str, body: ApproveIn):
     await execute_action(a, p)
     if body.remember and a.status == "executed":
         text = body.note or f"Mudança aprovada ({a.type}): {a.path or a.command}"
-        await db.memories.insert_one(Memory(project_id=p.id, kind="decision", content=text, source="approval").to_mongo())
+        await db.memories.insert_one(Memory(project_id=p.id, kind="decision", content=text, source="approval", nsfw=await nsfw_profile.nsfw()).to_mongo())
     return a.out()
 
 

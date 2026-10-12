@@ -30,6 +30,7 @@ import yeelight  # noqa: E402
 import app_update  # noqa: E402
 import wake  # noqa: E402
 import modes  # noqa: E402
+import nsfw_profile  # noqa: E402
 import local_voice  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
@@ -62,6 +63,7 @@ app.include_router(yeelight.router)
 app.include_router(app_update.router)
 app.include_router(wake.router)
 app.include_router(modes.router)
+app.include_router(nsfw_profile.router)
 app.include_router(local_voice.router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
@@ -127,6 +129,7 @@ async def startup():
     app.state.light_scheduler = asyncio.create_task(yeelight.run_scheduler())
     await encrypt_secrets_at_rest()
     own_tree(ROOT)
+    await nsfw_profile.migrate()  # everything before the SFW/NSFW profiles is NSFW (once)
     await modes.migrate()  # the old per-project lists of "modes" become modes of actions (once)
     import search
     asyncio.create_task(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)

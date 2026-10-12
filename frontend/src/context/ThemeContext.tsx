@@ -1,5 +1,9 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, DEFAULT_THEME, loadActiveId, loadThemes, saveActiveId, saveThemes, Theme } from "@/lib/theme";
+import { applyTheme, DEFAULT_THEME, loadActiveId, loadThemes, saveActiveId, saveThemes, SFW_THEME_ID, Theme } from "@/lib/theme";
+import { useNsfw } from "@/lib/profile";
+
+// The SFW profile's starting look: the factory theme, never a wallpaper.
+const SFW_THEME: Theme = { ...structuredClone(DEFAULT_THEME), id: SFW_THEME_ID, name: "Padrão (SFW)", builtin: true, bg: { ...DEFAULT_THEME.bg, desktop: null, mobile: null } };
 
 interface ThemeCtx {
   themes: Theme[];
@@ -17,10 +21,13 @@ export const useTheme = () => useContext(Ctx);
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [themes, setThemes] = useState<Theme[]>(() => loadThemes());
-  const [activeId, setActiveId] = useState<string>(() => loadActiveId());
+  // The theme follows the profile (SFW / NSFW); unknown yet = SFW.
+  const nsfw = useNsfw();
+  const [activeId, setActiveId] = useState<string>(() => loadActiveId(false));
+  useEffect(() => setActiveId(loadActiveId(nsfw)), [nsfw]);
   const previewing = useRef(false);
 
-  const active = useMemo(() => themes.find((t) => t.id === activeId) || themes[0] || DEFAULT_THEME, [themes, activeId]);
+  const active = useMemo(() => (activeId === SFW_THEME_ID ? SFW_THEME : themes.find((t) => t.id === activeId) || (nsfw ? themes[0] : SFW_THEME) || DEFAULT_THEME), [themes, activeId, nsfw]);
 
   // Aplica o tema ativo quando ele muda (a não ser que uma prévia esteja em curso).
   useEffect(() => {
@@ -45,8 +52,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const selectTheme = useCallback((id: string) => {
     previewing.current = false;
     setActiveId(id);
-    saveActiveId(id);
-  }, []);
+    saveActiveId(id, nsfw);
+  }, [nsfw]);
 
   const saveTheme = useCallback((theme: Theme) => {
     setThemes((prev) => {
@@ -57,8 +64,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     });
     previewing.current = false;
     setActiveId(theme.id);
-    saveActiveId(theme.id);
-  }, []);
+    saveActiveId(theme.id, nsfw);
+  }, [nsfw]);
 
   const deleteTheme = useCallback((id: string) => {
     setThemes((prev) => {
