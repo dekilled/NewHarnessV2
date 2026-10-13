@@ -536,7 +536,9 @@ async def chat(sid: str, body: ChatIn):
                         if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and tainted):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
-                            reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)"
+                            reason = ("conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted
+                                      else "o LUMNA pede confirmação para esta ação (dá para mudar no painel da Emma → ⚙)" if tool.where == "lumna"
+                                      else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)")
                             yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
                             try:
                                 async for ping in _wait(fut, CONFIRM_TIMEOUT):
