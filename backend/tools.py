@@ -57,7 +57,7 @@ class Tool:
     run: Optional[Callable[[dict], Awaitable[Outcome]]]  # None: runs on the client (the Android app)
     risk: str = "read"          # read | act
     default: str = "auto"
-    where: str = "server"       # server | android | pc (runs on the server, which is the user's computer)
+    where: str = "server"       # server | android | pc (runs on the server, which is the user's computer) | lumna (the LUMNA OS shell)
 
     def spec(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.params}}
@@ -331,15 +331,41 @@ DEFERRED_NOTE = ("Confirmado: {summary}. A ação acontece automaticamente assim
                  "Responda numa frase curta, com sua personalidade, como quem já está fazendo; não peça confirmação.")
 
 
-def permission(cfg, name: str) -> str:
-    tool = REGISTRY.get(name)
+def permission(cfg, name: str, tool: "Tool | None" = None) -> str:
+    tool = tool or REGISTRY.get(name)
+    if tool and tool.where == "lumna":
+        return tool.default  # the LUMNA OS decides (its own settings screen), not this server
     p = (cfg.permissions or {}).get(name) or (tool.default if tool else "off")
     return p if p in PERMISSIONS else "ask"
 
 
-def enabled_tools(cfg, client_tools: list[str] = ()) -> list[Tool]:
-    """Server tools always; phone tools only when the request comes from the app that can run them."""
-    return [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where != "android" or t.name in client_tools)]
+# ---------- LUMNA OS tools: defined by the shell for each answer and run by it ----------
+LUMNA_PREFIX = "lumna_"
+
+
+def lumna_tools(defs: list) -> list[Tool]:
+    """The actions the LUMNA OS shell offers in this request (apps, windows, modes, media, macros...).
+
+    They are not in REGISTRY: the shell sends its catalog with every message, so new actions and the
+    user's macros show up without touching the server. Each one runs on the shell (tool_client)."""
+    out = []
+    for d in defs:
+        if not d.name.startswith(LUMNA_PREFIX) or d.name in REGISTRY:
+            continue
+        out.append(Tool(d.name, d.label or d.name, d.description, d.params or {"type": "object", "properties": {}},
+                        None, risk=d.risk, default=d.default, where="lumna"))
+    return out
+
+
+def enabled_tools(cfg, client_tools: list[str] = (), lumna: list[Tool] = ()) -> list[Tool]:
+    """Server tools always; phone tools only when the request comes from the app that can run them.
+
+    With the LUMNA OS shell on the line, its own actions replace the pc_* tools (the shell does the same
+    and more, on the user's desktop)."""
+    tools = [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where != "android" or t.name in client_tools)]
+    if lumna:
+        tools = [t for t in tools if t.where != "pc"] + [t for t in lumna if t.default != "off"]
+    return tools
 
 
 def describe() -> list[dict]:
@@ -373,6 +399,12 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
         lines.append("- Você está no app LUMNA do celular Android do usuário e pode agir nele (abrir apps e links, despertador, timer, "
                      "agenda, lanterna, brilho, volume, configurações). Quando pedirem, faça direto, sem perguntar de novo, e "
                      "confirme em uma frase curta o que fez. Se a ferramenta falhar, explique o motivo.")
+    if any(t.where == "lumna" for t in tools):
+        lines.append("- Você está no LUMNA OS, o sistema do computador do usuário, e controla o computador com as ferramentas "
+                     "lumna_* (abrir qualquer programa instalado, janelas, modos Desktop/Gaming/Mídia, som, mídia, arquivos, "
+                     "rede, macros e automações). \"Abre o X\" é um programa do computador: use lumna_apps_open. "
+                     "Para listas (apps, macros, janelas) chame a ferramenta de listar antes de chutar nomes. "
+                     "Faça direto o que pedirem e confirme em uma frase curta; o LUMNA pede confirmação sozinho quando precisa.")
     if any(t.name == "read_terminal" for t in tools):
         lines.append("- Quando o usuário falar de um erro, do build, de um comando que falhou ou do que apareceu no terminal, "
                      "chame read_terminal ANTES de responder e baseie a explicação no que está lá (cite a linha do erro). "

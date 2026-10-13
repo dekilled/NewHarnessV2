@@ -107,8 +107,15 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
             minutes = int(m.group(2)) * (60 if m.group(3) and m.group(3).startswith("h") else 1) if m.group(2) else 0
             if minutes <= 1440:
                 return "pc_power", {"action": "shutdown" if m.group(1).startswith("deslig") else "restart", "minutes": minutes}
+    if "lumna_power_lock" in available and re.fullmatch(rf"(?:bloqueia|bloquear|trava|travar) (?:a tela(?: do pc| do computador)?|{PC})", t):
+        return "lumna_power_lock", {}
     if "pc_lock" in available and re.fullmatch(rf"(?:bloqueia|bloquear|trava|travar) (?:a tela(?: do pc| do computador)?|{PC})", t):
         return "pc_lock", {}
+    if "lumna_audio_volume" in available and "set_volume" not in available:
+        if re.fullmatch(rf"(?:muta|mutar|silencia|deixa (?:o )?(?:pc|computador|som) (?:no|em) mudo)(?: {PC})?", t):
+            return "lumna_audio_volume", {"mute": True}
+        if (m := re.fullmatch(r"(?:(?:coloca|poe|bota|deixa|muda|ajusta)(?: o)? )?volume(?: do (?:pc|computador))?(?: (?:em|pra|para|no|a))? (\d{1,3}) ?(?:%|por ?cento)?", t)) and int(m.group(1)) <= 100:
+            return "lumna_audio_volume", {"percent": int(m.group(1))}
     if "pc_volume" in available and "set_volume" not in available:
         if re.fullmatch(rf"(?:muta|mutar|silencia|deixa (?:o )?(?:pc|computador|som) (?:no|em) mudo)(?: {PC})?", t):
             return "pc_volume", {"mute": True}
@@ -131,7 +138,7 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
         return "open_settings", {"screen": screen}
 
     # On the phone an app; on the computer a program.
-    opener = "open_app" if "open_app" in available else "pc_open" if "pc_open" in available else None
+    opener = next((o for o in ("open_app", "lumna_apps_open", "pc_open") if o in available), None)
     if opener and (m := re.fullmatch(
             rf"{OPEN_VERB}(?: (?:o|a|os|as))?(?: (?:app|aplicativo|programa))?(?: (?:do|da|de))? (.+)", t)):
         name = m.group(1).strip()
