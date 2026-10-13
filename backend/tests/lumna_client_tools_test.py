@@ -67,3 +67,4 @@ def test_group_and_quick_commands():
     assert quick.match("abre o firefox", avail) == ("lumna_apps_open", {"name": "firefox"})
     assert quick.match("volume 30", avail) == ("lumna_audio_volume", {"percent": 30})
     assert quick.match("bloqueia a tela", avail) == ("lumna_power_lock", {})
+

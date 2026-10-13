@@ -361,7 +361,11 @@ async def chat(sid: str, body: ChatIn):
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
     shell_tools = lumna_tools.lumna_tools(body.lumna_tools)
-    tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools, shell_tools) if settings.sandbox_profile == "full" else []
+    if settings.sandbox_profile == "full":
+        tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools, shell_tools)
+    else:
+        # The LUMNA OS shell's actions run there, under its own permissions: they don't depend on this server's sandbox.
+        tool_list = [t for t in shell_tools if t.default != "off"]
     if not project:
         tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
     # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
