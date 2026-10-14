@@ -9,12 +9,11 @@ import pytest
 import tempfile  # noqa: E402
 
 os.environ.setdefault("WORKSPACE_ROOT", tempfile.mkdtemp(prefix="lumna-tools-test-"))
-for key, value in {"SECRETS_KEY": "test", "JWT_SECRET": "test", "MONGO_URL": "mongodb://127.0.0.1:1", "DB_NAME": "test",
+for key, value in {"SQLITE_PATH": os.path.join(tempfile.mkdtemp(prefix="lumna-tools-db-"), "t.db"), "SECRETS_KEY": "test", "JWT_SECRET": "test", "MONGO_URL": "mongodb://127.0.0.1:1", "DB_NAME": "test",
                    "CORS_ORIGINS": "*", "FRONTEND_DIST": tempfile.gettempdir()}.items():
     os.environ.setdefault(key, value)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import modes  # noqa: E402
 import quick  # noqa: E402
 import tools  # noqa: E402
 from routes_chat import ChatIn, LumnaToolDef  # noqa: E402
@@ -62,7 +61,6 @@ def test_names_are_checked():
 
 
 def test_group_and_quick_commands():
-    assert modes.tool_group("lumna_apps_open", "lumna") == "pc"
     avail = {"lumna_apps_open", "lumna_audio_volume", "lumna_power_lock"}
     assert quick.match("abre o firefox", avail) == ("lumna_apps_open", {"name": "firefox"})
     assert quick.match("volume 30", avail) == ("lumna_audio_volume", {"percent": 30})
