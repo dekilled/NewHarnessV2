@@ -120,7 +120,7 @@ class VoiceConfig(BaseModel):
     whisper_model: str = "base"
     local_voice: str = ""  # Pocket TTS voice: "emma" (cloned) or a catalog one; "" = Emma if cloned
     voice_id: str = ""
-    tts_model: str = "s2.1-pro"
+    tts_model: str = "s2.1-pro-free"  # o gratuito de testes do Fish Audio; o pago é "s2.1-pro"
     asr_model: str = ""
     language: str = "pt"
     auto_read: bool = False
