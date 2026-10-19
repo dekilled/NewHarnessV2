@@ -448,6 +448,8 @@ def extract_handoff(text: str) -> tuple[str, bool]:
 
 def allowed_tool(mode: ModeDef, a: ActionDef, name: str, where: str) -> bool:
     """The tools of the mode; reading the terminal also needs an action that works with it."""
+    if where == "lumna":
+        return True  # the LUMNA OS shell's actions: offered by the shell, under its own permissions
     g = tool_group(name, where)
     if g == "terminal":
         return terminal_on(a, mode)

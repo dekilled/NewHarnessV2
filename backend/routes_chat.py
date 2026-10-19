@@ -95,6 +95,16 @@ async def list_messages(sid: str):
 
 
 # ---- Chat ----
+class LumnaToolDef(BaseModel):
+    """One action of the LUMNA OS shell, offered to the model as a tool for this answer."""
+    name: str = Field(pattern=r"^lumna_[a-z0-9_]{1,60}$")
+    label: str = Field(default="", max_length=80)
+    description: str = Field(max_length=800)
+    params: dict = Field(default_factory=dict)
+    risk: str = Field(default="act", pattern=r"^(read|act)$")
+    default: str = Field(default="ask", pattern=r"^(auto|ask|off)$")
+
+
 class ChatIn(BaseModel):
     content: str = ""
     attachments: list[str] = Field(default=[], max_length=6)
@@ -107,6 +117,7 @@ class ChatIn(BaseModel):
     marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue)$")  # sent by the app, not typed  # build turn: the Planner message whose plan was approved
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
+    lumna_tools: list[LumnaToolDef] = Field(default=[], max_length=120)  # the LUMNA OS shell's actions (it runs them)
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
@@ -195,6 +206,7 @@ def sse(obj: dict) -> str:
 TRACE: deque = deque(maxlen=15)
 CONFIRM_TIMEOUT = 300
 CLIENT_TIMEOUT = 45
+LUMNA_TIMEOUT = 600  # the shell may install a program or wait for the user's password
 _pending: dict[str, tuple[asyncio.Future, type]] = {}  # "sid:call id" -> (future, bool for the user's decision | dict for the phone's result)
 _text_only: set = set()
 
@@ -415,7 +427,12 @@ async def chat(sid: str, body: ChatIn):
     if images:
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
-    tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools) if settings.sandbox_profile == "full" else []
+    shell_tools = lumna_tools.lumna_tools(body.lumna_tools)
+    if settings.sandbox_profile == "full":
+        tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools, shell_tools)
+    else:
+        # The LUMNA OS shell's actions run there, under its own permissions: they don't depend on this server's sandbox.
+        tool_list = [t for t in shell_tools if t.default != "off"]
     if not project:
         tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
     if recipe:
@@ -573,8 +590,9 @@ async def chat(sid: str, body: ChatIn):
                         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
                 elif not forced:
                     msgs.append({"role": "assistant", "content": raw})
+                by_name = {t.name: t for t in tool_list}
                 for c in calls:
-                    tool = lumna_tools.REGISTRY.get(c.name)
+                    tool = by_name.get(c.name) or lumna_tools.REGISTRY.get(c.name)
                     rec = {"id": uuid.uuid4().hex[:12], "name": c.name, "args": c.args, "status": "running", "summary": "", "sources": []}
                     yield sse({"type": "tool_start", "tool": rec})
                     if not tool or tool not in tool_list:
@@ -584,10 +602,12 @@ async def chat(sid: str, body: ChatIn):
                     else:
                         allowed = True
                         key = f"{sid}:{rec['id']}"
-                        if lumna_tools.permission(settings.tools, c.name) == "ask" or (tool.risk == "act" and tainted):
+                        if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and tainted):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
-                            reason = "conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)"
+                            reason = ("conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted
+                                      else "o LUMNA pede confirmação para esta ação (dá para mudar no painel da Emma → ⚙)" if tool.where == "lumna"
+                                      else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)")
                             yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
                             try:
                                 async for ping in _wait(fut, CONFIRM_TIMEOUT):
@@ -596,14 +616,15 @@ async def chat(sid: str, body: ChatIn):
                             finally:
                                 _pending.pop(key, None)
                         deferred = allowed and body.defer_launch and c.name in lumna_tools.LAUNCHERS
-                        if allowed and tool.where == "android":
-                            # Runs on the phone: the page hands it to the app and posts the result back.
-                            # Deferred: the phone only checks it now; the page runs it after the answer.
+                        if allowed and tool.where in ("android", "lumna"):
+                            # Runs on the client: the phone (the page hands it to the app) or the LUMNA OS
+                            # shell, which posts the result back. Deferred: the phone only checks it now;
+                            # the page runs it after the answer.
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, dict)
                             yield sse({"type": "tool_client", "tool": {**rec, "check": deferred}})
                             try:
-                                async for ping in _wait(fut, CLIENT_TIMEOUT):
+                                async for ping in _wait(fut, LUMNA_TIMEOUT if tool.where == "lumna" else CLIENT_TIMEOUT):
                                     yield ping
                             finally:
                                 _pending.pop(key, None)
@@ -615,7 +636,8 @@ async def chat(sid: str, body: ChatIn):
                                 else:
                                     o = lumna_tools.Outcome(r["content"] or r["summary"], r["summary"] or tool.label, status="ok" if r["ok"] else "error")
                             else:
-                                o = lumna_tools.Outcome("Erro: o celular não respondeu a tempo.", "O celular não respondeu", status="error")
+                                who = "o LUMNA" if tool.where == "lumna" else "o celular"
+                                o = lumna_tools.Outcome(f"Erro: {who} não respondeu a tempo.", f"{who.capitalize()} não respondeu", status="error")
                         elif allowed:
                             # Reminders read the user's UTC offset from the page's clock.
                             reminders.CLIENT_OFFSET.set(reminders.offset_from(body.client_now))
