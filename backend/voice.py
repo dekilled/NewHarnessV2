@@ -37,6 +37,9 @@ async def _cfg() -> VoiceConfig:
     return cfg
 
 
+FREE_TTS_MODEL = "s2.1-pro-free"
+
+
 def _headers(cfg: VoiceConfig, model: str) -> dict:
     h = {"Authorization": f"Bearer {cfg.api_key}"}
     if model.strip():
@@ -58,7 +61,8 @@ async def synthesize(cfg: VoiceConfig, text: str) -> bytes:
         body["reference_id"] = cfg.voice_id.strip()
     try:
         async with httpx.AsyncClient(timeout=120) as c:
-            r = await c.post(f"{FISH_BASE}/v1/tts", json=body, headers=_headers(cfg, cfg.tts_model))
+            # empty (saved blank by a form): the free test model, not Fish Audio's own (paid) default
+            r = await c.post(f"{FISH_BASE}/v1/tts", json=body, headers=_headers(cfg, cfg.tts_model.strip() or FREE_TTS_MODEL))
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Falha ao falar com o Fish Audio: {e}")
     if r.status_code != 200:

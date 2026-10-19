@@ -40,7 +40,8 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
         return None
     t = re.sub(rf"^{POLITE}", "", t)
     t = re.sub(r"^(?:voce )?(?:pode|consegue|poderia) ", "", t)
-    t = re.sub(r"[, ]+(?:por favor|pfv|pf)$", "", t)
+    # what comes after the command is talk too: "abre as configuracoes pra mim, emma"
+    t = re.sub(r"(?:[, ]+(?:por favor|pfv|pf|pra mim|para mim|emma|lumna|ai|rapidinho|agora|ja))+$", "", t)
 
     last_light = next((x for x in last_tools if x.get("name") in ("light_power", "light_schedule")), None)
     if "light_power" in available and last_light:
@@ -136,6 +137,11 @@ def match(text: str, available: set[str], last_tools: list[dict] = ()) -> Option
             rf"{OPEN_VERB}(?: as| a| o)? (?:configuracoes|configuracao|config|ajustes)(?: (?:do|da|de))? ?(.*)", t)):
         screen = SETTINGS.get(m.group(1).strip(), "")
         return "open_settings", {"screen": screen}
+
+    # LUMNA OS: its Settings screen ("abre os ajustes do wi-fi" → the Wi-Fi page).
+    if "lumna_panel_open" in available and (m := re.fullmatch(
+            rf"{OPEN_VERB}(?: as| a| o| os)? (?:configuracoes|configuracao|config|ajustes)(?: (?:do|da|de|dos|das))? ?(.*)", t)):
+        return "lumna_panel_open", {"panel": "configuracoes", "page": m.group(1).strip()}
 
     # On the phone an app; on the computer a program.
     opener = next((o for o in ("open_app", "lumna_apps_open", "pc_open") if o in available), None)

@@ -63,6 +63,8 @@ def test_names_are_checked():
 def test_group_and_quick_commands():
     avail = {"lumna_apps_open", "lumna_audio_volume", "lumna_power_lock"}
     assert quick.match("abre o firefox", avail) == ("lumna_apps_open", {"name": "firefox"})
+    assert quick.match("Abre as configurações pra mim Emma", avail | {"lumna_panel_open"}) == ("lumna_panel_open", {"panel": "configuracoes", "page": ""})
+    assert quick.match("abre o spotify pra mim, por favor", avail) == ("lumna_apps_open", {"name": "spotify"})
     assert quick.match("volume 30", avail) == ("lumna_audio_volume", {"percent": 30})
     assert quick.match("bloqueia a tela", avail) == ("lumna_power_lock", {})
 
