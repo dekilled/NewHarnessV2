@@ -11,6 +11,7 @@ import { KeepAliveSettings } from "./KeepAliveSettings";
 import { Switch } from "@/components/ui/switch";
 import { setOnStart, useProfile } from "@/lib/profile";
 import { UpdateSection } from "./UpdateSection";
+import { ApiTokensSection } from "./ApiTokensSection";
 
 const MIN = 8;
 
@@ -69,6 +70,7 @@ export const AccountSection = () => {
           Ao trocar, todas as outras sessões são encerradas.{IN_ANDROID_APP ? " A senha gerada na instalação (menu ⋮ → Ver login) deixa de valer." : ""}
         </p>
       </form>
+      <ApiTokensSection />
       {IN_ANDROID_APP && <BiometricSettings />}
       <PrivateOnStart />
       {IN_ANDROID_APP && <KeepAliveSettings />}

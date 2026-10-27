@@ -89,11 +89,36 @@ def public_user(u: dict) -> dict:
     return {"user_id": u["user_id"], "email": u["email"], "name": u.get("name", ""), "role": u.get("role", "admin"), "picture": u.get("picture", "")}
 
 
+API_TOKEN_PREFIX = "lumna_"
+TOUCH_EVERY_S = 60  # "last used" is written at most once a minute per token
+
+
+def hash_api_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def _api_token_user(token: str) -> Optional[dict]:
+    """A long-lived API token (made in Configurações → Conta, for the LUMNA OS and other apps): only its hash is stored."""
+    doc = await db.api_tokens.find_one({"hash": hash_api_token(token)})
+    if not doc:
+        return None
+    user = await db.users.find_one({"user_id": doc["user_id"]}, {"_id": 0, "password_hash": 0})
+    if not user:
+        return None
+    now = datetime.now(timezone.utc)
+    last = doc.get("last_used_at")
+    if not last or (now - (last.replace(tzinfo=timezone.utc) if last.tzinfo is None else last)).total_seconds() > TOUCH_EVERY_S:
+        await db.api_tokens.update_one({"_id": doc["_id"]}, {"$set": {"last_used_at": now}})
+    return {**user, "auth_kind": "token", "api_token_id": doc["token_id"]}
+
+
 async def current_user(request: Request) -> Optional[dict]:
     token = request.cookies.get("access_token")
     auth = request.headers.get("Authorization", "")
     if not token and auth.startswith("Bearer "):
         token = auth[7:]
+    if token and token.startswith(API_TOKEN_PREFIX):
+        return await _api_token_user(token)
     if token:
         try:
             payload = jwt.decode(token, _secret(), algorithms=[ALG])
@@ -220,6 +245,57 @@ async def change_password(body: PasswordIn, request: Request, response: Response
     return {"ok": True, **_issue(request, response, {**user, "pw_version": pwv}, body.remember)}
 
 
+class TokenIn(BaseModel):
+    name: str
+
+
+def _need_login(request: Request):
+    """Making or revoking tokens takes a real login (a token can't mint more tokens)."""
+    if request.state.user.get("auth_kind") == "token":
+        raise HTTPException(403, "Tokens de API não criam nem revogam tokens: entre com a sua conta")
+
+
+def _token_out(d: dict) -> dict:
+    created, used = d.get("created_at"), d.get("last_used_at")
+    return {"id": d["token_id"], "name": d["name"], "preview": d["preview"],
+            "created_at": created.isoformat() if created else None, "last_used_at": used.isoformat() if used else None}
+
+
+@router.get("/tokens")
+async def list_tokens(request: Request):
+    _need_login(request)
+    docs = await db.api_tokens.find({"user_id": request.state.user["user_id"]}).sort("created_at", -1).to_list(200)
+    return [_token_out(d) for d in docs]
+
+
+@router.post("/tokens")
+async def create_token(body: TokenIn, request: Request):
+    _need_login(request)
+    name = body.name.strip()[:60]
+    if not name:
+        raise HTTPException(400, "Dê um nome ao token (por exemplo: LUMNA OS)")
+    count = await db.api_tokens.count_documents({"user_id": request.state.user["user_id"]})
+    if count >= 30:
+        raise HTTPException(400, "Muitos tokens: revogue algum que não usa mais")
+    token = API_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    doc = {"token_id": f"tok_{uuid.uuid4().hex[:12]}", "user_id": request.state.user["user_id"], "name": name, "hash": hash_api_token(token),
+           "preview": f"{token[:10]}…{token[-4:]}", "created_at": datetime.now(timezone.utc), "last_used_at": None}
+    await db.api_tokens.insert_one(doc)
+    await audit("auth", f"Token de API criado: {name}", ip=_ip(request))
+    return {**_token_out(doc), "token": token}  # the only time the token itself is shown
+
+
+@router.delete("/tokens/{token_id}")
+async def revoke_token(token_id: str, request: Request):
+    _need_login(request)
+    doc = await db.api_tokens.find_one({"token_id": token_id, "user_id": request.state.user["user_id"]})
+    if not doc:
+        raise HTTPException(404, "Token não encontrado")
+    await db.api_tokens.delete_one({"_id": doc["_id"]})
+    await audit("auth", f"Token de API revogado: {doc['name']}", ip=_ip(request))
+    return {"ok": True}
+
+
 async def seed_admin():
     email = os.environ["ADMIN_EMAIL"].strip().lower()
     pw = os.environ["ADMIN_PASSWORD"]
@@ -239,6 +315,7 @@ async def seed_admin():
     await db.users.create_index("email", unique=True)
     await db.users.create_index("user_id", unique=True)
     await db.login_attempts.create_index("identifier")
+    await db.api_tokens.create_index("hash", unique=True)
 
 
 def new_secret() -> str:
