@@ -4,6 +4,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -294,6 +295,43 @@ async def revoke_token(token_id: str, request: Request):
     await db.api_tokens.delete_one({"_id": doc["_id"]})
     await audit("auth", f"Token de API revogado: {doc['name']}", ip=_ip(request))
     return {"ok": True}
+
+
+LOCAL_KEY_NAME = "LUMNA OS (automático)"
+
+
+def local_key_path() -> Optional[Path]:
+    """Where this server leaves the key for the LUMNA OS on the same computer (LUMNA_KEY_FILE=off turns it off)."""
+    env = os.environ.get("LUMNA_KEY_FILE", "")
+    if env.lower() == "off":
+        return None
+    return Path(env) if env else Path.home() / ".config" / "lumna" / "emma" / "chave"
+
+
+async def ensure_local_key():
+    """The LUMNA OS on this computer talks to the API without anyone typing a login: the server makes an API token for it
+    and writes it to a file only this user can read. Kept across restarts while it still works; made again if it doesn't."""
+    path = local_key_path()
+    admin = await db.users.find_one({"email": os.environ["ADMIN_EMAIL"].strip().lower()})
+    if not path or not admin:
+        return
+    try:
+        have = path.read_text().strip() if path.exists() else ""
+        if have.startswith(API_TOKEN_PREFIX) and await db.api_tokens.find_one({"hash": hash_api_token(have), "user_id": admin["user_id"]}):
+            return
+        await db.api_tokens.delete_many({"user_id": admin["user_id"], "name": LOCAL_KEY_NAME})
+        token = API_TOKEN_PREFIX + secrets.token_urlsafe(32)
+        await db.api_tokens.insert_one({"token_id": f"tok_{uuid.uuid4().hex[:12]}", "user_id": admin["user_id"], "name": LOCAL_KEY_NAME, "hash": hash_api_token(token),
+                                        "preview": f"{token[:10]}…{token[-4:]}", "created_at": datetime.now(timezone.utc), "last_used_at": None})
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = path.with_name(path.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token + "\n")
+        os.replace(tmp, path)
+        await audit("auth", f"Chave local do LUMNA OS criada em {path}")
+    except OSError as e:  # a read-only home etc.: the key is a convenience, never a reason not to start
+        await audit("auth", f"Não consegui guardar a chave local do LUMNA OS: {e}")
 
 
 async def seed_admin():

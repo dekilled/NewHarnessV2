@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
+from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, ensure_local_key, origin_ok, seed_admin  # noqa: E402
 
 TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
@@ -122,6 +122,7 @@ async def startup():
     if env_file.exists():
         os.chmod(env_file, 0o600)
     await seed_admin()
+    await ensure_local_key()
     await seed()
     await migrate_commands()
     app_update.on_start()

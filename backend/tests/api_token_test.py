@@ -53,3 +53,14 @@ def test_token_lifecycle(api):
 def test_token_needs_a_name_and_a_login(api):
     assert api.post(f"{API}/auth/tokens", json={"name": "   "}).status_code == 400
     assert requests.post(f"{API}/auth/tokens", json={"name": "sem login"}, timeout=10).status_code == 401
+
+
+def test_local_key_file_lets_the_lumna_in_without_a_login():
+    """The server leaves a key for the LUMNA OS on this computer (LUMNA_KEY_FILE); it works as a Bearer with no login."""
+    path = os.environ.get("LUMNA_KEY_FILE")
+    if not path or not os.path.exists(path):
+        pytest.skip("LUMNA_KEY_FILE not set for this server")
+    assert oct(os.stat(path).st_mode & 0o777) == "0o600"
+    key = open(path).read().strip()
+    assert key.startswith("lumna_")
+    assert requests.get(f"{API}/providers", headers={"Authorization": f"Bearer {key}"}, timeout=10).status_code == 200
