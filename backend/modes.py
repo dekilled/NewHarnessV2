@@ -266,7 +266,7 @@ def build_note(plan: dict, done: list[str]) -> str:
     return "\n".join(lines)
 
 
-def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False, can_plan: bool = False) -> str:
+def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False, can_plan: bool = False, fluid: bool = False) -> str:
     parts = []
     terminal = terminal_on(a, mode)
     if (note := focus_note(mode)):
@@ -293,7 +293,8 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
     if engine == "chat" and has_project and can_plan:
         parts.append(HANDOFF_RULES)
     if a.ask:
-        parts.append(ASK_RULES.format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
+        # Fluid conversation (intent.py): questions are part of the talk, never a card.
+        parts.append((ASK_TEXT_RULES if fluid else ASK_RULES).format(when=ASK_WHEN.get(engine, ASK_WHEN["chat"])))
     return "\n\n".join(parts)
 
 
@@ -309,6 +310,20 @@ Para perguntar, termine a resposta com UM bloco (no máximo um por resposta), de
   "options": [{{"label": "opção curta", "description": "o que muda se escolher esta"}}]}}]}}
 <<<END>>>
 Regras: de 1 a 3 perguntas; de 2 a 4 opções cada, diferentes de verdade entre si; "multiple": true só quando faz sentido escolher várias. O usuário sempre pode escrever outra resposta. Não pergunte o que dá para decidir sozinha nem o que ele já disse. Depois do bloco não escreva mais nada: a resposta dele vem na próxima mensagem. Quando perguntar, não proponha mudanças de arquivo na mesma resposta."""
+
+
+ASK_TEXT_RULES = """PERGUNTAS: {when}
+Pergunte no próprio texto, como numa conversa entre duas pessoas: uma frase curta dizendo por que precisa saber e depois as perguntas numa lista numerada curta (de 1 a 4). Quando ajudar, ponha as opções dentro da própria pergunta ("1. Começamos pelo clímax ou pela quebra da rotina?"). Nada de blocos, formulários nem JSON. Depois das perguntas, pare: o usuário responde na próxima mensagem do jeito dele (numerado, com - ou *), e você segue a conversa a partir das respostas. Não pergunte o que dá para decidir sozinha nem o que ele já disse."""
+
+
+def questions_as_text(questions: list[dict]) -> str:
+    """A question card the model wrote anyway, in a fluid conversation: as a numbered list in the text."""
+    lines = []
+    for i, q in enumerate(questions, 1):
+        opts = [o["label"] for o in q.get("options") or []]
+        tail = f" ({', '.join(opts[:-1])} ou {opts[-1]})" if len(opts) > 1 else ""
+        lines.append(f"{i}. {q['question'].rstrip('?')}?{tail}")
+    return "\n".join(lines)
 
 
 ASK_RE = re.compile(r"<<<HARNESS:ASK>>>\s*(.*?)\s*<<<END>>>", re.S)

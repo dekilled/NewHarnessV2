@@ -151,6 +151,22 @@ def test_questions_card(api, project):
     assert api.post(f"{API}/messages/{msg['id']}/answers", json={"answers": [{"question": "Como ela descobre?", "choices": ["Pelo avô"]}]}).status_code == 200
 
 
+def test_fluid_conversation_asks_in_the_text(api, project):
+    """Fluid conversation (intent.py): the rules ask for questions in the text, and a card the model writes
+    anyway becomes a numbered list in the answer (no card, nothing to answer twice)."""
+    sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "chat"}).json()["id"]
+    card = {"questions": [{"question": "Por onde começamos?", "options": [{"label": "Pelo clímax"}, {"label": "Pela quebra da rotina"}]}]}
+    _, done = chat(api, sid, "ECOA:Preciso saber uma coisa:\n<<<HARNESS:ASK>>>\n" + json.dumps(card) + "\n<<<END>>>", mode="chat", mode_id="chat", fluid=True)
+    msg = done["message"]
+    if "Preciso" not in msg["content"]:
+        pytest.skip("o provider não devolveu o texto")
+    assert not msg.get("questions")
+    assert msg["content"] == "Preciso saber uma coisa:\n\n1. Por onde começamos? (Pelo clímax ou Pela quebra da rotina)"
+    prompt = last_system_prompt()
+    if prompt:
+        assert "PERGUNTAS:" in prompt and "HARNESS:ASK" not in prompt
+
+
 def test_new_project_with_a_mode(api):
     h = api.post(f"{API}/modes/templates/ideias").json()
     p = api.post(f"{API}/projects", json={"name": "Com modo", "folder": f"modes-new-{uuid.uuid4().hex[:6]}", "mode": h["key"]}).json()

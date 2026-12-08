@@ -398,7 +398,7 @@ async def chat(sid: str, body: ChatIn):
     # The Chat of a mode with a Planner passes the turn to it by itself (modes.HANDOFF_RULES).
     # (Unless the mode's "Trocar de ação sozinha" is off.)
     plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project and mode_def.auto_switch and not body.fluid else None
-    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key))):
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key), body.fluid)):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
@@ -699,6 +699,8 @@ async def chat(sid: str, body: ChatIn):
         questions: list[dict] = []
         if recipe and recipe.ask:
             text, questions = modes.extract_questions(text)  # the card goes apart from the text
+            if questions and body.fluid:  # fluid conversation: the questions stay in the talk, as text
+                text, questions = (text.rstrip() + "\n\n" + modes.questions_as_text(questions)).strip(), []
         handoff = None
         if recipe and mode == "chat":
             text, passed = modes.extract_handoff(text)  # (switched off: the block only leaves the text)
