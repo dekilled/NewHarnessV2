@@ -90,17 +90,61 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
   );
 };
 
+const CustomForm = ({ onDone }: { onDone: (added: boolean) => void }) => {
+  const [f, setF] = useState({ name: "", base_url: "", api_key: "", models: "" });
+  const [busy, setBusy] = useState(false);
+  const ok = f.name.trim() && /^https?:\/\/.+/.test(f.base_url.trim());
+  const create = async () => {
+    setBusy(true);
+    try {
+      await api.post("/providers", { name: f.name.trim(), preset: "custom", base_url: f.base_url.trim(), api_key: f.api_key || undefined, models: f.models.split(",").map((s) => s.trim()).filter(Boolean) });
+      toast.success(`${f.name.trim()} adicionado`);
+      onDone(true);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="border border-indigo-500/40 rounded-lg p-4 bg-slate-900/50 space-y-2" data-testid="provider-custom-form">
+      <p className="text-xs text-slate-400">Qualquer endpoint compatível com a API da OpenAI (Venice, OpenRouter, Groq, Together, DeepSeek…).</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Input data-testid="custom-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Nome (ex.: Venice)" />
+        <Input data-testid="custom-base-url" value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} placeholder="https://api.exemplo.com/v1" className="font-mono text-xs" />
+        <Input data-testid="custom-api-key" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder="API key" />
+        <Input data-testid="custom-models" value={f.models} onChange={(e) => setF({ ...f, models: e.target.value })} placeholder="modelos, separados, por vírgula" className="font-mono text-xs" />
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={() => onDone(false)} className="text-xs text-slate-400">Cancelar</Button>
+        <Button data-testid="custom-create" onClick={create} disabled={!ok || busy} className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs">
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />} Adicionar
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 export const ProvidersSection = () => {
   const { providers, refreshConfig } = useApp();
   const [presets, setPresets] = useState<Preset[]>([]);
+  const [custom, setCustom] = useState(false);
   useEffect(() => {
-    api.get("/providers/presets").then(({ data }) => setPresets(data));
+    api.get("/providers/presets").then(({ data }) => setPresets(data)).catch((e) => toast.error(errMsg(e)));
   }, []);
 
   const add = async (pr: Preset) => {
-    await api.post("/providers", { name: pr.name, preset: pr.preset, base_url: pr.base_url, models: pr.models });
-    toast.success(`${pr.name} adicionado — configure a API key`);
-    refreshConfig();
+    if (pr.preset === "custom") {
+      setCustom(true);
+      return;
+    }
+    try {
+      await api.post("/providers", { name: pr.name, preset: pr.preset, base_url: pr.base_url, models: pr.models });
+      toast.success(`${pr.name} adicionado — configure a API key`);
+      refreshConfig();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
   };
 
   return (
@@ -112,6 +156,7 @@ export const ProvidersSection = () => {
           </button>
         ))}
       </div>
+      {custom && <CustomForm onDone={(added) => { setCustom(false); if (added) refreshConfig(); }} />}
       {providers.map((p) => <ProviderCard key={p.id} p={p} onSaved={refreshConfig} />)}
     </div>
   );

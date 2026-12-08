@@ -13,7 +13,10 @@ PRESETS = [
     {"preset": "openai", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "models": ["gpt-5.4-mini", "gpt-5.5"]},
     {"preset": "gemini", "name": "Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/", "models": ["gemini-3-flash", "gemini-3.1-pro"]},
     {"preset": "claude", "name": "Claude", "base_url": "https://api.anthropic.com/v1/", "models": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
-    {"preset": "custom", "name": "Endpoint customizado", "base_url": "http://localhost:11434/v1", "models": []},
+    {"preset": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "models": ["openrouter/auto"]},
+    {"preset": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "models": ["llama-3.3-70b-versatile"]},
+    {"preset": "venice", "name": "Venice", "base_url": "https://api.venice.ai/api/v1", "models": ["llama-3.3-70b"]},
+    {"preset": "custom", "name": "Endpoint customizado", "base_url": "", "models": []},
 ]
 
 
