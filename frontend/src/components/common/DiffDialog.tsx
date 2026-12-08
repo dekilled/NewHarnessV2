@@ -34,12 +34,12 @@ export const DiffDialog = ({ open, onOpenChange, path, original, modified, foote
   const isMobile = useIsMobile();
   return (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="bg-tone-panel border-slate-800 max-w-5xl w-[96vw] md:w-[92vw] p-3 md:p-6" data-testid="diff-dialog">
+    <DialogContent className="bg-tone-panel border-line max-w-5xl w-[96vw] md:w-[92vw] p-3 md:p-6" data-testid="diff-dialog">
       <DialogHeader>
         <DialogTitle className="font-display">{title}</DialogTitle>
-        <DialogDescription className="font-mono text-xs text-slate-400">{path} · esquerda: atual · direita: proposto</DialogDescription>
+        <DialogDescription className="font-mono text-xs text-fg-muted">{path} · esquerda: atual · direita: proposto</DialogDescription>
       </DialogHeader>
-      <div className="h-[60vh] border border-slate-800 rounded overflow-hidden">
+      <div className="h-[60vh] border border-line rounded overflow-hidden">
         <Diff path={path} original={original} modified={modified} sideBySide={!isMobile} />
       </div>
       {footer}

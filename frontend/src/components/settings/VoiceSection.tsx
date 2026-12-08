@@ -50,15 +50,15 @@ export const VoiceSection = () => {
 
   const field = (label: string, el: React.ReactNode) => (
     <label className="block space-y-1">
-      <span className="text-xs text-slate-400">{label}</span>
+      <span className="text-xs text-fg-muted">{label}</span>
       {el}
     </label>
   );
   return (
     <div className="space-y-4 max-w-xl" data-testid="voice-section">
-      <p className="text-sm text-slate-400 leading-relaxed">
+      <p className="text-sm text-fg-muted leading-relaxed">
         Leitura das respostas (TTS) e microfone (voz → texto) pelo{" "}
-        <a className="text-indigo-300 underline" href="https://fish.audio/app/api-keys" target="_blank" rel="noreferrer">Fish Audio</a>, com a mesma chave. O ID da voz
+        <a className="text-brand-300 underline" href="https://fish.audio/app/api-keys" target="_blank" rel="noreferrer">Fish Audio</a>, com a mesma chave. O ID da voz
         (reference_id) fica na página de cada modelo de voz; vazio = voz padrão.
       </p>
       {field("API key", <Input data-testid="voice-api-key" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder={settings?.voice.has_key ? `manter ${settings.voice.api_key_masked}` : "API key do Fish Audio"} />)}
@@ -72,10 +72,10 @@ export const VoiceSection = () => {
         <Switch data-testid="voice-auto-read-switch" checked={f.auto_read} onCheckedChange={(v: boolean) => setF({ ...f, auto_read: v })} /> Ler as respostas automaticamente
       </label>
       <div className="flex gap-2">
-        <Button data-testid="voice-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-amber-300">
+        <Button data-testid="voice-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-warn-300">
           {testing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />} Salvar e ouvir teste
         </Button>
-        <Button data-testid="voice-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
+        <Button data-testid="voice-save-btn" onClick={save} className="bg-brand-500 hover:bg-brand-400 text-white">Salvar</Button>
       </div>
       {!IN_ANDROID_APP && <LocalVoiceSection />}
       <DeviceVoice fishKey={!!settings?.voice.server_tts} />

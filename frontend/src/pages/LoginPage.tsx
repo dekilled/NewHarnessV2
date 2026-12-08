@@ -66,49 +66,49 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="grain min-h-screen bg-tone-app text-slate-200 flex items-center" data-testid="login-page">
+    <div className="grain min-h-screen bg-tone-app text-fg flex items-center" data-testid="login-page">
       <div className="relative z-10 w-full max-w-5xl mx-auto px-8 grid md:grid-cols-2 gap-16 items-center">
         <div className="rise">
           <div className="flex items-center gap-2.5">
             <Crystal size={40} />
-            <Wordmark className="text-lg text-slate-100" />
+            <Wordmark className="text-lg text-fg-strong" />
           </div>
           <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight mt-10 leading-[1.05]">
-            Seu cockpit<br />de AI<span className="text-indigo-400">.</span>
+            Seu cockpit<br />de AI<span className="text-brand-400">.</span>
           </h1>
-          <p className="text-sm text-slate-400 mt-5 max-w-sm leading-relaxed">
+          <p className="text-sm text-fg-muted mt-5 max-w-sm leading-relaxed">
             Acesso de usuário único. A AI planeja e propõe; nada é aplicado sem sua aprovação.
           </p>
         </div>
-        <form onSubmit={submit} className="rise border border-slate-800 bg-tone-panel/80 backdrop-blur rounded-xl p-8 space-y-4" style={{ animationDelay: "80ms" }} data-testid="login-form">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-500">
+        <form onSubmit={submit} className="rise border border-line bg-tone-panel/80 backdrop-blur rounded-xl p-8 space-y-4" style={{ animationDelay: "80ms" }} data-testid="login-form">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-fg-subtle">
             <LockKeyhole className="w-3.5 h-3.5" /> Entrar
           </div>
           <input data-testid="login-email-input" type="email" name="username" autoComplete="username" required autoFocus={!email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email"
-            className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition-colors" />
+            className="w-full bg-surface-sunken border border-line rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500 transition-colors" />
           <input data-testid="login-password-input" type="password" name="password" autoComplete="current-password" required autoFocus={!!email} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="senha"
-            className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition-colors" />
-          <label className="flex items-center gap-2 text-xs text-slate-400 select-none cursor-pointer">
-            <input data-testid="login-remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
+            className="w-full bg-surface-sunken border border-line rounded-md px-3 py-2.5 text-sm focus:outline-none focus:border-brand-500 transition-colors" />
+          <label className="flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
+            <input data-testid="login-remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="w-4 h-4 accent-brand-500" />
             Manter conectado neste aparelho (180 dias)
           </label>
-          {error && <div className="text-xs text-rose-300" data-testid="login-error">{error}</div>}
-          <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
+          {error && <div className="text-xs text-danger-300" data-testid="login-error">{error}</div>}
+          <button data-testid="login-submit-btn" disabled={busy} className="w-full inline-flex justify-center items-center gap-2 bg-brand-500 hover:bg-brand-400 text-white font-medium rounded-md py-2.5 text-sm transition-colors active:scale-[0.99] disabled:opacity-60">
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Entrar
           </button>
           {bio?.enrolled && (
             <button type="button" data-testid="login-bio-btn" onClick={withFingerprint} disabled={busy}
-              className="w-full inline-flex justify-center items-center gap-2 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-500/10 rounded-md py-2.5 text-sm transition-colors disabled:opacity-60">
+              className="w-full inline-flex justify-center items-center gap-2 border border-brand-500/40 text-brand-200 hover:bg-brand-400/10 rounded-md py-2.5 text-sm transition-colors disabled:opacity-60">
               <Fingerprint className="w-4 h-4" /> Entrar com digital
             </button>
           )}
           {IN_ANDROID_APP && (
             <button type="button" data-testid="login-forgot-btn" onClick={() => runNativeAction("reset-password")}
-              className="w-full text-center text-xs text-slate-400 hover:text-slate-200 py-1">
+              className="w-full text-center text-xs text-fg-muted hover:text-fg py-1">
               Esqueci a senha
             </button>
           )}
-          {!IN_ANDROID_APP && <p className="text-[11px] text-slate-500 text-center">Esqueceu a senha? No servidor: <code className="font-mono">python backend/reset_password.py</code></p>}
+          {!IN_ANDROID_APP && <p className="text-[11px] text-fg-subtle text-center">Esqueceu a senha? No servidor: <code className="font-mono">python backend/reset_password.py</code></p>}
         </form>
       </div>
     </div>

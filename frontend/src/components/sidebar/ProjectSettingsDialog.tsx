@@ -32,10 +32,10 @@ export const ProjectSettingsDialog = ({ project, onClose }: { project: Project; 
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-tone-panel border-slate-800 max-w-lg" data-testid="project-settings-dialog">
+      <DialogContent className="bg-tone-panel border-line max-w-lg" data-testid="project-settings-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Configurar projeto</DialogTitle>
-          <DialogDescription className="text-xs text-slate-400 font-mono">{project.folder}</DialogDescription>
+          <DialogDescription className="text-xs text-fg-muted font-mono">{project.folder}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Input data-testid="project-settings-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -43,8 +43,8 @@ export const ProjectSettingsDialog = ({ project, onClose }: { project: Project; 
           <Textarea data-testid="project-settings-personality" rows={2} placeholder="Personalidade específica do projeto (ex.: narrador sombrio, tech lead pragmático)" value={f.personality} onChange={(e) => setF({ ...f, personality: e.target.value })} />
           <Textarea data-testid="project-settings-system-prompt" rows={4} placeholder="Diretrizes/system prompt do projeto" value={f.system_prompt} onChange={(e) => setF({ ...f, system_prompt: e.target.value })} />
           <div className="flex gap-2">
-            <Button data-testid="project-settings-delete" variant="ghost" onClick={remove} className="text-rose-300 hover:bg-rose-900/30">Desconectar</Button>
-            <Button data-testid="project-settings-save" onClick={save} className="ml-auto bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
+            <Button data-testid="project-settings-delete" variant="ghost" onClick={remove} className="text-danger-300 hover:bg-danger-900/30">Desconectar</Button>
+            <Button data-testid="project-settings-save" onClick={save} className="ml-auto bg-brand-500 hover:bg-brand-400 text-white">Salvar</Button>
           </div>
         </div>
       </DialogContent>

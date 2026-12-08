@@ -50,35 +50,35 @@ export const WakeWordSection = () => {
   const dl = s.download;
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-800 p-4" data-testid="wake-word">
+    <div className="space-y-3 rounded-xl border border-line p-4" data-testid="wake-word">
       <div>
-        <h4 className="text-sm font-medium text-slate-200 flex items-center gap-2"><Ear className="w-4 h-4 text-indigo-300" /> "Oi Emma" neste computador</h4>
-        <p className="text-xs text-slate-500 leading-snug">
+        <h4 className="text-sm font-medium text-fg flex items-center gap-2"><Ear className="w-4 h-4 text-brand-300" /> "Oi Emma" neste computador</h4>
+        <p className="text-xs text-fg-subtle leading-snug">
           O microfone do PC fica ouvindo só pelo nome dela ("Oi Emma" ou "Ei Emma"), sem internet e sem gravar nada. Quando ela ouve, a
           conversa por voz abre com a LUMNA aberta no navegador ou instalada como app.
         </p>
       </div>
       {missing.length > 0 && (
-        <p className="text-xs text-amber-200 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2" data-testid="wake-missing">
+        <p className="text-xs text-warn-200 rounded-lg border border-warn-500/30 bg-warn-500/5 p-2" data-testid="wake-missing">
           Falta instalar no Python do LUMNA: <code className="font-mono">pip install {missing.join(" ")}</code> e reiniciar o backend.
         </p>
       )}
       {!s.model && (
         <div className="flex items-center gap-3">
-          <Button size="sm" variant="ghost" className="text-amber-300" onClick={download} disabled={dl?.state === "downloading"} data-testid="wake-download">
+          <Button size="sm" variant="ghost" className="text-warn-300" onClick={download} disabled={dl?.state === "downloading"} data-testid="wake-download">
             {dl?.state === "downloading" ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Download className="w-3.5 h-3.5 mr-1" />}
             {dl?.state === "downloading" ? `Baixando o modelo de voz… ${dl.progress}%` : "Baixar o modelo de voz (~40 MB)"}
           </Button>
-          {dl?.state === "error" && <span className="text-xs text-rose-300">{dl.error}</span>}
+          {dl?.state === "error" && <span className="text-xs text-danger-300">{dl.error}</span>}
         </div>
       )}
-      <label className="flex items-center gap-3 text-sm text-slate-300">
+      <label className="flex items-center gap-3 text-sm text-fg-soft">
         <Switch data-testid="wake-switch" checked={s.enabled} disabled={busy || missing.length > 0 || !s.model} onCheckedChange={toggle} />
         {s.enabled ? (s.running ? "Ouvindo" : "Ligado, mas parado") : "Desligado"}
       </label>
-      {s.enabled && s.error && <p className="text-xs text-rose-300" data-testid="wake-error">O microfone falhou: {s.error}</p>}
+      {s.enabled && s.error && <p className="text-xs text-danger-300" data-testid="wake-error">O microfone falhou: {s.error}</p>}
       {s.enabled && s.running && (
-        <p className="text-xs text-slate-500" data-testid="wake-count">
+        <p className="text-xs text-fg-subtle" data-testid="wake-count">
           {s.count ? `Ouviu o nome dela ${s.count}× desde que o backend ligou.` : "Ainda não ouviu o nome dela desde que o backend ligou."}
         </p>
       )}

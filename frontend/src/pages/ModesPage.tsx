@@ -35,7 +35,7 @@ const pickAction = (a: Partial<ActionDef>): ActionDraft => Object.fromEntries(AC
 const BLANK_ACTION: ActionDraft = { name: "", tagline: "", icon: "Sparkles", color: "#facc15", engine: "chat", instructions: "", files: false, terminal: false, context: true, ask: false, approval: "plan", template: "" };
 
 const Chip = ({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "amber" }) => (
-  <span className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-[11px] border ${tone === "amber" ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-slate-800 bg-slate-900/70 text-slate-400"}`}>{children}</span>
+  <span className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-[11px] border ${tone === "amber" ? "border-warn-500/30 bg-warn-500/10 text-warn-200" : "border-line bg-surface/70 text-fg-muted"}`}>{children}</span>
 );
 
 const BigIcon = ({ icon, color }: { icon: string; color: string }) => {
@@ -61,9 +61,9 @@ const ActionPill = ({ a }: { a?: ActionDef }) => {
 const Menu = ({ testid, children }: { testid: string; children: React.ReactNode }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <button aria-label="Mais" data-testid={testid} className="w-8 h-8 -mr-2 -mt-1 grid place-items-center rounded-md text-slate-500 hover:text-slate-200"><MoreVertical className="w-4 h-4" /></button>
+      <button aria-label="Mais" data-testid={testid} className="w-8 h-8 -mr-2 -mt-1 grid place-items-center rounded-md text-fg-subtle hover:text-fg"><MoreVertical className="w-4 h-4" /></button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="bg-slate-950 border-slate-800 text-slate-200">{children}</DropdownMenuContent>
+    <DropdownMenuContent align="end" className="bg-surface-sunken border-line text-fg">{children}</DropdownMenuContent>
   </DropdownMenu>
 );
 
@@ -112,48 +112,48 @@ export default function ModesPage() {
   }, `${activeProject!.name} agora usa o modo ${m.name}`);
 
   return (
-    <div className="grain min-h-screen bg-tone-app text-slate-200" data-testid="modes-page">
+    <div className="grain min-h-screen bg-tone-app text-fg" data-testid="modes-page">
       <div className="relative z-10 max-w-4xl mx-auto px-4 md:px-8 py-6 md:py-10">
-        <Link to="/" data-testid="modes-back-link" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-100">
+        <Link to="/" data-testid="modes-back-link" className="inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-fg-strong">
           <ArrowLeft className="w-3.5 h-3.5" /> voltar ao cockpit
         </Link>
         <div className="mt-6 flex items-end gap-3">
-          <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight">{tab === "actions" ? "Ações" : "Modos"}<span className="text-indigo-400">.</span></h1>
+          <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight">{tab === "actions" ? "Ações" : "Modos"}<span className="text-brand-400">.</span></h1>
           <button onClick={() => (tab === "actions" ? setEditAction({ key: null, draft: BLANK_ACTION, builtin: false }) : setEditMode({ key: null, draft: BLANK_MODE, builtin: false }))}
-            data-testid="modes-create" className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-indigo-500 text-white text-sm font-medium hover:bg-indigo-400">
+            data-testid="modes-create" className="ml-auto inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-400">
             <Plus className="w-4 h-4" /> {tab === "actions" ? "Criar ação" : "Criar modo"}
           </button>
         </div>
-        <div className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-lg border border-slate-800 bg-slate-950/60 max-w-sm" role="tablist">
+        <div className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-lg border border-line bg-surface-sunken/60 max-w-sm" role="tablist">
           {([["modes", "Modos"], ["actions", "Ações"]] as const).map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`modes-tab-${k}`} onClick={() => setParams(k === "actions" ? { tab: "acoes" } : {}, { replace: true })}
-              className={`h-9 rounded-md text-sm transition-colors ${tab === k ? "bg-indigo-500/20 text-indigo-100 border border-indigo-500/40" : "text-slate-400 hover:text-slate-200 border border-transparent"}`}>
+              className={`h-9 rounded-md text-sm transition-colors ${tab === k ? "bg-brand-500/20 text-brand-100 border border-brand-500/40" : "text-fg-muted hover:text-fg border border-transparent"}`}>
               {l}
             </button>
           ))}
         </div>
-        <p className="text-sm text-slate-400 mt-3 max-w-xl">
+        <p className="text-sm text-fg-muted mt-3 max-w-xl">
           {tab === "actions"
             ? "As ações são o que a Emma sabe fazer. Chat, Planner e Build são as de base; você cria outras a partir delas e coloca nos modos."
-            : <>Um modo é um conjunto de ações com um foco. Cada projeto usa um modo{activeProject && <> — o <span className="text-slate-200">{activeProject.name}</span> está no modo <span className="text-slate-200">{modes?.modes.find((m) => m.key === currentMode)?.name ?? "…"}</span></>}.</>}
+            : <>Um modo é um conjunto de ações com um foco. Cada projeto usa um modo{activeProject && <> — o <span className="text-fg">{activeProject.name}</span> está no modo <span className="text-fg">{modes?.modes.find((m) => m.key === currentMode)?.name ?? "…"}</span></>}.</>}
         </p>
 
         {!modes || !actions ? (
-          <Loader2 className="mt-6 w-5 h-5 animate-spin text-slate-500" />
+          <Loader2 className="mt-6 w-5 h-5 animate-spin text-fg-subtle" />
         ) : tab === "modes" ? (
           <>
             <section className="mt-6 grid gap-3 sm:grid-cols-2">
               {modes.modes.map((m) => (
                 <article key={m.key} data-testid={`mode-card-${m.key}`} data-current={m.key === currentMode}
-                  className="rounded-2xl border border-slate-700/80 bg-slate-950/60 p-4" style={{ boxShadow: `inset 3px 0 0 ${m.color}`, ...(m.key === currentMode ? { borderColor: `${m.color}88` } : {}) }}>
+                  className="rounded-2xl border border-line-strong/80 bg-surface-sunken/60 p-4" style={{ boxShadow: `inset 3px 0 0 ${m.color}`, ...(m.key === currentMode ? { borderColor: `${m.color}88` } : {}) }}>
                   <div className="flex items-start gap-3">
                     <BigIcon icon={m.icon} color={m.color} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-[15px] font-semibold text-slate-100 truncate">{m.name}</h2>
-                        {m.builtin && <span className="text-[10px] uppercase tracking-wider text-slate-500">de fábrica</span>}
+                        <h2 className="text-[15px] font-semibold text-fg-strong truncate">{m.name}</h2>
+                        {m.builtin && <span className="text-[10px] uppercase tracking-wider text-fg-subtle">de fábrica</span>}
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5 leading-snug line-clamp-2">{m.focus || m.tagline}</p>
+                      <p className="text-xs text-fg-muted mt-0.5 leading-snug line-clamp-2">{m.focus || m.tagline}</p>
                     </div>
                     <Menu testid={`mode-menu-${m.key}`}>
                       <DropdownMenuItem onSelect={() => setEditMode({ key: m.key, draft: pickMode(m), builtin: m.builtin })} data-testid={`mode-edit-${m.key}`}><Pencil className="w-3.5 h-3.5 mr-2" /> Editar</DropdownMenuItem>
@@ -165,8 +165,8 @@ export default function ModesPage() {
                         <DropdownMenuItem onSelect={() => run(() => api.post(`/modes/${m.key}/reset`), `${m.name} voltou ao original`)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Voltar ao original</DropdownMenuItem>
                       ) : (
                         <>
-                          <DropdownMenuSeparator className="bg-slate-800" />
-                          <DropdownMenuItem className="text-rose-300" data-testid={`mode-delete-${m.key}`}
+                          <DropdownMenuSeparator className="bg-surface-raised" />
+                          <DropdownMenuItem className="text-danger-300" data-testid={`mode-delete-${m.key}`}
                             onSelect={() => window.confirm(`Apagar o modo "${m.name}"? Os projetos dele passam para o modo Projeto; as conversas continuam.`) && run(async () => { await api.delete(`/modes/${m.key}`); await refreshProjects(); })}>
                             <Trash2 className="w-3.5 h-3.5 mr-2" /> Apagar
                           </DropdownMenuItem>
@@ -177,7 +177,7 @@ export default function ModesPage() {
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     {m.actions.map((k, i) => (
                       <span key={k} className="inline-flex items-center gap-1">
-                        {i > 0 && <ChevronRight className="w-3 h-3 text-slate-600" />}
+                        {i > 0 && <ChevronRight className="w-3 h-3 text-fg-faint" />}
                         <ActionPill a={byKey[k]} />
                       </span>
                     ))}
@@ -185,7 +185,7 @@ export default function ModesPage() {
                     {m.tools.filter((t) => TOOLS[t]).map((t) => <Chip key={t}>{TOOLS[t]}</Chip>)}
                     {!m.auto_switch && <Chip tone="amber">troca de ação só manual</Chip>}
                   </div>
-                  {!!m.projects?.length && <p className="mt-2 text-[11px] text-slate-500 truncate">Usado em: <span className="text-slate-300">{m.projects.join(", ")}</span></p>}
+                  {!!m.projects?.length && <p className="mt-2 text-[11px] text-fg-subtle truncate">Usado em: <span className="text-fg-soft">{m.projects.join(", ")}</span></p>}
                 </article>
               ))}
             </section>
@@ -196,15 +196,15 @@ export default function ModesPage() {
           <>
             <section className="mt-6 grid gap-3 sm:grid-cols-2">
               {actions.actions.map((a) => (
-                <article key={a.key} data-testid={`action-card-def-${a.key}`} className="rounded-2xl border border-slate-700/80 bg-slate-950/60 p-4" style={{ boxShadow: `inset 3px 0 0 ${a.color}` }}>
+                <article key={a.key} data-testid={`action-card-def-${a.key}`} className="rounded-2xl border border-line-strong/80 bg-surface-sunken/60 p-4" style={{ boxShadow: `inset 3px 0 0 ${a.color}` }}>
                   <div className="flex items-start gap-3">
                     <BigIcon icon={a.icon} color={a.color} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-[15px] font-semibold text-slate-100 truncate">{a.name}</h2>
-                        <span className="text-[10px] uppercase tracking-wider text-slate-500 shrink-0">{a.builtin ? "base" : `derivada do ${BASE[a.engine].label}`}</span>
+                        <h2 className="text-[15px] font-semibold text-fg-strong truncate">{a.name}</h2>
+                        <span className="text-[10px] uppercase tracking-wider text-fg-subtle shrink-0">{a.builtin ? "base" : `derivada do ${BASE[a.engine].label}`}</span>
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5 truncate">{a.tagline}</p>
+                      <p className="text-xs text-fg-muted mt-0.5 truncate">{a.tagline}</p>
                     </div>
                     <Menu testid={`action-menu-${a.key}`}>
                       <DropdownMenuItem onSelect={() => setEditAction({ key: a.key, draft: pickAction(a), builtin: a.builtin })} data-testid={`action-edit-${a.key}`}><Pencil className="w-3.5 h-3.5 mr-2" /> Editar</DropdownMenuItem>
@@ -213,8 +213,8 @@ export default function ModesPage() {
                         <DropdownMenuItem onSelect={() => run(() => api.post(`/action-defs/${a.key}/reset`), `${a.name} voltou ao original`)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Voltar ao original</DropdownMenuItem>
                       ) : (
                         <>
-                          <DropdownMenuSeparator className="bg-slate-800" />
-                          <DropdownMenuItem className="text-rose-300" data-testid={`action-delete-${a.key}`}
+                          <DropdownMenuSeparator className="bg-surface-raised" />
+                          <DropdownMenuItem className="text-danger-300" data-testid={`action-delete-${a.key}`}
                             onSelect={() => window.confirm(`Apagar a ação "${a.name}"? Ela sai dos modos que a usam.`) && run(() => api.delete(`/action-defs/${a.key}`))}>
                             <Trash2 className="w-3.5 h-3.5 mr-2" /> Apagar
                           </DropdownMenuItem>
@@ -228,7 +228,7 @@ export default function ModesPage() {
                     {a.context && <Chip>Contexto</Chip>}
                     {a.ask && <Chip>Perguntas</Chip>}
                   </div>
-                  {!!a.modes?.length && <p className="mt-2 text-[11px] text-slate-500 truncate">Nos modos: <span className="text-slate-300">{a.modes.join(", ")}</span></p>}
+                  {!!a.modes?.length && <p className="mt-2 text-[11px] text-fg-subtle truncate">Nos modos: <span className="text-fg-soft">{a.modes.join(", ")}</span></p>}
                 </article>
               ))}
             </section>
@@ -266,21 +266,21 @@ function Templates<T extends { key: string; name: string; tagline: string; icon:
   if (!items.length) return null;
   return (
     <>
-      <h3 className="mt-10 text-xs uppercase tracking-wider text-slate-500">Modelos prontos</h3>
+      <h3 className="mt-10 text-xs uppercase tracking-wider text-fg-subtle">Modelos prontos</h3>
       <section className="mt-3 grid gap-3 sm:grid-cols-3">
         {items.map((t) => (
-          <article key={t.key} className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/20 p-4 flex flex-col gap-3" data-testid={`${kind}-template-${t.key}`}>
+          <article key={t.key} className="rounded-2xl border border-dashed border-line bg-surface-sunken/20 p-4 flex flex-col gap-3" data-testid={`${kind}-template-${t.key}`}>
             <div className="flex items-center gap-3">
               <BigIcon icon={t.icon} color={t.color} />
               <div className="min-w-0">
-                <h4 className="text-sm font-semibold text-slate-200">{t.name}</h4>
-                <p className="text-[11px] text-slate-500 truncate">{sub(t)}</p>
+                <h4 className="text-sm font-semibold text-fg">{t.name}</h4>
+                <p className="text-[11px] text-fg-subtle truncate">{sub(t)}</p>
               </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed flex-1">{t.tagline}</p>
+            <p className="text-xs text-fg-muted leading-relaxed flex-1">{t.tagline}</p>
             {t.needs && <Chip tone="amber"><AlertTriangle className="w-3 h-3" /> {t.needs}</Chip>}
             <button onClick={() => onAdd(t)} data-testid={`${kind}-template-add-${t.key}`}
-              className="h-9 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800/60 inline-flex items-center justify-center gap-1.5">
+              className="h-9 rounded-lg border border-line-strong text-xs text-fg hover:bg-surface-raised/60 inline-flex items-center justify-center gap-1.5">
               <Plus className="w-3.5 h-3.5" /> Adicionar
             </button>
           </article>
@@ -292,9 +292,9 @@ function Templates<T extends { key: string; name: string; tagline: string; icon:
 
 // ---------- shared editor pieces ----------
 const Field = ({ label, children }: { label: React.ReactNode; children: React.ReactNode }) => (
-  <div className="space-y-1"><label className="text-xs text-slate-400">{label}</label>{children}</div>
+  <div className="space-y-1"><label className="text-xs text-fg-muted">{label}</label>{children}</div>
 );
-const inputCls = "w-full h-10 rounded-lg bg-slate-900 border border-slate-800 px-3 text-sm text-slate-100 focus:outline-none focus:border-indigo-500";
+const inputCls = "w-full h-10 rounded-lg bg-surface border border-line px-3 text-sm text-fg-strong focus:outline-none focus:border-brand-500";
 
 const Look = ({ icon, color, onIcon, onColor }: { icon: string; color: string; onIcon: (i: string) => void; onColor: (c: string) => void }) => (
   <>
@@ -303,7 +303,7 @@ const Look = ({ icon, color, onIcon, onColor }: { icon: string; color: string; o
         const I = MODE_ICONS[n];
         return (
           <button key={n} onClick={() => onIcon(n)} aria-label={n}
-            className={`w-8 h-8 grid place-items-center rounded-lg border ${icon === n ? "border-indigo-500/60 bg-indigo-500/10 text-indigo-100" : "border-slate-800 text-slate-400 hover:text-slate-200"}`}>
+            className={`w-8 h-8 grid place-items-center rounded-lg border ${icon === n ? "border-brand-500/60 bg-brand-500/10 text-brand-100" : "border-line text-fg-muted hover:text-fg"}`}>
             <I className="w-4 h-4" />
           </button>
         );
@@ -334,13 +334,13 @@ const Describe = ({ kind, onDraft }: { kind: "mode" | "action"; onDraft: (d: any
     }
   };
   return (
-    <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2">
-      <label className="flex items-center gap-1.5 text-xs text-indigo-200"><Wand2 className="w-3.5 h-3.5" /> Descreva {kind === "mode" ? "o modo" : "a ação"}</label>
+    <div className="rounded-xl border border-brand-500/30 bg-brand-500/5 p-3 space-y-2">
+      <label className="flex items-center gap-1.5 text-xs text-brand-200"><Wand2 className="w-3.5 h-3.5" /> Descreva {kind === "mode" ? "o modo" : "a ação"}</label>
       <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} data-testid={`${kind}-describe`}
         placeholder={kind === "mode" ? "Ex.: um modo que me ensina inglês com quiz e revisa o que eu errei" : "Ex.: uma ação que revisa o capítulo e aponta furos na história"}
-        className="w-full resize-none bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none" />
+        className="w-full resize-none bg-transparent text-sm text-fg-strong placeholder:text-fg-subtle focus:outline-none" />
       <button onClick={go} disabled={text.trim().length < 3 || busy} data-testid={`${kind}-draft`}
-        className="h-8 px-3 rounded-lg bg-indigo-500 text-white text-xs inline-flex items-center gap-1.5 disabled:opacity-50">
+        className="h-8 px-3 rounded-lg bg-brand-500 text-white text-xs inline-flex items-center gap-1.5 disabled:opacity-50">
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Montar com a Emma
       </button>
     </div>
@@ -361,9 +361,9 @@ const Footer = ({ onClose, onSave, disabled, label }: { onClose: () => void; onS
   };
   return (
     <div className="flex justify-end gap-2 pt-2">
-      <button onClick={onClose} className="h-9 px-4 rounded-lg text-sm text-slate-400 hover:text-slate-200">Cancelar</button>
+      <button onClick={onClose} className="h-9 px-4 rounded-lg text-sm text-fg-muted hover:text-fg">Cancelar</button>
       <button onClick={save} disabled={disabled || busy} data-testid="editor-save"
-        className="h-9 px-4 rounded-lg bg-indigo-500 text-white text-sm font-medium disabled:opacity-50 inline-flex items-center gap-1.5">
+        className="h-9 px-4 rounded-lg bg-brand-500 text-white text-sm font-medium disabled:opacity-50 inline-flex items-center gap-1.5">
         {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {label}
       </button>
     </div>
@@ -396,10 +396,10 @@ function ModeEditor({ start, actions, onClose, onSave }: {
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto bg-slate-950 border-slate-800" data-testid="mode-editor">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto bg-surface-sunken border-line" data-testid="mode-editor">
         <DialogHeader>
-          <DialogTitle className="text-slate-100">{start.key ? `Editar ${start.draft.name}` : "Criar modo"}</DialogTitle>
-          <DialogDescription className="text-slate-500">Um foco e as ações que ele usa. As mudanças valem para as próximas mensagens.</DialogDescription>
+          <DialogTitle className="text-fg-strong">{start.key ? `Editar ${start.draft.name}` : "Criar modo"}</DialogTitle>
+          <DialogDescription className="text-fg-subtle">Um foco e as ações que ele usa. As mudanças valem para as próximas mensagens.</DialogDescription>
         </DialogHeader>
         {!start.key && <Describe kind="mode" onDraft={(x) => setD({ ...BLANK_MODE, ...x })} />}
         <div className="space-y-4">
@@ -407,17 +407,17 @@ function ModeEditor({ start, actions, onClose, onSave }: {
             <Field label="Nome"><input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={40} data-testid="mode-name" className={inputCls} /></Field>
             <Field label="Ícone"><BigIcon icon={d.icon} color={d.color} /></Field>
           </div>
-          <Field label={<>Categoria <span className="text-slate-600">(ex.: "Escrita criativa")</span></>}>
+          <Field label={<>Categoria <span className="text-fg-faint">(ex.: "Escrita criativa")</span></>}>
             <input value={d.tagline} onChange={(e) => set({ tagline: e.target.value })} maxLength={90} className={inputCls} />
           </Field>
           <Look icon={d.icon} color={d.color} onIcon={(icon) => set({ icon })} onColor={(color) => set({ color })} />
-          <Field label={<>Foco do modo <span className="text-slate-600">(vale para todas as ações; ela recusa o que fugir dele)</span></>}>
+          <Field label={<>Foco do modo <span className="text-fg-faint">(vale para todas as ações; ela recusa o que fugir dele)</span></>}>
             <textarea rows={5} value={d.focus} onChange={(e) => set({ focus: e.target.value })} maxLength={6000} data-testid="mode-focus"
               placeholder="Ex.: Você é minha parceira de escrita nesta história. Guarde personagens, lugares e regras do mundo. Proponha, não decida por mim."
-              className="w-full rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-indigo-500" />
+              className="w-full rounded-lg bg-surface border border-line px-3 py-2 text-sm text-fg-strong focus:outline-none focus:border-brand-500" />
           </Field>
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">Ações, na ordem do fluxo</label>
+            <label className="text-xs text-fg-muted">Ações, na ordem do fluxo</label>
             {ordered.map((a) => {
               const on = d.actions.includes(a.key);
               const I = modeIcon(a.icon);
@@ -427,13 +427,13 @@ function ModeEditor({ start, actions, onClose, onSave }: {
                   style={{ borderColor: on ? `${a.color}66` : "#1e293b", background: on ? `${a.color}0f` : undefined }}>
                   <button onClick={() => flip(a.key)} className="flex-1 min-w-0 flex items-center gap-3 py-2 text-left">
                     <I className="w-4 h-4 shrink-0" style={{ color: a.color }} />
-                    <span className="text-sm text-slate-100 shrink-0">{a.name}</span>
-                    <span className="text-[11px] text-slate-500 truncate">{a.builtin ? BASE[a.engine].hint : `derivada do ${BASE[a.engine].label}`}</span>
+                    <span className="text-sm text-fg-strong shrink-0">{a.name}</span>
+                    <span className="text-[11px] text-fg-subtle truncate">{a.builtin ? BASE[a.engine].hint : `derivada do ${BASE[a.engine].label}`}</span>
                   </button>
                   {on && chosen.length > 1 && (
                     <span className="flex">
-                      <button onClick={() => move(a.key, -1)} disabled={i === 0} aria-label="Subir" className="w-7 h-7 grid place-items-center text-slate-400 disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => move(a.key, 1)} disabled={i === chosen.length - 1} aria-label="Descer" className="w-7 h-7 grid place-items-center text-slate-400 disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => move(a.key, -1)} disabled={i === 0} aria-label="Subir" className="w-7 h-7 grid place-items-center text-fg-muted disabled:opacity-30"><ArrowUp className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => move(a.key, 1)} disabled={i === chosen.length - 1} aria-label="Descer" className="w-7 h-7 grid place-items-center text-fg-muted disabled:opacity-30"><ArrowDown className="w-3.5 h-3.5" /></button>
                     </span>
                   )}
                   <button onClick={() => flip(a.key)} aria-label={on ? "Tirar" : "Pôr"} className="w-7 h-7 grid place-items-center">
@@ -444,36 +444,36 @@ function ModeEditor({ start, actions, onClose, onSave }: {
                 </div>
               );
             })}
-            <p className={`text-[11px] ${problem ? "text-amber-300" : "text-slate-500"}`} data-testid="mode-actions-hint">
+            <p className={`text-[11px] ${problem ? "text-warn-300" : "text-fg-subtle"}`} data-testid="mode-actions-hint">
               {problem || (files ? "Com o Build, o projeto ganha o Workspace." : "Sem ações que criam arquivos: o projeto não mostra o Workspace.")}
             </p>
           </div>
           {hasPlanner && (
             <button onClick={() => set({ auto_switch: !d.auto_switch })} data-testid="mode-auto-switch" data-on={d.auto_switch} role="switch" aria-checked={d.auto_switch}
-              className={`w-full flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${d.auto_switch ? "border-indigo-500/60 bg-indigo-500/10" : "border-slate-800 hover:border-slate-700"}`}>
+              className={`w-full flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${d.auto_switch ? "border-brand-500/60 bg-brand-500/10" : "border-line hover:border-line-strong"}`}>
               <span className="flex-1 min-w-0">
-                <span className={`block text-sm ${d.auto_switch ? "text-indigo-100" : "text-slate-300"}`}>Trocar de ação sozinha</span>
-                <span className="block text-[11px] text-slate-500 leading-tight">Do Chat ela passa para o Planner quando você pede o plano. Desligado, só você troca.</span>
+                <span className={`block text-sm ${d.auto_switch ? "text-brand-100" : "text-fg-soft"}`}>Trocar de ação sozinha</span>
+                <span className="block text-[11px] text-fg-subtle leading-tight">Do Chat ela passa para o Planner quando você pede o plano. Desligado, só você troca.</span>
               </span>
-              <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${d.auto_switch ? "bg-indigo-500" : "bg-slate-700"}`}>
+              <span className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${d.auto_switch ? "bg-brand-500" : "bg-surface-hover"}`}>
                 <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${d.auto_switch ? "left-[18px]" : "left-0.5"}`} />
               </span>
             </button>
           )}
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">Ferramentas</label>
+            <label className="text-xs text-fg-muted">Ferramentas</label>
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(TOOLS).map(([t, label]) => {
                 const sel = d.tools.includes(t);
                 return (
                   <button key={t} onClick={() => set({ tools: sel ? d.tools.filter((x) => x !== t) : [...d.tools, t] })} data-testid={`mode-tool-${t}`}
-                    className={`h-8 px-3 rounded-lg text-xs border transition-colors ${sel ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-100" : "border-slate-800 text-slate-400 hover:text-slate-200"}`}>
+                    className={`h-8 px-3 rounded-lg text-xs border transition-colors ${sel ? "border-brand-500/50 bg-brand-500/15 text-brand-100" : "border-line text-fg-muted hover:text-fg"}`}>
                     {label}
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11px] text-slate-500">O Terminal deixa o Build rodar comandos (cada um com Negar / Permitir / Permitir sempre).</p>
+            <p className="text-[11px] text-fg-subtle">O Terminal deixa o Build rodar comandos (cada um com Negar / Permitir / Permitir sempre).</p>
           </div>
         </div>
         <Footer onClose={onClose} onSave={() => onSave({ ...d, actions: chosen })} disabled={!d.name.trim() || !!problem} label="Salvar modo" />
@@ -490,17 +490,17 @@ function ActionEditor({ start, onClose, onSave }: {
   const set = (p: Partial<ActionDraft>) => setD((x) => ({ ...x, ...p }));
   const Toggle = ({ on, label, hint, onClick, testid }: { on: boolean; label: string; hint: string; onClick: () => void; testid: string }) => (
     <button onClick={onClick} data-testid={testid} data-on={on}
-      className={`rounded-lg border px-3 py-2 text-left transition-colors ${on ? "border-indigo-500/60 bg-indigo-500/10" : "border-slate-800 hover:border-slate-700"}`}>
-      <div className={`text-sm ${on ? "text-indigo-100" : "text-slate-300"}`}>{label}</div>
-      <div className="text-[11px] text-slate-500 leading-tight">{hint}</div>
+      className={`rounded-lg border px-3 py-2 text-left transition-colors ${on ? "border-brand-500/60 bg-brand-500/10" : "border-line hover:border-line-strong"}`}>
+      <div className={`text-sm ${on ? "text-brand-100" : "text-fg-soft"}`}>{label}</div>
+      <div className="text-[11px] text-fg-subtle leading-tight">{hint}</div>
     </button>
   );
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto bg-slate-950 border-slate-800" data-testid="action-editor">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto bg-surface-sunken border-line" data-testid="action-editor">
         <DialogHeader>
-          <DialogTitle className="text-slate-100">{start.key ? `Editar ${start.draft.name}` : "Criar ação"}</DialogTitle>
-          <DialogDescription className="text-slate-500">Uma ação parte de uma base (Chat, Planner ou Build) e ganha instruções próprias.</DialogDescription>
+          <DialogTitle className="text-fg-strong">{start.key ? `Editar ${start.draft.name}` : "Criar ação"}</DialogTitle>
+          <DialogDescription className="text-fg-subtle">Uma ação parte de uma base (Chat, Planner ou Build) e ganha instruções próprias.</DialogDescription>
         </DialogHeader>
         {!start.key && <Describe kind="action" onDraft={(x) => setD({ ...BLANK_ACTION, ...x })} />}
         <div className="space-y-4">
@@ -514,9 +514,9 @@ function ActionEditor({ start, onClose, onSave }: {
             <div className="grid grid-cols-3 gap-1.5">
               {(Object.keys(BASE) as Engine[]).map((e) => (
                 <button key={e} onClick={() => !start.builtin && set({ engine: e, ...(e === "build" ? { files: true } : {}) })} disabled={start.builtin && e !== d.engine} data-testid={`action-engine-${e}`}
-                  className={`rounded-lg border px-2 py-2 text-left transition-colors disabled:opacity-40 ${d.engine === e ? "border-indigo-500/60 bg-indigo-500/10" : "border-slate-800 hover:border-slate-700"}`}>
-                  <div className={`text-sm ${d.engine === e ? "text-indigo-100" : "text-slate-300"}`}>{BASE[e].label}</div>
-                  <div className="text-[11px] text-slate-500 leading-tight">{BASE[e].hint}</div>
+                  className={`rounded-lg border px-2 py-2 text-left transition-colors disabled:opacity-40 ${d.engine === e ? "border-brand-500/60 bg-brand-500/10" : "border-line hover:border-line-strong"}`}>
+                  <div className={`text-sm ${d.engine === e ? "text-brand-100" : "text-fg-soft"}`}>{BASE[e].label}</div>
+                  <div className="text-[11px] text-fg-subtle leading-tight">{BASE[e].hint}</div>
                 </button>
               ))}
             </div>
@@ -524,10 +524,10 @@ function ActionEditor({ start, onClose, onSave }: {
           <Field label="Instruções">
             <textarea rows={5} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} maxLength={6000} data-testid="action-instructions"
               placeholder="Como a Emma age nesta ação (o foco do modo vem junto)"
-              className="w-full rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-indigo-500" />
+              className="w-full rounded-lg bg-surface border border-line px-3 py-2 text-sm text-fg-strong focus:outline-none focus:border-brand-500" />
           </Field>
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">O que ela pode fazer</label>
+            <label className="text-xs text-fg-muted">O que ela pode fazer</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               <Toggle on={d.files} label="Arquivos" hint="criar e editar no projeto" onClick={() => set({ files: !d.files })} testid="action-cap-files" />
               <Toggle on={d.terminal} label="Terminal" hint="comandos, se o modo tiver" onClick={() => set({ terminal: !d.terminal })} testid="action-cap-terminal" />
@@ -537,7 +537,7 @@ function ActionEditor({ start, onClose, onSave }: {
           </div>
           {d.files && d.engine !== "build" && (
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">Aprovação das mudanças de arquivo</label>
+              <label className="text-xs text-fg-muted">Aprovação das mudanças de arquivo</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <Toggle on={d.approval === "plan"} label="Juntas" hint="aprova uma vez, ela grava tudo" onClick={() => set({ approval: "plan" })} testid="action-approval-plan" />
                 <Toggle on={d.approval === "file"} label="Por arquivo" hint="cada arquivo com o seu Aprovar" onClick={() => set({ approval: "file" })} testid="action-approval-file" />

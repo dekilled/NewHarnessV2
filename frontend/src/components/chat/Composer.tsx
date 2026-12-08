@@ -257,16 +257,16 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
   return (
     <div className="p-3 pt-2">
       <ComposerHandle />
-      <div className="rounded-lg border bg-slate-950/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+      <div className="rounded-lg border bg-surface-sunken/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
         {file && (
           <div className="px-3 pt-2.5">
             <span className="inline-flex items-center gap-1.5 max-w-full h-7 pl-2 pr-1 rounded-md text-xs border" data-testid="composer-active-file" title={file}
               style={{ borderColor: `${m.hex}55`, background: `${m.hex}12`, color: m.hex }}>
               <FileText className="w-3.5 h-3.5 shrink-0" />
               <span className="font-mono truncate">{file.split("/").pop()}</span>
-              <span className="text-slate-500 shrink-0 hidden sm:inline">· aberto no Workspace</span>
+              <span className="text-fg-subtle shrink-0 hidden sm:inline">· aberto no Workspace</span>
               {onDropFile ? (
-                <button onClick={onDropFile} aria-label="Não mandar o arquivo" data-testid="composer-drop-file" className="w-5 h-5 grid place-items-center rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+                <button onClick={onDropFile} aria-label="Não mandar o arquivo" data-testid="composer-drop-file" className="w-5 h-5 grid place-items-center rounded text-fg-muted hover:text-fg-strong hover:bg-surface-raised">
                   <X className="w-3 h-3" />
                 </button>
               ) : <span className="w-1" />}
@@ -279,9 +279,9 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
               <FileChip key={i.key} name={i.name} size={i.size} type={i.type} busy={!i.id && !i.failed} failed={i.failed} onRemove={() => removeImage(i.key)} testId="composer-file-chip" />
             ) : (
               <div key={i.key} className="relative shrink-0">
-                <img src={i.preview} alt="" className={`w-14 h-14 rounded-md object-cover border ${i.failed ? "border-rose-500 opacity-50" : "border-slate-700"}`} />
+                <img src={i.preview} alt="" className={`w-14 h-14 rounded-md object-cover border ${i.failed ? "border-danger-500 opacity-50" : "border-line-strong"}`} />
                 {!i.id && !i.failed && <div className="absolute inset-0 grid place-items-center bg-black/50 rounded-md"><Loader2 className="w-4 h-4 animate-spin text-white" /></div>}
-                <button onClick={() => removeImage(i.key)} aria-label="Remover imagem" className="absolute -top-1.5 -right-1.5 w-5 h-5 grid place-items-center rounded-full bg-slate-800 border border-slate-600 text-slate-200"><X className="w-3 h-3" /></button>
+                <button onClick={() => removeImage(i.key)} aria-label="Remover imagem" className="absolute -top-1.5 -right-1.5 w-5 h-5 grid place-items-center rounded-full bg-surface-raised border border-line-bold text-fg"><X className="w-3 h-3" /></button>
               </div>
             ))}
           </div>
@@ -306,21 +306,21 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             // Small screens: one + menu for camera, attachments and skills
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-slate-300 hover:text-slate-100 hover:bg-slate-800 data-[state=open]:bg-slate-800`}>
+                <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-fg-soft hover:text-fg-strong hover:bg-surface-raised data-[state=open]:bg-surface-raised`}>
                   <Plus className="w-5 h-5" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-slate-800" data-testid="composer-plus-menu">
+              <DropdownMenuContent side="top" align="start" className="w-52 bg-tone-panel border-line" data-testid="composer-plus-menu">
                 {TOUCH && (
                   <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className="gap-3 py-2.5">
-                    <Camera className="w-4 h-4 text-slate-400" /> Câmera
+                    <Camera className="w-4 h-4 text-fg-muted" /> Câmera
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className="gap-3 py-2.5">
-                  <Paperclip className="w-4 h-4 text-slate-400" /> Anexo
+                  <Paperclip className="w-4 h-4 text-fg-muted" /> Anexo
                 </DropdownMenuItem>
                 <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className="gap-3 py-2.5">
-                  <Sparkles className="w-4 h-4 text-fuchsia-300" /> Skills
+                  <Sparkles className="w-4 h-4 text-brand3-300" /> Skills
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -328,18 +328,18 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             // Desktop: attachments and skills stay one click away
             <>
               <button data-testid="composer-attach-btn" onClick={() => picker.current?.click()} aria-label="Anexar arquivo" title="Anexar imagem ou arquivo"
-                className={`${icon} text-slate-400 hover:text-slate-100 hover:bg-slate-800`}>
+                className={`${icon} text-fg-muted hover:text-fg-strong hover:bg-surface-raised`}>
                 <Paperclip className="w-[18px] h-[18px]" />
               </button>
               <Popover>
                 <PopoverTrigger asChild>
-                  <button data-testid="composer-skills-btn" aria-label="Skills" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-slate-700 text-slate-400 hover:text-fuchsia-300 hover:border-fuchsia-500/40 transition-colors">
+                  <button data-testid="composer-skills-btn" aria-label="Skills" className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[12px] border border-line-strong text-fg-muted hover:text-brand3-300 hover:border-brand3-500/40 transition-colors">
                     <Sparkles className="w-3.5 h-3.5" /> {!compact && "Skills"}
                   </button>
                 </PopoverTrigger>
-                <PopoverContent side="top" align="start" className="w-72 p-1 bg-tone-panel border-slate-800" data-testid="composer-skills-popover">
+                <PopoverContent side="top" align="start" className="w-72 p-1 bg-tone-panel border-line" data-testid="composer-skills-popover">
                   {skills.map((s) => (
-                    <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-slate-300 hover:bg-slate-800">
+                    <button key={s.id} data-testid={`composer-skill-${s.id}`} onClick={() => setSkill(s)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs text-fg-soft hover:bg-surface-raised">
                       <SkillIcon name={s.icon} className={`w-3.5 h-3.5 ${MODES[s.mode]?.text}`} />
                       <span className="truncate">{s.name}</span>
                       <span className={`ml-auto text-[9.5px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
@@ -351,13 +351,13 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
           )}
           {canGenerate && (
             <button data-testid="composer-image-mode-btn" onClick={() => setImageMode(!imageMode)} aria-pressed={imageMode} aria-label="Gerar imagem" title="Gerar imagem (ou comece com /imagem)"
-              className={`${icon} transition-colors ${imageMode ? "bg-fuchsia-500/20 text-fuchsia-300" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              className={`${icon} transition-colors ${imageMode ? "bg-brand3-500/20 text-brand3-300" : "text-fg-muted hover:text-fg-strong hover:bg-surface-raised"}`}>
               <ImagePlus className="w-[18px] h-[18px]" />
             </button>
           )}
           {activeProject && (
             <button data-testid="composer-rag-toggle" onClick={() => setUseRag(!useRag)} aria-pressed={useRag} title={useRag ? "RAG ligado: usa o índice do projeto" : "RAG desligado"}
-              className={`h-9 inline-flex items-center gap-1 px-2 rounded-lg text-[11px] border transition-colors ${useRag ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10" : "border-slate-700 text-slate-500"}`}>
+              className={`h-9 inline-flex items-center gap-1 px-2 rounded-lg text-[11px] border transition-colors ${useRag ? "border-brand2-500/40 text-brand2-300 bg-brand2-500/10" : "border-line-strong text-fg-subtle"}`}>
               <Database className="w-3.5 h-3.5" /> {!compact && "RAG"}
             </button>
           )}
@@ -365,7 +365,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
           {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.server_stt)) && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
               aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}
-              className={`${icon} transition-colors ${rec.state === "recording" ? "bg-rose-500/20 text-rose-300 animate-pulse" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+              className={`${icon} transition-colors ${rec.state === "recording" ? "bg-danger-500/20 text-danger-300 animate-pulse" : "text-fg-muted hover:text-fg-strong hover:bg-surface-raised"}`}>
               {rec.state === "transcribing" ? <Loader2 className="w-4 h-4 animate-spin" /> : rec.state === "recording" ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-[18px] h-[18px]" />}
             </button>
           )}
@@ -378,22 +378,22 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             // Empty box: the send button becomes "talk by voice".
             <button data-testid="voice-mode-btn" onClick={onVoice} aria-label="Conversar por voz" title="Conversar por voz"
               className={`${icon} text-white transition-transform active:scale-95`} style={{ background: m.hex }}>
-              <AudioLines className="w-[18px] h-[18px] text-slate-900" />
+              <AudioLines className="w-[18px] h-[18px] text-fg-inverse" />
             </button>
           ) : (
             <button data-testid="chat-send-btn" onClick={submit} disabled={!canSend} aria-label="Enviar" className={`${icon} text-white disabled:opacity-40 transition-transform active:scale-95`} style={{ background: m.hex }}>
-              {busy ? <Loader2 className="w-4 h-4 animate-spin text-slate-900" /> : <ArrowUp className="w-[18px] h-[18px] text-slate-900" />}
+              {busy ? <Loader2 className="w-4 h-4 animate-spin text-fg-inverse" /> : <ArrowUp className="w-[18px] h-[18px] text-fg-inverse" />}
             </button>
           )}
         </div>
       </div>
       {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
       <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="bg-tone-panel border-slate-800 rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+        <SheetContent side="bottom" className="bg-tone-panel border-line rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
           <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
           <div className="mt-2">
             {skills.map((s) => (
-              <button key={s.id} data-testid={`composer-skill-sheet-${s.id}`} onClick={() => { setSheet(false); setSkill(s); }} className="w-full flex items-center gap-3 px-2 min-h-[48px] rounded-lg text-left text-sm text-slate-200 active:bg-slate-800">
+              <button key={s.id} data-testid={`composer-skill-sheet-${s.id}`} onClick={() => { setSheet(false); setSkill(s); }} className="w-full flex items-center gap-3 px-2 min-h-[48px] rounded-lg text-left text-sm text-fg active:bg-surface-raised">
                 <SkillIcon name={s.icon} className={`w-4 h-4 ${MODES[s.mode]?.text}`} />
                 <span className="truncate">{s.name}</span>
                 <span className={`ml-auto text-[10px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>

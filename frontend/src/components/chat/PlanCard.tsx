@@ -44,11 +44,11 @@ export const PlanCard = ({ messageId, actions, onAction, outside = false, onBuil
 
   const icon = (a: Action) => (a.type === "delete" ? Trash2 : a.old_content ? FilePen : FilePlus2);
   return (
-    <div className="my-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.04] overflow-hidden" data-testid={`plan-card-${messageId}`}>
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-amber-500/20">
-        <ListChecks className="w-4 h-4 text-amber-300" />
-        <span className="text-xs font-semibold text-amber-200">{outside ? "Fora do plano" : "Plano"} · {files.length} {files.length === 1 ? "arquivo" : "arquivos"}</span>
-        <span className="ml-auto text-[11px] text-slate-400" data-testid={`plan-state-${messageId}`}>
+    <div className="my-3 rounded-lg border border-warn-500/30 bg-warn-500/[0.04] overflow-hidden" data-testid={`plan-card-${messageId}`}>
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-warn-500/20">
+        <ListChecks className="w-4 h-4 text-warn-300" />
+        <span className="text-xs font-semibold text-warn-200">{outside ? "Fora do plano" : "Plano"} · {files.length} {files.length === 1 ? "arquivo" : "arquivos"}</span>
+        <span className="ml-auto text-[11px] text-fg-muted" data-testid={`plan-state-${messageId}`}>
           {pending.length ? "aguardando sua aprovação" : done.length ? `aplicado (${done.length})` : reverted.length ? "desfeito" : "descartado"}
         </span>
       </div>
@@ -57,9 +57,9 @@ export const PlanCard = ({ messageId, actions, onAction, outside = false, onBuil
           const I = icon(a);
           return (
             <li key={a.id} className="flex items-center gap-2 text-xs">
-              <I className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <code className={`font-mono truncate ${a.status === "executed" ? "text-emerald-300" : a.status === "pending" ? "text-slate-200" : "text-slate-500"}`}>{a.path}</code>
-              {a.status !== "pending" && a.status !== "executed" && <span className="ml-auto text-[10px] uppercase text-slate-500">{a.status === "reverted" ? "desfeito" : a.status}</span>}
+              <I className="w-3.5 h-3.5 text-fg-subtle shrink-0" />
+              <code className={`font-mono truncate ${a.status === "executed" ? "text-ok-300" : a.status === "pending" ? "text-fg" : "text-fg-subtle"}`}>{a.path}</code>
+              {a.status !== "pending" && a.status !== "executed" && <span className="ml-auto text-[10px] uppercase text-fg-subtle">{a.status === "reverted" ? "desfeito" : a.status}</span>}
             </li>
           );
         })}
@@ -69,17 +69,17 @@ export const PlanCard = ({ messageId, actions, onAction, outside = false, onBuil
           {!!pending.length ? (
             <>
               <button onClick={() => run("reject")} disabled={!!busy} data-testid={`plan-reject-${messageId}`}
-                className="inline-flex items-center gap-1 text-xs bg-rose-900/40 hover:bg-rose-800/60 text-rose-200 border border-rose-700/50 px-3 py-2 md:py-1.5 rounded-md active:scale-95">
+                className="inline-flex items-center gap-1 text-xs bg-danger-900/40 hover:bg-danger-800/60 text-danger-200 border border-danger-700/50 px-3 py-2 md:py-1.5 rounded-md active:scale-95">
                 {busy === "reject" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />} Descartar
               </button>
               <button onClick={() => run("approve")} disabled={!!busy} data-testid={`plan-approve-${messageId}`}
-                className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-2 md:py-1.5 rounded-md active:scale-95">
+                className="inline-flex items-center gap-1 text-xs bg-ok-600 hover:bg-ok-500 text-white font-semibold px-3 py-2 md:py-1.5 rounded-md active:scale-95">
                 {busy === "approve" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} {outside ? "Aprovar" : "Aprovar o plano"} ({pending.length})
               </button>
             </>
           ) : (
             <button onClick={() => run("undo")} disabled={!!busy} data-testid={`plan-undo-${messageId}`}
-              className="inline-flex items-center gap-1 text-xs text-slate-300 border border-slate-700 hover:bg-slate-800/60 px-3 py-2 md:py-1.5 rounded-md active:scale-95">
+              className="inline-flex items-center gap-1 text-xs text-fg-soft border border-line-strong hover:bg-surface-raised/60 px-3 py-2 md:py-1.5 rounded-md active:scale-95">
               {busy === "undo" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} Desfazer o plano
             </button>
           )}

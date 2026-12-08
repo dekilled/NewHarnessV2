@@ -41,8 +41,8 @@ export default function AssistantPage() {
   if (!user) {
     return (
       <Sheet>
-        <p className="text-sm text-slate-300 py-2" data-testid="assist-login">Entre no LUMNA primeiro para usar o assistente.</p>
-        <button onClick={() => runNativeAction("assist-open-app")} className="w-full h-11 rounded-lg bg-indigo-600 text-white text-sm font-medium">Abrir o LUMNA</button>
+        <p className="text-sm text-fg-soft py-2" data-testid="assist-login">Entre no LUMNA primeiro para usar o assistente.</p>
+        <button onClick={() => runNativeAction("assist-open-app")} className="w-full h-11 rounded-lg bg-brand-500 text-white text-sm font-medium">Abrir o LUMNA</button>
       </Sheet>
     );
   }
@@ -69,7 +69,7 @@ const DesktopSheet = ({ children }: { children: React.ReactNode }) => {
   }, []);
   return (
     <div className={`fixed inset-0 flex flex-col p-2 ${DESK_TOP ? "justify-start" : "justify-end"}`} data-testid="assist-page" data-desktop="true">
-      <div ref={card} className="rounded-3xl border border-indigo-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_8px_40px_-8px_rgba(99,102,241,0.45)] px-4 pt-3 pb-3.5">
+      <div ref={card} className="rounded-3xl border border-brand-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_8px_40px_-8px_rgba(99,102,241,0.45)] px-4 pt-3 pb-3.5">
         {children}
       </div>
     </div>
@@ -79,7 +79,7 @@ const DesktopSheet = ({ children }: { children: React.ReactNode }) => {
 const Sheet = ({ children }: { children: React.ReactNode }) => DESKTOP ? <DesktopSheet>{children}</DesktopSheet> : (
   <div className="fixed inset-0 flex flex-col justify-end" data-testid="assist-page">
     <div className="flex-1" onClick={close} data-testid="assist-backdrop" />
-    <div className="rounded-t-3xl border-t border-x border-indigo-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_-12px_50px_-10px_rgba(99,102,241,0.35)] px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
+    <div className="rounded-t-3xl border-t border-x border-brand-500/30 bg-tone-panel/95 backdrop-blur-xl shadow-[0_-12px_50px_-10px_rgba(99,102,241,0.35)] px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
       {children}
     </div>
   </div>
@@ -323,7 +323,7 @@ const Assistant = () => {
   };
   const eye = (
     <button onClick={toggleScreen} disabled={screenBusy} aria-label={screen ? "Parar de ver a tela" : "Ver a tela"} aria-pressed={!!screen} title={screen ? "Vendo a tela (toque para parar)" : "Deixar a Lumna ver a tela"} data-testid="assist-eye"
-      className={`w-11 h-11 grid place-items-center rounded-xl transition-colors ${screen ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/50" : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"}`}>
+      className={`w-11 h-11 grid place-items-center rounded-xl transition-colors ${screen ? "bg-brand-500/25 text-brand-200 ring-1 ring-brand-400/50" : "text-fg-muted hover:text-fg-strong hover:bg-surface-raised"}`}>
       {screenBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Eye className="w-5 h-5" />}
     </button>
   );
@@ -355,29 +355,29 @@ const Assistant = () => {
     <Sheet>
       <div className="flex items-center gap-2 mb-2">
         <Crystal size={20} />
-        <Wordmark className="text-[12px] text-slate-300" />
+        <Wordmark className="text-[12px] text-fg-soft" />
         <div className="ml-auto flex items-center">
-          <button onClick={continueInApp} aria-label="Abrir no app" title="Continuar no app" data-testid="assist-open-app" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
+          <button onClick={continueInApp} aria-label="Abrir no app" title="Continuar no app" data-testid="assist-open-app" className="w-9 h-9 grid place-items-center rounded-lg text-fg-muted hover:text-fg-strong">
             <Maximize2 className="w-4 h-4" />
           </button>
-          <button onClick={close} aria-label="Fechar" data-testid="assist-close" className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100">
+          <button onClick={close} aria-label="Fechar" data-testid="assist-close" className="w-9 h-9 grid place-items-center rounded-lg text-fg-muted hover:text-fg-strong">
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
       {(heard || answer) && (
         <div className="max-h-[42vh] overflow-y-auto thin-scroll space-y-2 mb-3" data-testid="assist-exchange">
-          {heard && <p className="text-[15px] text-slate-400 leading-snug" data-testid="assist-heard">{heard}</p>}
+          {heard && <p className="text-[15px] text-fg-muted leading-snug" data-testid="assist-heard">{heard}</p>}
           {answer && (
-            <div className="text-[15px] text-slate-100 leading-relaxed" data-testid="assist-answer">
+            <div className="text-[15px] text-fg-strong leading-relaxed" data-testid="assist-answer">
               <ToolTrail tools={answer.tools} sessionId={sid.current} />
-              {answer.content ? <Markdown>{answer.content}</Markdown> : answer.streaming && !answer.tools.length ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : null}
-              {answer.error && <p className="text-sm text-rose-300 mt-1">{answer.error}</p>}
-              {!!offered?.length && !answer.streaming && <p className="text-[11px] text-slate-500 mt-1" title={offered.join(", ")} data-testid="assist-tools-count">🛠 {offered.length} ferramentas</p>}
+              {answer.content ? <Markdown>{answer.content}</Markdown> : answer.streaming && !answer.tools.length ? <Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /> : null}
+              {answer.error && <p className="text-sm text-danger-300 mt-1">{answer.error}</p>}
+              {!!offered?.length && !answer.streaming && <p className="text-[11px] text-fg-subtle mt-1" title={offered.join(", ")} data-testid="assist-tools-count">🛠 {offered.length} ferramentas</p>}
               {offered && !offered.includes("open_app") && !answer.streaming && (
                 // Without the phone tools the Lumna can only talk: say why, so it isn't mistaken for a refusal.
                 <button onClick={() => runNativeAction("assist-open-app")} data-testid="assist-tools-off"
-                  className="mt-2 w-full text-left text-xs rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 px-3 py-2 leading-snug">
+                  className="mt-2 w-full text-left text-xs rounded-lg border border-warn-500/40 bg-warn-500/10 text-warn-200 px-3 py-2 leading-snug">
                   {offered.length
                     ? "As ações do celular estão desligadas em Configurações → Sandbox → Ferramentas da Lumna. Toque para abrir o LUMNA."
                     : "Ferramentas desligadas: ative o perfil Full em Configurações → Sandbox do LUMNA (neste celular) para a Lumna abrir apps, criar alarmes e mais. Toque para abrir."}
@@ -390,27 +390,27 @@ const Assistant = () => {
       {typing ? (
         <form onSubmit={submit} className="flex items-center gap-2" data-testid="assist-type-form">
           <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Pergunte ou peça algo…" data-testid="assist-input" enterKeyHint="send"
-            className="flex-1 h-11 rounded-xl bg-slate-950/80 border border-slate-700 px-3 text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500" />
+            className="flex-1 h-11 rounded-xl bg-surface-sunken/80 border border-line-strong px-3 text-base text-fg-strong placeholder:text-fg-subtle focus:outline-none focus:border-brand-500" />
           {IN_ANDROID_APP && eye}
           {engine && (
-            <button type="button" onClick={() => { setTyping(false); converse(); }} aria-label="Falar" className="w-11 h-11 grid place-items-center rounded-xl text-slate-300 hover:bg-slate-800">
+            <button type="button" onClick={() => { setTyping(false); converse(); }} aria-label="Falar" className="w-11 h-11 grid place-items-center rounded-xl text-fg-soft hover:bg-surface-raised">
               <Mic className="w-5 h-5" />
             </button>
           )}
-          <button type="submit" disabled={!draft.trim() || phase === "thinking"} aria-label="Enviar" data-testid="assist-send" className="w-11 h-11 grid place-items-center rounded-xl bg-indigo-600 text-white disabled:opacity-40">
+          <button type="submit" disabled={!draft.trim() || phase === "thinking"} aria-label="Enviar" data-testid="assist-send" className="w-11 h-11 grid place-items-center rounded-xl bg-brand-500 text-white disabled:opacity-40">
             <SendHorizontal className="w-5 h-5" />
           </button>
         </form>
       ) : (
         <div className="flex items-center gap-3">
-          <button onClick={toKeyboard} aria-label="Digitar" data-testid="assist-keyboard" className="w-11 h-11 grid place-items-center rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+          <button onClick={toKeyboard} aria-label="Digitar" data-testid="assist-keyboard" className="w-11 h-11 grid place-items-center rounded-xl text-fg-muted hover:text-fg-strong hover:bg-surface-raised">
             <Keyboard className="w-5 h-5" />
           </button>
           {IN_ANDROID_APP && eye}
           <div data-testid="assist-orb" data-phase={phase} className="-my-3 shrink-0">
             <Globe phase={phase} level={level} size={84} onClick={tapOrb} label={label} />
           </div>
-          <div className={`flex-1 text-[12px] leading-snug ${error ? "text-rose-300" : "text-slate-400"}`} data-testid="assist-status">{label}</div>
+          <div className={`flex-1 text-[12px] leading-snug ${error ? "text-danger-300" : "text-fg-muted"}`} data-testid="assist-status">{label}</div>
         </div>
       )}
     </Sheet>

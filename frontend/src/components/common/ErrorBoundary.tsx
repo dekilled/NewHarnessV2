@@ -19,16 +19,16 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <div className="min-h-screen bg-tone-app text-slate-200 p-6 flex flex-col gap-4" data-testid="error-boundary">
+      <div className="min-h-screen bg-tone-app text-fg p-6 flex flex-col gap-4" data-testid="error-boundary">
         <h1 className="text-lg font-semibold">Algo quebrou nesta tela</h1>
-        <pre className="text-xs text-rose-300 whitespace-pre-wrap break-words bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-[50vh] overflow-auto">
+        <pre className="text-xs text-danger-300 whitespace-pre-wrap break-words bg-surface-sunken border border-line rounded-lg p-3 max-h-[50vh] overflow-auto">
           {error.message}
           {"\n\n"}
           {(error.stack || "").split("\n").slice(0, 8).join("\n")}
         </pre>
         <div className="flex gap-2">
-          <button onClick={() => this.setState({ error: null })} className="px-4 py-2 rounded-lg border border-slate-700 text-sm">Tentar de novo</button>
-          <button onClick={() => window.location.reload()} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm">Recarregar</button>
+          <button onClick={() => this.setState({ error: null })} className="px-4 py-2 rounded-lg border border-line-strong text-sm">Tentar de novo</button>
+          <button onClick={() => window.location.reload()} className="px-4 py-2 rounded-lg bg-brand-500 text-white text-sm">Recarregar</button>
         </div>
       </div>
     );

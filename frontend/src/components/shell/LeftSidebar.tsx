@@ -44,11 +44,11 @@ export const SidebarTabs = ({ className = "" }: { className?: string }) => {
   }, []);
   return (
     <div className={`flex flex-col min-h-0 ${className}`}>
-      <div className="flex shrink-0 border-b border-slate-800/80 px-1.5 pt-1.5 gap-0.5" role="tablist" data-testid="sidebar-tabs">
+      <div className="flex shrink-0 border-b border-line/80 px-1.5 pt-1.5 gap-0.5" role="tablist" data-testid="sidebar-tabs">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setSidebarTab(t.id)} data-testid={`sidebar-tab-${t.id}`}
             className={`flex-1 flex items-center justify-center gap-1.5 h-8 rounded-t-md text-[12px] transition-colors ${
-              tab === t.id ? "bg-slate-800/70 text-slate-100" : "text-slate-500 hover:text-slate-200 hover:bg-slate-800/30"}`}>
+              tab === t.id ? "bg-surface-raised/70 text-fg-strong" : "text-fg-subtle hover:text-fg hover:bg-surface-raised/30"}`}>
             <t.icon className="w-3.5 h-3.5" /> {t.label}
           </button>
         ))}
@@ -68,7 +68,7 @@ export const SidebarTabs = ({ className = "" }: { className?: string }) => {
 };
 
 export const LeftSidebar = () => (
-  <aside className="w-64 shrink-0 border-r border-slate-800 bg-tone-side flex flex-col min-h-0" data-testid="project-sidebar">
+  <aside className="w-64 shrink-0 border-r border-line bg-tone-side flex flex-col min-h-0" data-testid="project-sidebar">
     <SidebarTabs className="flex-1" />
   </aside>
 );

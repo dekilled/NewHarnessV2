@@ -30,7 +30,7 @@ export const ModeSwitcher = ({ withWorkspace = true }: { withWorkspace?: boolean
     if (mode === "workspace" && (!workspace || !withWorkspace) && items[0]) setMode(items[0].engine, items[0].key);
   }, [mode, workspace, withWorkspace, items, setMode]);
   return (
-    <nav className="flex items-center gap-1 p-1 rounded-lg border border-slate-800 bg-slate-950/70 max-w-full overflow-x-auto thin-scroll" data-testid="mode-switcher">
+    <nav className="flex items-center gap-1 p-1 rounded-lg border border-line bg-surface-sunken/70 max-w-full overflow-x-auto thin-scroll" data-testid="mode-switcher">
       {items.map((m) => {
         const active = m.key === "workspace" ? mode === "workspace" : mode !== "workspace" && modeId === m.key;
         const Icon = m.icon;
@@ -41,7 +41,7 @@ export const ModeSwitcher = ({ withWorkspace = true }: { withWorkspace?: boolean
             onClick={() => setMode(m.engine, m.key === "workspace" ? null : m.key)}
             title={m.locked ? "Requer um projeto" : m.tagline}
             className={`group relative shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-[background-color,color] duration-150 ${
-              active ? "ring-1 ring-inset" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/70"
+              active ? "ring-1 ring-inset" : "text-fg-muted hover:text-fg hover:bg-surface-raised/70"
             } ${m.locked ? "opacity-50" : ""}`}
             style={active ? { color: m.color, background: `${m.color}1a`, ["--tw-ring-color" as any]: `${m.color}66` } : undefined}
           >

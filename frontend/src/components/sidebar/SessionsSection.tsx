@@ -26,17 +26,17 @@ export const SessionsSection = () => {
       id="sessions"
       count={sessions.length}
       action={
-        <button data-testid="new-session-btn" onClick={() => setActiveSessionId(null)} className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800">
+        <button data-testid="new-session-btn" onClick={() => setActiveSessionId(null)} className="p-1 rounded text-fg-muted hover:text-fg-strong hover:bg-surface-raised">
           <Plus className="w-3.5 h-3.5" />
         </button>
       }
     >
-      {sessions.length === 0 && <div className="px-3 py-1 text-xs text-slate-500">Nenhuma sessão {activeProject ? "neste projeto" : "livre"} ainda.</div>}
+      {sessions.length === 0 && <div className="px-3 py-1 text-xs text-fg-subtle">Nenhuma sessão {activeProject ? "neste projeto" : "livre"} ainda.</div>}
       <div>
         {sessions.map((s) => {
           const m = MODES[s.mode] || MODES.chat;
           return (
-            <div key={s.id} className={`group flex items-center gap-2 px-3 py-1.5 text-[13px] transition-colors ${activeSessionId === s.id ? "bg-slate-800/70 text-slate-100" : "text-slate-400 hover:bg-slate-800/40"}`}>
+            <div key={s.id} className={`group flex items-center gap-2 px-3 py-1.5 text-[13px] transition-colors ${activeSessionId === s.id ? "bg-surface-raised/70 text-fg-strong" : "text-fg-muted hover:bg-surface-raised/40"}`}>
               <button
                 data-testid={`session-item-${s.id}`}
                 className="flex items-center gap-2 flex-1 min-w-0 text-left"
@@ -48,7 +48,7 @@ export const SessionsSection = () => {
                 <SessionDot mode={s.mode} modeId={s.mode_id} />
                 <span className="truncate">{s.title}</span>
               </button>
-              <button data-testid={`session-delete-${s.id}`} onClick={() => remove(s.id)} className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-300">
+              <button data-testid={`session-delete-${s.id}`} onClick={() => remove(s.id)} className="opacity-0 group-hover:opacity-100 text-fg-subtle hover:text-danger-300">
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>

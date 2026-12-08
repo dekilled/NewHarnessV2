@@ -82,66 +82,66 @@ export const UpdateSection = () => {
 
   const busy = job?.state === "downloading" || job?.state === "extracting";
   return (
-    <div className="space-y-3 border-t border-slate-800 pt-6" data-testid="app-update">
-      <h3 className="font-display text-base font-semibold text-slate-100 flex items-center gap-2"><DownloadCloud className="w-4 h-4 text-indigo-300" /> Atualizar o app</h3>
-      <div className="flex items-center gap-2 text-sm text-slate-400">
-        <span className="flex-1">Versão instalada: <b className="text-slate-200">{info?.current.run != null ? `#${info.current.run}` : info?.current.build ?? "…"}</b>{info?.current.sha ? ` · ${info.current.sha}` : ""}</span>
-        <Button size="sm" variant="ghost" onClick={check} disabled={checking || busy} className="text-indigo-300" data-testid="update-check">
+    <div className="space-y-3 border-t border-line pt-6" data-testid="app-update">
+      <h3 className="font-display text-base font-semibold text-fg-strong flex items-center gap-2"><DownloadCloud className="w-4 h-4 text-brand-300" /> Atualizar o app</h3>
+      <div className="flex items-center gap-2 text-sm text-fg-muted">
+        <span className="flex-1">Versão instalada: <b className="text-fg">{info?.current.run != null ? `#${info.current.run}` : info?.current.build ?? "…"}</b>{info?.current.sha ? ` · ${info.current.sha}` : ""}</span>
+        <Button size="sm" variant="ghost" onClick={check} disabled={checking || busy} className="text-brand-300" data-testid="update-check">
           {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} <span className="ml-1">Procurar</span>
         </Button>
       </div>
-      {error && <p className="text-xs text-rose-300" data-testid="update-error">{error}</p>}
-      {info?.reason && <p className="text-xs text-slate-500">{info.reason}</p>}
-      {info && !info.reason && !info.available && !busy && job?.state !== "ready" && !error && <p className="text-xs text-emerald-300" data-testid="update-latest">Você está na versão mais nova.</p>}
+      {error && <p className="text-xs text-danger-300" data-testid="update-error">{error}</p>}
+      {info?.reason && <p className="text-xs text-fg-subtle">{info.reason}</p>}
+      {info && !info.reason && !info.available && !busy && job?.state !== "ready" && !error && <p className="text-xs text-ok-300" data-testid="update-latest">Você está na versão mais nova.</p>}
 
       {info?.available && info.latest && (
-        <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2 text-sm" data-testid="update-available">
+        <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-3 space-y-2 text-sm" data-testid="update-available">
           <div className="flex items-center gap-2">
-            <span className="flex-1 text-slate-100">Nova versão <b>#{info.latest.run}</b> · {info.latest.size_mb} MB</span>
+            <span className="flex-1 text-fg-strong">Nova versão <b>#{info.latest.run}</b> · {info.latest.size_mb} MB</span>
             {!busy && job?.state !== "ready" && (
-              <Button size="sm" onClick={download} className="bg-indigo-600 hover:bg-indigo-500 text-white" data-testid="update-download">Baixar e instalar</Button>
+              <Button size="sm" onClick={download} className="bg-brand-500 hover:bg-brand-400 text-white" data-testid="update-download">Baixar e instalar</Button>
             )}
           </div>
           {!!info.changes.length && (
             <div>
-              <button onClick={() => setShowChanges(!showChanges)} className="text-xs text-indigo-300 inline-flex items-center gap-1">
+              <button onClick={() => setShowChanges(!showChanges)} className="text-xs text-brand-300 inline-flex items-center gap-1">
                 <ChevronDown className={`w-3 h-3 transition-transform ${showChanges ? "rotate-180" : ""}`} /> O que mudou ({info.changes.length})
               </button>
               {showChanges && (
-                <ul className="mt-1.5 space-y-1 text-xs text-slate-400 list-disc pl-4 max-h-56 overflow-y-auto thin-scroll" data-testid="update-changes">
+                <ul className="mt-1.5 space-y-1 text-xs text-fg-muted list-disc pl-4 max-h-56 overflow-y-auto thin-scroll" data-testid="update-changes">
                   {info.changes.map((c, i) => <li key={i}>{c}</li>)}
                 </ul>
               )}
             </div>
           )}
-          {info.free_mb != null && <p className="text-[11px] text-slate-500">Espaço livre: {(info.free_mb / 1024).toFixed(1)} GB</p>}
+          {info.free_mb != null && <p className="text-[11px] text-fg-subtle">Espaço livre: {(info.free_mb / 1024).toFixed(1)} GB</p>}
         </div>
       )}
 
       {busy && (
         <div className="space-y-1" data-testid="update-progress">
-          <div className="h-1.5 rounded bg-slate-800 overflow-hidden"><div className="h-full bg-indigo-500 transition-[width]" style={{ width: `${job?.progress ?? 0}%` }} /></div>
-          <p className="text-xs text-slate-400">{job?.state === "extracting" ? "Preparando o instalador…" : `Baixando… ${job?.progress ?? 0}%`}</p>
+          <div className="h-1.5 rounded bg-surface-raised overflow-hidden"><div className="h-full bg-brand-500 transition-[width]" style={{ width: `${job?.progress ?? 0}%` }} /></div>
+          <p className="text-xs text-fg-muted">{job?.state === "extracting" ? "Preparando o instalador…" : `Baixando… ${job?.progress ?? 0}%`}</p>
         </div>
       )}
       {job?.state === "error" && (
-        <div className="flex items-center gap-2 text-xs text-rose-300">
+        <div className="flex items-center gap-2 text-xs text-danger-300">
           <span className="flex-1">Download falhou: {job.error}</span>
-          <Button size="sm" variant="ghost" onClick={download} className="text-indigo-300">Tentar de novo</Button>
+          <Button size="sm" variant="ghost" onClick={download} className="text-brand-300">Tentar de novo</Button>
         </div>
       )}
       {job?.state === "ready" && job.file && (
         <div className="space-y-2" data-testid="update-ready">
-          {native?.state === "installing" && <p className="text-xs text-slate-300 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Instalando…</p>}
-          {native?.state === "confirm" && <p className="text-xs text-amber-200">{native.message}</p>}
-          {native?.state === "done" && <p className="text-xs text-emerald-300">{native.message}</p>}
+          {native?.state === "installing" && <p className="text-xs text-fg-soft flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Instalando…</p>}
+          {native?.state === "confirm" && <p className="text-xs text-warn-200">{native.message}</p>}
+          {native?.state === "done" && <p className="text-xs text-ok-300">{native.message}</p>}
           {(native?.state === "error" || native?.state === "permission") && (
-            <p className={`text-xs ${native.state === "error" ? "text-rose-300" : "text-amber-200"}`} data-testid="update-native-message">{native.message}</p>
+            <p className={`text-xs ${native.state === "error" ? "text-danger-300" : "text-warn-200"}`} data-testid="update-native-message">{native.message}</p>
           )}
           {(!native || native.state === "error" || native.state === "permission") && (
             <div className="flex gap-2">
-              <Button size="sm" onClick={() => install(job.file!)} className="bg-indigo-600 hover:bg-indigo-500 text-white" data-testid="update-install">Instalar</Button>
-              <Button size="sm" variant="ghost" onClick={discard} className="text-slate-400">Descartar</Button>
+              <Button size="sm" onClick={() => install(job.file!)} className="bg-brand-500 hover:bg-brand-400 text-white" data-testid="update-install">Instalar</Button>
+              <Button size="sm" variant="ghost" onClick={discard} className="text-fg-muted">Descartar</Button>
             </div>
           )}
         </div>

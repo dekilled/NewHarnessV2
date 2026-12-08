@@ -21,15 +21,15 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
 
   if (answered?.length) {
     return (
-      <div className="my-3 rounded-xl border bg-slate-950/50 px-4 py-3" style={{ borderColor: `${color}40` }} data-testid="question-card-answered">
+      <div className="my-3 rounded-xl border bg-surface-sunken/50 px-4 py-3" style={{ borderColor: `${color}40` }} data-testid="question-card-answered">
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider" style={{ color }}>
           <Check className="w-3.5 h-3.5" /> Você respondeu
         </div>
         <ol className="mt-2 space-y-1.5">
           {answered.map((a, n) => (
             <li key={n} className="text-sm">
-              <span className="text-slate-500">{a.question}</span>
-              <span className="block text-slate-100">→ {[...a.choices, a.other].filter(Boolean).join(" · ")}</span>
+              <span className="text-fg-subtle">{a.question}</span>
+              <span className="block text-fg-strong">→ {[...a.choices, a.other].filter(Boolean).join(" · ")}</span>
             </li>
           ))}
         </ol>
@@ -46,7 +46,7 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
   const submit = () => onSubmit?.(qs.map((x, n) => ({ question: x.question, choices: picks[n], other: others[n].trim() })));
 
   return (
-    <div className="my-3 rounded-xl border bg-slate-950/70 overflow-hidden" style={{ borderColor: `${color}55`, boxShadow: `0 10px 40px -20px ${color}55` }} data-testid="question-card">
+    <div className="my-3 rounded-xl border bg-surface-sunken/70 overflow-hidden" style={{ borderColor: `${color}55`, boxShadow: `0 10px 40px -20px ${color}55` }} data-testid="question-card">
       <div className="flex items-center gap-2 px-4 pt-3">
         <MessageCircleQuestion className="w-4 h-4" style={{ color }} />
         <span className="text-[11px] uppercase tracking-[0.14em]" style={{ color }}>A Emma quer saber</span>
@@ -55,7 +55,7 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
             <button key={n} onClick={() => setI(n)} aria-label={`Ir para a pergunta ${n + 1}`}
               className="h-1.5 rounded-full transition-all duration-300" style={{ width: n === i ? 22 : 6, background: n === i ? color : ok(n) ? `${color}88` : "#334155" }} />
           ))}
-          <span className="ml-1 text-[11px] text-slate-500 tabular-nums" data-testid="question-step">{i + 1} de {qs.length}</span>
+          <span className="ml-1 text-[11px] text-fg-subtle tabular-nums" data-testid="question-step">{i + 1} de {qs.length}</span>
         </span>
       </div>
 
@@ -70,9 +70,9 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
         <div className="flex transition-transform duration-300 ease-out" style={{ transform: `translateX(-${i * 100}%)` }}>
           {qs.map((x, n) => (
             <section key={n} className="w-full shrink-0 px-4 pt-3 pb-1" aria-hidden={n !== i} data-testid={`question-slide-${n}`}>
-              <h3 className="text-[15px] font-semibold text-slate-100 leading-snug">{x.question}</h3>
-              {x.context && <p className="mt-1 text-xs text-slate-400 leading-relaxed">{x.context}</p>}
-              <p className="mt-1 text-[11px] text-slate-500">{x.multiple ? "Escolha uma ou mais" : "Escolha uma"}</p>
+              <h3 className="text-[15px] font-semibold text-fg-strong leading-snug">{x.question}</h3>
+              {x.context && <p className="mt-1 text-xs text-fg-muted leading-relaxed">{x.context}</p>}
+              <p className="mt-1 text-[11px] text-fg-subtle">{x.multiple ? "Escolha uma ou mais" : "Escolha uma"}</p>
               <div className="mt-2 space-y-1.5">
                 {x.options.map((o, k) => {
                   const sel = picks[n].includes(o.label);
@@ -85,15 +85,15 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
                         {sel ? <Check className="w-3.5 h-3.5" /> : LETTERS[k]}
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-sm text-slate-100">{o.label}</span>
-                        {o.description && <span className="block text-xs text-slate-400 leading-snug mt-0.5">{o.description}</span>}
+                        <span className="block text-sm text-fg-strong">{o.label}</span>
+                        {o.description && <span className="block text-xs text-fg-muted leading-snug mt-0.5">{o.description}</span>}
                       </span>
                     </button>
                   );
                 })}
                 <input value={others[n]} onChange={(e) => setOthers((p) => p.map((v, m) => (m === n ? e.target.value : v)))} tabIndex={n === i ? 0 : -1}
                   placeholder="Outra resposta…" data-testid={`question-other-${n}`}
-                  className="w-full h-10 rounded-lg border border-dashed border-slate-700 bg-transparent px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  className="w-full h-10 rounded-lg border border-dashed border-line-strong bg-transparent px-3 text-sm text-fg-strong placeholder:text-fg-subtle focus:outline-none"
                   style={others[n] ? { borderColor: color } : undefined} />
               </div>
             </section>
@@ -103,18 +103,18 @@ export const QuestionCard = ({ questions, color = "#818cf8", answered, onSubmit 
 
       <div className="flex items-center gap-2 px-4 py-3">
         {i > 0 && (
-          <button onClick={() => go(-1)} className="inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs text-slate-300 hover:bg-slate-800/60" data-testid="question-back">
+          <button onClick={() => go(-1)} className="inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs text-fg-soft hover:bg-surface-raised/60" data-testid="question-back">
             <ArrowLeft className="w-3.5 h-3.5" /> Voltar
           </button>
         )}
         {last ? (
           <button onClick={submit} disabled={!qs.every((_, n) => ok(n))} data-testid="question-send"
-            className="ml-auto inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold text-slate-950 disabled:opacity-40" style={{ background: color }}>
+            className="ml-auto inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold text-fg-inverse disabled:opacity-40" style={{ background: color }}>
             <Send className="w-3.5 h-3.5" /> Enviar respostas
           </button>
         ) : (
           <button onClick={() => go(1)} disabled={!ok(i)} data-testid="question-next"
-            className="ml-auto inline-flex items-center gap-1 h-9 px-4 rounded-lg text-xs font-semibold text-slate-950 disabled:opacity-40" style={{ background: color }}>
+            className="ml-auto inline-flex items-center gap-1 h-9 px-4 rounded-lg text-xs font-semibold text-fg-inverse disabled:opacity-40" style={{ background: color }}>
             Próxima <ArrowRight className="w-3.5 h-3.5" />
           </button>
         )}

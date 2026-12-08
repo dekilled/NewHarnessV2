@@ -1,4 +1,8 @@
 /** @type {import('tailwindcss').Config} */
+const colors = require("tailwindcss/colors");
+const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+// `name-key` → rgb(var(--name-key) / alpha); DEFAULT → var(--name).
+const tokens = (name, keys) => Object.fromEntries(keys.map((k) => [k, `rgb(var(--${k === "DEFAULT" ? name : `${name}-${k}`}) / <alpha-value>)`]));
 module.exports = {
     // `overline` is a Tailwind utility; without this an app's own eyebrow-label class draws a line above the text.
     blocklist: ["overline"],
@@ -18,6 +22,19 @@ module.exports = {
         // The neutral scale and the panel backgrounds follow the chosen base tone (lib/theme.ts → TONES).
         slate: Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, `rgb(var(--slate-${n}) / <alpha-value>)`])),
         tone: Object.fromEntries(["app", "panel", "side", "rail", "deep", "bottom"].map((k) => [k, `rgb(var(--tone-${k}) / <alpha-value>)`])),
+        // Semantic tokens: name the role, not the color. They point at the tone scale (index.css), so a theme
+        // (or a future light mode) changes them in one place.
+        fg: tokens("fg", ["strong", "DEFAULT", "soft", "muted", "subtle", "faint", "inverse"]),
+        surface: tokens("surface", ["sunken", "DEFAULT", "raised", "hover"]),
+        line: tokens("line", ["DEFAULT", "strong", "bold"]),
+        // Accent scales computed from the theme colors (lib/theme.ts → accentScale).
+        brand: tokens("brand", SHADES),
+        brand2: tokens("brand2", SHADES),
+        brand3: tokens("brand3", SHADES),
+        // States: fixed hues, named by meaning.
+        ok: colors.emerald,
+        warn: colors.amber,
+        danger: colors.rose,
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

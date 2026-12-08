@@ -37,14 +37,14 @@ const APP_MENU: { action: NativeAction; label: string; icon: typeof KeyRound }[]
 const AndroidAppMenu = () => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <button data-testid="mobile-app-menu-btn" aria-label="Menu do app" className="w-11 h-11 grid place-items-center text-slate-400"><MoreVertical className="w-4 h-4" /></button>
+      <button data-testid="mobile-app-menu-btn" aria-label="Menu do app" className="w-11 h-11 grid place-items-center text-fg-muted"><MoreVertical className="w-4 h-4" /></button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-56 bg-tone-panel border-slate-800 text-slate-200" data-testid="mobile-app-menu">
+    <DropdownMenuContent align="end" className="w-56 bg-tone-panel border-line text-fg" data-testid="mobile-app-menu">
       {APP_MENU.map(({ action, label, icon: Icon }, i) => (
         <div key={action}>
-          {i === 2 && <DropdownMenuSeparator className="bg-slate-800" />}
-          <DropdownMenuItem data-testid={`mobile-app-menu-${action}`} onSelect={() => runNativeAction(action)} className="gap-2.5 min-h-[44px] focus:bg-slate-800 focus:text-slate-100">
-            <Icon className="w-4 h-4 text-slate-400" /> {label}
+          {i === 2 && <DropdownMenuSeparator className="bg-surface-raised" />}
+          <DropdownMenuItem data-testid={`mobile-app-menu-${action}`} onSelect={() => runNativeAction(action)} className="gap-2.5 min-h-[44px] focus:bg-surface-raised focus:text-fg-strong">
+            <Icon className="w-4 h-4 text-fg-muted" /> {label}
           </DropdownMenuItem>
         </div>
       ))}
@@ -52,13 +52,13 @@ const AndroidAppMenu = () => (
   </DropdownMenu>
 );
 
-const NeedProject = () => <div className="p-6 text-sm text-slate-500">Selecione um projeto na aba Projetos.</div>;
+const NeedProject = () => <div className="p-6 text-sm text-fg-subtle">Selecione um projeto na aba Projetos.</div>;
 
 // Only in a phone browser that offers installing LUMNA (never inside the Android app).
 const InstallButton = () => {
   const { canInstall, install } = useInstallPrompt();
   if (!canInstall) return null;
-  return <button data-testid="mobile-install-app-btn" aria-label="Instalar app" onClick={install} className="w-11 h-11 grid place-items-center text-indigo-300"><Download className="w-4 h-4" /></button>;
+  return <button data-testid="mobile-install-app-btn" aria-label="Instalar app" onClick={install} className="w-11 h-11 grid place-items-center text-brand-300"><Download className="w-4 h-4" /></button>;
 };
 
 export const MobileShell = () => {
@@ -101,23 +101,23 @@ export const MobileShell = () => {
 
   return (
     <MobileChromeContext.Provider value={{ navHidden: hideNav, setNavHidden }}>
-    <div className="h-[100dvh] flex flex-col bg-tone-app text-slate-200 overflow-hidden" data-testid="mobile-shell">
+    <div className="h-[100dvh] flex flex-col bg-tone-app text-fg overflow-hidden" data-testid="mobile-shell">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
-      <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-slate-800/80 glass">
+      <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-line/80 glass">
         <div className="flex items-center gap-2 h-10">
           <Crystal size={24} glow={m.hex} />
           <button onClick={() => setTab("projects")} className="min-w-0 text-left" data-testid="mobile-project-name">
-            <Wordmark className="block text-[13px] leading-tight text-slate-100" />
-            <div className="text-[11px] text-slate-500 truncate">{activeProject ? activeProject.name : "chat livre"}</div>
+            <Wordmark className="block text-[13px] leading-tight text-fg-strong" />
+            <div className="text-[11px] text-fg-subtle truncate">{activeProject ? activeProject.name : "chat livre"}</div>
           </button>
           <div className="ml-auto flex items-center">
-            <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-slate-400"><Search className="w-4 h-4" /></button>
+            <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-fg-muted"><Search className="w-4 h-4" /></button>
             <InstallButton />
-            <Link to="/modos" data-testid="mobile-modes-link" aria-label="Modos" className="w-11 h-11 grid place-items-center text-slate-400"><Layers className="w-4 h-4" /></Link>
-            <Link to="/comandos" data-testid="mobile-commands-link" aria-label="Comandos do assistente" className="w-11 h-11 grid place-items-center text-slate-400"><Zap className="w-4 h-4" /></Link>
+            <Link to="/modos" data-testid="mobile-modes-link" aria-label="Modos" className="w-11 h-11 grid place-items-center text-fg-muted"><Layers className="w-4 h-4" /></Link>
+            <Link to="/comandos" data-testid="mobile-commands-link" aria-label="Comandos do assistente" className="w-11 h-11 grid place-items-center text-fg-muted"><Zap className="w-4 h-4" /></Link>
             <ProfileButton className="w-11 h-11" />
-            <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-slate-400"><Settings2 className="w-4 h-4" /></Link>
-            <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-slate-400"><LogOut className="w-4 h-4" /></button>
+            <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-fg-muted"><Settings2 className="w-4 h-4" /></Link>
+            <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-fg-muted"><LogOut className="w-4 h-4" /></button>
             {IN_ANDROID_APP && <AndroidAppMenu />}
           </div>
         </div>
@@ -133,7 +133,7 @@ export const MobileShell = () => {
         {tab === "approvals" && (activeProject ? <ApprovalQueue /> : <NeedProject />)}
       </main>
       <nav
-        className={`relative z-10 shrink-0 grid glass overflow-hidden transition-[max-height,opacity] duration-200 ${hideNav ? "max-h-0 opacity-0" : "max-h-24 opacity-100 border-t border-slate-800 safe-bottom"}`}
+        className={`relative z-10 shrink-0 grid glass overflow-hidden transition-[max-height,opacity] duration-200 ${hideNav ? "max-h-0 opacity-0" : "max-h-24 opacity-100 border-t border-line safe-bottom"}`}
         style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
         aria-hidden={hideNav}
         data-testid="mobile-tab-bar"
@@ -142,11 +142,11 @@ export const MobileShell = () => {
           const Icon = t.icon;
           const active = tab === t.k;
           return (
-            <button key={t.k} data-testid={`mobile-tab-${t.k}`} onClick={() => setTab(t.k)} className={`relative flex flex-col items-center justify-center gap-0.5 h-16 text-[10.5px] transition-colors ${active ? "" : "text-slate-500"}`} style={active ? { color: m.hex } : undefined}>
+            <button key={t.k} data-testid={`mobile-tab-${t.k}`} onClick={() => setTab(t.k)} className={`relative flex flex-col items-center justify-center gap-0.5 h-16 text-[10.5px] transition-colors ${active ? "" : "text-fg-subtle"}`} style={active ? { color: m.hex } : undefined}>
               <Icon className="w-5 h-5" />
               {t.label}
               {t.k === "approvals" && pendingCount > 0 && (
-                <span className="absolute top-2 right-[22%] min-w-[18px] h-[18px] px-1 rounded-full bg-yellow-400 text-slate-900 text-[10px] font-bold grid place-items-center" data-testid="mobile-approvals-badge">{pendingCount}</span>
+                <span className="absolute top-2 right-[22%] min-w-[18px] h-[18px] px-1 rounded-full bg-yellow-400 text-fg-inverse text-[10px] font-bold grid place-items-center" data-testid="mobile-approvals-badge">{pendingCount}</span>
               )}
             </button>
           );

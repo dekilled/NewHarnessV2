@@ -342,31 +342,31 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
   const aria = phase === "speaking" ? "Interromper" : phase === "listening" ? "Terminei de falar" : phase === "thinking" ? "Parar" : "Conversar";
   // the three dots: still with the middle one lit (rest, listening — in turquoise), lit in turn otherwise
   const cycling = phase === "speaking" || phase === "thinking";
-  const dotColor = phase === "listening" ? "bg-teal-300" : "bg-indigo-300";
+  const dotColor = phase === "listening" ? "bg-teal-300" : "bg-brand-300";
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-[#05050d] text-slate-100 flex flex-col select-none" data-testid="conversation-page" data-phase={phase}>
+    <div className="fixed inset-0 z-50 overflow-hidden bg-[#05050d] text-fg-strong flex flex-col select-none" data-testid="conversation-page" data-phase={phase}>
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_50%_at_50%_34%,#3b2fb82a,transparent)]" />
       <header className="relative flex items-center gap-2.5 px-4 pt-[max(env(safe-area-inset-top),12px)] h-[60px] bg-transparent" data-testid="live-header">
         <img src={`${process.env.PUBLIC_URL || ""}/lumna-crystal.webp`} alt="" className="w-6 h-6 object-contain" />
-        <Wordmark className="text-[13px] text-slate-200" />
-        <span className="text-slate-600">·</span>
-        <span className="text-[13px] text-slate-400 tracking-wide">Live Speech</span>
+        <Wordmark className="text-[13px] text-fg" />
+        <span className="text-fg-faint">·</span>
+        <span className="text-[13px] text-fg-muted tracking-wide">Live Speech</span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button aria-label="Opções" data-testid="live-menu" className="ml-auto w-10 h-10 grid place-items-center rounded-full text-slate-300/80 hover:text-white hover:bg-white/5 focus:outline-none">
+            <button aria-label="Opções" data-testid="live-menu" className="ml-auto w-10 h-10 grid place-items-center rounded-full text-fg-soft/80 hover:text-white hover:bg-white/5 focus:outline-none">
               <Settings2 className="w-5 h-5" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56 bg-slate-950/95 border-slate-800 text-slate-200">
-            <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-slate-500">Live Speech</DropdownMenuLabel>
-            <DropdownMenuSeparator className="bg-slate-800" />
+          <DropdownMenuContent align="end" className="w-56 bg-surface-sunken/95 border-line text-fg">
+            <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-fg-subtle">Live Speech</DropdownMenuLabel>
+            <DropdownMenuSeparator className="bg-surface-raised" />
             <DropdownMenuCheckboxItem checked={showCaptions} onCheckedChange={(v: boolean) => toggleCaptions(!!v)} data-testid="live-captions-toggle">Legendas</DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
 
       <main className="relative flex-1 min-h-0 flex flex-col items-center justify-start pt-1">
-        <div className="text-[12px] font-light uppercase tracking-[0.55em] text-slate-300/80 pl-[0.55em]" data-testid="live-name">— Emma —</div>
+        <div className="text-[12px] font-light uppercase tracking-[0.55em] text-fg-soft/80 pl-[0.55em]" data-testid="live-name">— Emma —</div>
 
         <button onClick={onTap} aria-label={aria} data-testid="voice-globe" data-phase={phase} className="relative grid place-items-center focus:outline-none mt-1" style={{ width: S, height: S }}>
           <canvas ref={orbit} className="absolute inset-0" style={{ width: S, height: S }} />
@@ -374,8 +374,8 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
             className="relative object-contain will-change-transform" style={{ width: S * 0.33, height: S * 0.33 }} />
         </button>
 
-        <h1 className="mt-1 text-[26px] font-medium tracking-tight text-slate-50" data-testid="conversation-status">{title}</h1>
-        <p className={`mt-0.5 text-[15px] font-light ${error ? "text-rose-300" : "text-slate-400"}`} data-testid="live-subtitle">{error || subtitle}</p>
+        <h1 className="mt-1 text-[26px] font-medium tracking-tight text-fg-strong" data-testid="conversation-status">{title}</h1>
+        <p className={`mt-0.5 text-[15px] font-light ${error ? "text-danger-300" : "text-fg-muted"}`} data-testid="live-subtitle">{error || subtitle}</p>
         <div className="mt-3 flex items-center gap-2.5 h-3" aria-hidden data-testid="live-dots" data-mode={cycling ? "cycle" : "still"}>
           {[0, 1, 2].map((i) => (
             <span key={i} className={`ls-dot rounded-full ${dotColor} ${cycling ? "ls-dot-cycle" : i === 1 ? "ls-dot-on" : ""}`}
@@ -386,9 +386,9 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
         {showCaptions && (
           <section className="mt-3 max-w-xl w-full px-8 space-y-1.5 max-h-[13vh] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_40%)] text-center" data-testid="conversation-captions" aria-live="polite">
             {captions.slice(-3).map((l, i) => (
-              <p key={i} className={`text-[14px] leading-snug ${l.who === "you" ? "text-slate-400" : "text-slate-100"}`}>{l.who === "her" ? plainSpeech(l.text) : l.text}</p>
+              <p key={i} className={`text-[14px] leading-snug ${l.who === "you" ? "text-fg-muted" : "text-fg-strong"}`}>{l.who === "her" ? plainSpeech(l.text) : l.text}</p>
             ))}
-            {partial && <p className="text-[14px] leading-snug text-slate-500 italic" data-testid="conversation-partial">{partial}</p>}
+            {partial && <p className="text-[14px] leading-snug text-fg-subtle italic" data-testid="conversation-partial">{partial}</p>}
           </section>
         )}
       </main>
@@ -399,38 +399,38 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
           // text mode: the composer takes the microphone's place, between "close" and "back to the voice"
           <div className="absolute inset-x-0 px-3 flex items-end gap-2" style={{ bottom: H * 0.5 - 24 }}>
             <button onClick={onClose} aria-label="Encerrar conversa" data-testid="conversation-close"
-              className="mb-1 shrink-0 grid place-items-center w-10 h-10 rounded-full bg-white/5 text-slate-300 hover:text-white hover:bg-white/10">
+              className="mb-1 shrink-0 grid place-items-center w-10 h-10 rounded-full bg-white/5 text-fg-soft hover:text-white hover:bg-white/10">
               <X className="w-[18px] h-[18px]" />
             </button>
-            <div className="flex-1 min-w-0 flex items-end gap-2 rounded-3xl border border-indigo-400/30 bg-[#0b0a24]/90 pl-4 pr-1.5 py-1.5 shadow-[0_0_24px_#6366f133]" data-testid="live-composer" data-mode={composer}>
+            <div className="flex-1 min-w-0 flex items-end gap-2 rounded-3xl border border-brand-400/30 bg-[#0b0a24]/90 pl-4 pr-1.5 py-1.5 shadow-[0_0_24px_#6366f133]" data-testid="live-composer" data-mode={composer}>
               <textarea ref={input} rows={1} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey}
                 placeholder={composer === "pinned" ? "Escreva para a Emma…" : "Uma mensagem para a Emma…"} data-testid="live-composer-input"
-                className="flex-1 min-w-0 resize-none bg-transparent text-[15px] leading-[22px] text-slate-100 placeholder:text-slate-500 focus:outline-none py-1.5 max-h-[78px]" />
+                className="flex-1 min-w-0 resize-none bg-transparent text-[15px] leading-[22px] text-fg-strong placeholder:text-fg-subtle focus:outline-none py-1.5 max-h-[78px]" />
               <button onClick={send} disabled={!draft.trim()} aria-label="Enviar" data-testid="live-composer-send"
-                className="w-8 h-8 mb-0.5 shrink-0 grid place-items-center rounded-full bg-indigo-500 text-white disabled:opacity-40">
+                className="w-8 h-8 mb-0.5 shrink-0 grid place-items-center rounded-full bg-brand-500 text-white disabled:opacity-40">
                 <ArrowUp className="w-4 h-4" />
               </button>
             </div>
             <button onClick={composerButton} aria-label="Voltar para a voz" title="Voltar para a voz" data-testid="live-composer-btn" data-open
-              className="mb-1 shrink-0 grid place-items-center w-10 h-10 rounded-full bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-400/50">
+              className="mb-1 shrink-0 grid place-items-center w-10 h-10 rounded-full bg-brand-500/25 text-brand-100 ring-1 ring-brand-400/50">
               <Mic className="w-[18px] h-[18px]" />
             </button>
           </div>
         ) : (
           <>
             <button onClick={onClose} aria-label="Encerrar conversa" data-testid="conversation-close"
-              className="absolute left-5 grid place-items-center w-12 h-12 rounded-full bg-white/5 text-slate-300 hover:text-white hover:bg-white/10" style={{ bottom: H * 0.5 - 24 }}>
+              className="absolute left-5 grid place-items-center w-12 h-12 rounded-full bg-white/5 text-fg-soft hover:text-white hover:bg-white/10" style={{ bottom: H * 0.5 - 24 }}>
               <X className="w-5 h-5" />
             </button>
             <button onClick={onTap} aria-label={aria} data-testid="live-mic"
-              className="absolute left-1/2 -translate-x-1/2 grid place-items-center rounded-full bg-[#0b0a24]/90 border-2 border-indigo-400/60 text-indigo-100 shadow-[0_0_28px_#6366f166] focus:outline-none"
+              className="absolute left-1/2 -translate-x-1/2 grid place-items-center rounded-full bg-[#0b0a24]/90 border-2 border-brand-400/60 text-brand-100 shadow-[0_0_28px_#6366f166] focus:outline-none"
               style={{ width: 80, height: 80, bottom: H * 0.5 - 40 }}>
-              {(phase === "listening" || phase === "speaking") && <span className="absolute inset-0 rounded-full border border-indigo-300/50 animate-ping" style={{ animationDuration: "2.2s" }} />}
+              {(phase === "listening" || phase === "speaking") && <span className="absolute inset-0 rounded-full border border-brand-300/50 animate-ping" style={{ animationDuration: "2.2s" }} />}
               {busy ? <Square className="w-5 h-5 fill-current" /> : <Mic className="w-8 h-8" />}
             </button>
             <button onClick={composerButton} aria-label="Escrever (um toque fixa, dois toques: só uma mensagem)" data-testid="live-composer-btn" data-open={false}
               title="Um toque: fica aberto · Dois toques: só uma mensagem"
-              className="absolute right-5 grid place-items-center w-12 h-12 rounded-full bg-white/5 text-slate-300 hover:text-white hover:bg-white/10" style={{ bottom: H * 0.5 - 24 }}>
+              className="absolute right-5 grid place-items-center w-12 h-12 rounded-full bg-white/5 text-fg-soft hover:text-white hover:bg-white/10" style={{ bottom: H * 0.5 - 24 }}>
               <PenLine className="w-5 h-5" />
             </button>
           </>

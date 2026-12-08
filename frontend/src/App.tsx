@@ -22,7 +22,7 @@ const AssistantPage = lazy(() => import("@/pages/AssistantPage"));
 
 const Loading = ({ id = "page-loading" }: { id?: string }) => (
   <div className="h-screen grid place-items-center bg-tone-app" data-testid={id}>
-    <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+    <Loader2 className="w-5 h-5 animate-spin text-fg-subtle" />
   </div>
 );
 

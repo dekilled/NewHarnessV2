@@ -46,24 +46,24 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-tone-panel border-slate-800" data-testid="new-project-dialog">
+      <DialogContent className="bg-tone-panel border-line" data-testid="new-project-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Conectar projeto</DialogTitle>
-          <DialogDescription className="text-slate-400 text-xs">
-            Pasta raiz única: <code className="font-mono text-slate-300">{root}</code>. A AI nunca acessa fora dela.
+          <DialogDescription className="text-fg-muted text-xs">
+            Pasta raiz única: <code className="font-mono text-fg-soft">{root}</code>. A AI nunca acessa fora dela.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <Input data-testid="new-project-name-input" placeholder="Nome do projeto" value={name} onChange={(e) => setName(e.target.value)} />
           <Input data-testid="new-project-description-input" placeholder="Descrição curta (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} />
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">Pasta</div>
+            <div className="text-[11px] uppercase tracking-wider text-fg-subtle mb-1.5">Pasta</div>
             <div className="flex flex-wrap gap-1.5">
-              <button onClick={() => setFolder("")} data-testid="new-project-folder-new" className={`px-2 py-1 rounded text-xs border ${!folder ? "border-indigo-500 text-indigo-300 bg-indigo-500/10" : "border-slate-700 text-slate-400"}`}>
+              <button onClick={() => setFolder("")} data-testid="new-project-folder-new" className={`px-2 py-1 rounded text-xs border ${!folder ? "border-brand-500 text-brand-300 bg-brand-500/10" : "border-line-strong text-fg-muted"}`}>
                 + nova pasta
               </button>
               {folders.map((f) => (
-                <button key={f} onClick={() => setFolder(f)} data-testid={`new-project-folder-${f}`} className={`px-2 py-1 rounded text-xs font-mono border ${folder === f ? "border-indigo-500 text-indigo-300 bg-indigo-500/10" : "border-slate-700 text-slate-400"}`}>
+                <button key={f} onClick={() => setFolder(f)} data-testid={`new-project-folder-${f}`} className={`px-2 py-1 rounded text-xs font-mono border ${folder === f ? "border-brand-500 text-brand-300 bg-brand-500/10" : "border-line-strong text-fg-muted"}`}>
                   {f}
                 </button>
               ))}
@@ -71,7 +71,7 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
           </div>
           {!!modes.length && (
             <div data-testid="new-project-modes" role="radiogroup" aria-label="Modo do projeto">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1.5">Modo do projeto</div>
+              <div className="text-[11px] uppercase tracking-wider text-fg-subtle mb-1.5">Modo do projeto</div>
               <div className="space-y-1.5 max-h-56 overflow-y-auto thin-scroll pr-1">
                 {modes.map((m) => {
                   const on = mode === m.key;
@@ -82,8 +82,8 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
                       style={{ borderColor: on ? m.color : "#1e293b", background: on ? `${m.color}12` : undefined }}>
                       <Icon className="w-4 h-4 shrink-0" style={{ color: m.color }} />
                       <span className="min-w-0">
-                        <span className="block text-sm text-slate-100">{m.name}</span>
-                        <span className="block text-[11px] text-slate-500 truncate">{names(m)}</span>
+                        <span className="block text-sm text-fg-strong">{m.name}</span>
+                        <span className="block text-[11px] text-fg-subtle truncate">{names(m)}</span>
                       </span>
                       <span className="ml-auto w-4 h-4 rounded-full border-2 grid place-items-center shrink-0" style={{ borderColor: on ? m.color : "#475569" }}>
                         {on && <span className="w-2 h-2 rounded-full" style={{ background: m.color }} />}
@@ -92,10 +92,10 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Dá para trocar depois na página Modos.</p>
+              <p className="text-[11px] text-fg-subtle mt-1">Dá para trocar depois na página Modos.</p>
             </div>
           )}
-          <Button data-testid="new-project-submit-btn" disabled={!name.trim()} onClick={submit} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white">
+          <Button data-testid="new-project-submit-btn" disabled={!name.trim()} onClick={submit} className="w-full bg-brand-500 hover:bg-brand-400 text-white">
             Conectar e indexar
           </Button>
         </div>

@@ -104,25 +104,25 @@ export const ShortcutsDialog = () => {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto bg-slate-950 border-slate-800" data-testid="shortcuts-dialog">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto bg-surface-sunken border-line" data-testid="shortcuts-dialog">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-slate-100"><Keyboard className="w-4 h-4 text-indigo-300" /> Atalhos do teclado</DialogTitle>
-          <DialogDescription className="text-slate-500">Abra esta tela com {MOD}+/ ou ? de qualquer lugar.</DialogDescription>
+          <DialogTitle className="flex items-center gap-2 text-fg-strong"><Keyboard className="w-4 h-4 text-brand-300" /> Atalhos do teclado</DialogTitle>
+          <DialogDescription className="text-fg-subtle">Abra esta tela com {MOD}+/ ou ? de qualquer lugar.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-5 sm:grid-cols-2">
           {GROUPS.map((g) => (
             <section key={g.title} className="space-y-2">
-              <h3 className="text-[11px] uppercase tracking-wider text-slate-500">{g.title}</h3>
+              <h3 className="text-[11px] uppercase tracking-wider text-fg-subtle">{g.title}</h3>
               <ul className="space-y-1.5">
                 {g.rows.map((r) => (
                   <li key={r.what} className="flex items-start justify-between gap-3 text-sm">
-                    <span className="text-slate-300 leading-snug">{r.what}</span>
+                    <span className="text-fg-soft leading-snug">{r.what}</span>
                     <span className="flex flex-wrap justify-end gap-1 shrink-0">
                       {r.keys.map((combo, i) => (
                         <span key={i} className="flex items-center gap-0.5">
-                          {i > 0 && <span className="text-slate-600 text-xs mx-0.5">ou</span>}
+                          {i > 0 && <span className="text-fg-faint text-xs mx-0.5">ou</span>}
                           {combo.map((k) => (
-                            <kbd key={k} className="min-w-[1.6rem] text-center rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-200 shadow-[0_1px_0_#334155]">{k}</kbd>
+                            <kbd key={k} className="min-w-[1.6rem] text-center rounded border border-line-strong bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg shadow-[0_1px_0_#334155]">{k}</kbd>
                           ))}
                         </span>
                       ))}

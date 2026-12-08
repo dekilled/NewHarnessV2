@@ -41,13 +41,13 @@ export const ImageGenSection = () => {
 
   const field = (label: string, el: React.ReactNode) => (
     <label className="block space-y-1">
-      <span className="text-xs text-slate-400">{label}</span>
+      <span className="text-xs text-fg-muted">{label}</span>
       {el}
     </label>
   );
   return (
     <div className="space-y-4 max-w-xl" data-testid="image-gen-section">
-      <p className="text-sm text-slate-400 leading-relaxed">
+      <p className="text-sm text-fg-muted leading-relaxed">
         Qualquer API compatível com OpenAI em <code className="font-mono text-xs">/images/generations</code> (OpenAI, OpenRouter, Together, um servidor local…). No chat, use o botão
         de imagem do composer ou comece a mensagem com <code className="font-mono text-xs">/imagem</code>.
       </p>
@@ -61,10 +61,10 @@ export const ImageGenSection = () => {
       </div>
       {field("API key", <Input data-testid="image-gen-api-key" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder={settings?.image_gen.has_key ? `manter ${settings.image_gen.api_key_masked}` : "API key"} />)}
       <div className="flex gap-2">
-        <Button data-testid="image-gen-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-amber-300">
+        <Button data-testid="image-gen-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-warn-300">
           {testing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />} Testar (gera 1 imagem)
         </Button>
-        <Button data-testid="image-gen-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
+        <Button data-testid="image-gen-save-btn" onClick={save} className="bg-brand-500 hover:bg-brand-400 text-white">Salvar</Button>
       </div>
     </div>
   );

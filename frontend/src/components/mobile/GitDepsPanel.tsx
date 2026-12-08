@@ -12,8 +12,8 @@ type Dep = { label: string; command: string };
 type Line = { n: number; line: string; error: boolean; t: string };
 
 const Card = ({ title, icon: Icon, children, testId }: { title: string; icon: any; children: React.ReactNode; testId: string }) => (
-  <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4" data-testid={testId}>
-    <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-slate-400 mb-3"><Icon className="w-3.5 h-3.5" /> {title}</div>
+  <section className="rounded-xl border border-line bg-surface/50 p-4" data-testid={testId}>
+    <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-fg-muted mb-3"><Icon className="w-3.5 h-3.5" /> {title}</div>
     {children}
   </section>
 );
@@ -44,22 +44,22 @@ const CloneSheet = ({ open, onOpenChange }: { open: boolean; onOpenChange: (v: b
   };
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="bg-tone-panel border-slate-800 max-h-[80dvh] overflow-y-auto rounded-t-2xl" data-testid="clone-sheet">
+      <SheetContent side="bottom" className="bg-tone-panel border-line max-h-[80dvh] overflow-y-auto rounded-t-2xl" data-testid="clone-sheet">
         <SheetHeader><SheetTitle className="font-display text-left">Clonar repositório</SheetTitle></SheetHeader>
-        {!repos && <Loader2 className="w-5 h-5 animate-spin text-slate-500 my-6" />}
-        <div className="mt-3 divide-y divide-slate-800">
+        {!repos && <Loader2 className="w-5 h-5 animate-spin text-fg-subtle my-6" />}
+        <div className="mt-3 divide-y divide-line">
           {repos?.map((r) => (
             <div key={r.full_name} className="flex items-center gap-3 py-2.5">
               <div className="min-w-0 flex-1">
-                <div className="text-sm text-slate-100 font-mono truncate flex items-center gap-1.5">{r.private && <Lock className="w-3 h-3 text-slate-500" />}{r.full_name}</div>
-                {r.description && <div className="text-xs text-slate-500 truncate">{r.description}</div>}
+                <div className="text-sm text-fg-strong font-mono truncate flex items-center gap-1.5">{r.private && <Lock className="w-3 h-3 text-fg-subtle" />}{r.full_name}</div>
+                {r.description && <div className="text-xs text-fg-subtle truncate">{r.description}</div>}
               </div>
-              <button data-testid={`clone-repo-btn-${r.full_name}`} disabled={!!busy} onClick={() => clone(r)} className={`${btn} bg-indigo-600 hover:bg-indigo-500 text-white`}>
+              <button data-testid={`clone-repo-btn-${r.full_name}`} disabled={!!busy} onClick={() => clone(r)} className={`${btn} bg-brand-500 hover:bg-brand-400 text-white`}>
                 {busy === r.full_name ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Clonar
               </button>
             </div>
           ))}
-          {repos && !repos.length && <div className="text-sm text-slate-500 py-4">Nenhum repositório acessível com este token.</div>}
+          {repos && !repos.length && <div className="text-sm text-fg-subtle py-4">Nenhum repositório acessível com este token.</div>}
         </div>
       </SheetContent>
     </Sheet>
@@ -108,32 +108,32 @@ const GitCard = () => {
   if (connected && !connected.connected) {
     return (
       <Card title="GitHub" icon={GitBranch} testId="git-card">
-        <p className="text-sm text-slate-400 mb-3">Conecte sua conta com um token para clonar, fazer pull e push.</p>
-        <Link to="/config?tab=github" data-testid="git-connect-link" className={`${btn} bg-indigo-600 hover:bg-indigo-500 text-white w-full md:w-auto`}>Conectar GitHub</Link>
+        <p className="text-sm text-fg-muted mb-3">Conecte sua conta com um token para clonar, fazer pull e push.</p>
+        <Link to="/config?tab=github" data-testid="git-connect-link" className={`${btn} bg-brand-500 hover:bg-brand-400 text-white w-full md:w-auto`}>Conectar GitHub</Link>
       </Card>
     );
   }
   return (
     <Card title={`GitHub${connected ? ` · ${connected.login}` : ""}`} icon={GitBranch} testId="git-card">
-      <button data-testid="git-clone-open-btn" onClick={() => setCloning(true)} className={`${btn} w-full border border-slate-700 text-slate-200 hover:bg-slate-800`}>
+      <button data-testid="git-clone-open-btn" onClick={() => setCloning(true)} className={`${btn} w-full border border-line-strong text-fg hover:bg-surface-raised`}>
         <Download className="w-4 h-4" /> Clonar repositório como projeto
       </button>
       {activeProject && gs?.is_repo && (
         <div className="mt-4 space-y-3" data-testid="git-repo-controls">
-          <div className="text-xs font-mono text-slate-400">
-            {gs.repo || activeProject.folder} · <span className="text-cyan-300">{gs.branch}</span> · <span data-testid="git-changes-count">{gs.changes?.length || 0} alterações</span>
+          <div className="text-xs font-mono text-fg-muted">
+            {gs.repo || activeProject.folder} · <span className="text-brand2-300">{gs.branch}</span> · <span data-testid="git-changes-count">{gs.changes?.length || 0} alterações</span>
           </div>
-          {!!gs.changes?.length && <pre className="text-[11px] font-mono text-slate-400 bg-slate-950 rounded-lg p-2 max-h-28 overflow-y-auto">{gs.changes.join("\n")}</pre>}
-          <button data-testid="git-pull-btn" disabled={!!busy} onClick={() => run("pull")} className={`${btn} w-full border border-slate-700 text-slate-200 hover:bg-slate-800`}>
+          {!!gs.changes?.length && <pre className="text-[11px] font-mono text-fg-muted bg-surface-sunken rounded-lg p-2 max-h-28 overflow-y-auto">{gs.changes.join("\n")}</pre>}
+          <button data-testid="git-pull-btn" disabled={!!busy} onClick={() => run("pull")} className={`${btn} w-full border border-line-strong text-fg hover:bg-surface-raised`}>
             {busy === "pull" ? <Loader2 className="w-4 h-4 animate-spin" /> : <GitPullRequestArrow className="w-4 h-4" />} Pull
           </button>
-          <input data-testid="git-commit-message-input" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="mensagem do commit" className="w-full min-h-[44px] md:min-h-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
-          <button data-testid="git-push-btn" disabled={!!busy || !msg.trim() || !gs.changes?.length} onClick={() => run("push")} className={`${btn} w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium`}>
+          <input data-testid="git-commit-message-input" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="mensagem do commit" className="w-full min-h-[44px] md:min-h-0 bg-surface-sunken border border-line rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500" />
+          <button data-testid="git-push-btn" disabled={!!busy || !msg.trim() || !gs.changes?.length} onClick={() => run("push")} className={`${btn} w-full bg-ok-600 hover:bg-ok-500 text-white font-medium`}>
             {busy === "push" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />} Commit & push (requer aprovação)
           </button>
         </div>
       )}
-      {activeProject && gs && !gs.is_repo && <p className="mt-3 text-xs text-slate-500">O projeto atual não é um repositório git.</p>}
+      {activeProject && gs && !gs.is_repo && <p className="mt-3 text-xs text-fg-subtle">O projeto atual não é um repositório git.</p>}
       <CloneSheet open={cloning} onOpenChange={setCloning} />
     </Card>
   );
@@ -196,20 +196,20 @@ const DepsCard = () => {
   const safe = settings?.sandbox_profile !== "build";
   return (
     <Card title="Dependências" icon={Package} testId="deps-card">
-      {safe && <p className="text-xs text-amber-300 mb-2">Instalar dependências exige o perfil Build (Config → Sandbox).</p>}
-      {!deps.length && <p className="text-sm text-slate-500">Nenhum package.json ou requirements.txt encontrado.</p>}
+      {safe && <p className="text-xs text-warn-300 mb-2">Instalar dependências exige o perfil Build (Config → Sandbox).</p>}
+      {!deps.length && <p className="text-sm text-fg-subtle">Nenhum package.json ou requirements.txt encontrado.</p>}
       <div className="grid gap-2">
         {deps.map((d) => (
-          <button key={d.command} data-testid={`deps-btn-${d.label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} disabled={safe || status === "running"} onClick={() => run(d)} className={`${btn} border border-slate-700 text-slate-200 hover:bg-slate-800 justify-start font-mono`}>
-            <Package className="w-4 h-4 text-cyan-400" /> {d.label}
+          <button key={d.command} data-testid={`deps-btn-${d.label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} disabled={safe || status === "running"} onClick={() => run(d)} className={`${btn} border border-line-strong text-fg hover:bg-surface-raised justify-start font-mono`}>
+            <Package className="w-4 h-4 text-brand2-400" /> {d.label}
           </button>
         ))}
       </div>
       {taskId && (
         <div className="mt-3" data-testid="deps-log">
-          <div className="text-[11px] mb-1 text-slate-400">status: <span className={status === "running" ? "text-amber-300" : status === "exited" ? "text-emerald-300" : "text-rose-300"} data-testid="deps-status">{status}</span></div>
-          <div className="bg-slate-950 rounded-lg p-2 h-48 overflow-y-auto font-mono text-[11px] thin-scroll">
-            {lines.map((l) => <div key={l.n} className={l.error ? "text-rose-300" : l.t === "sys" ? "text-indigo-300" : "text-slate-400"}>{l.line}</div>)}
+          <div className="text-[11px] mb-1 text-fg-muted">status: <span className={status === "running" ? "text-warn-300" : status === "exited" ? "text-ok-300" : "text-danger-300"} data-testid="deps-status">{status}</span></div>
+          <div className="bg-surface-sunken rounded-lg p-2 h-48 overflow-y-auto font-mono text-[11px] thin-scroll">
+            {lines.map((l) => <div key={l.n} className={l.error ? "text-danger-300" : l.t === "sys" ? "text-brand-300" : "text-fg-muted"}>{l.line}</div>)}
             <div ref={endRef} />
           </div>
         </div>

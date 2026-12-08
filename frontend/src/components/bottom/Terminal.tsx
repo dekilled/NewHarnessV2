@@ -56,21 +56,21 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
   return (
     <div className="h-full flex flex-col font-mono text-[12px]" data-testid="terminal-panel">
       <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2 space-y-2">
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          perfil <span className={`uppercase ${settings?.sandbox_profile === "build" ? "text-amber-300" : "text-emerald-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
+        <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
+          <ShieldCheck className="w-3.5 h-3.5 text-ok-400" />
+          perfil <span className={`uppercase ${settings?.sandbox_profile === "build" ? "text-warn-300" : "text-ok-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
           {settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
         </div>
         {entries.map((e, i) => (
           <div key={i} data-testid={`terminal-entry-${i}`}>
-            <div className="text-slate-300"><span className="text-emerald-400">❯</span> {e.command}</div>
+            <div className="text-fg-soft"><span className="text-ok-400">❯</span> {e.command}</div>
             {e.denied ? (
-              <div className="text-rose-300" data-testid={`terminal-denied-${i}`}>✕ negado: {e.reason}</div>
+              <div className="text-danger-300" data-testid={`terminal-denied-${i}`}>✕ negado: {e.reason}</div>
             ) : (
               <>
-                {e.stdout && <pre className="text-slate-400 whitespace-pre-wrap">{e.stdout}</pre>}
-                {e.stderr && <pre className="text-amber-300/80 whitespace-pre-wrap">{e.stderr}</pre>}
-                <div className="text-[10.5px] text-slate-600">exit {e.exit_code} · {e.duration_ms}ms {e.reason}</div>
+                {e.stdout && <pre className="text-fg-muted whitespace-pre-wrap">{e.stdout}</pre>}
+                {e.stderr && <pre className="text-warn-300/80 whitespace-pre-wrap">{e.stderr}</pre>}
+                <div className="text-[10.5px] text-fg-faint">exit {e.exit_code} · {e.duration_ms}ms {e.reason}</div>
               </>
             )}
           </div>
@@ -78,14 +78,14 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
         <div ref={endRef} />
       </div>
       {mobile && (
-        <div className="flex gap-1.5 overflow-x-auto px-2 py-1.5 border-t border-slate-800 shrink-0" data-testid="terminal-shortcut-bar">
-          <button data-testid="terminal-shortcut-history" onClick={() => hist.length && (setHi(Math.min(hi + 1, hist.length - 1)), setCmd(hist[Math.min(hi + 1, hist.length - 1)]))} className="shrink-0 h-9 px-3 rounded-lg bg-slate-800 text-slate-200">↑</button>
-          <button data-testid="terminal-shortcut-clear" onClick={() => { setEntries([]); setCmd(""); }} className="shrink-0 h-9 px-3 rounded-lg bg-slate-800 text-slate-200">limpar</button>
-          {QUICK.map((q) => <button key={q} onClick={() => setCmd(q)} className="shrink-0 h-9 px-3 rounded-lg border border-slate-700 text-slate-300">{q}</button>)}
+        <div className="flex gap-1.5 overflow-x-auto px-2 py-1.5 border-t border-line shrink-0" data-testid="terminal-shortcut-bar">
+          <button data-testid="terminal-shortcut-history" onClick={() => hist.length && (setHi(Math.min(hi + 1, hist.length - 1)), setCmd(hist[Math.min(hi + 1, hist.length - 1)]))} className="shrink-0 h-9 px-3 rounded-lg bg-surface-raised text-fg">↑</button>
+          <button data-testid="terminal-shortcut-clear" onClick={() => { setEntries([]); setCmd(""); }} className="shrink-0 h-9 px-3 rounded-lg bg-surface-raised text-fg">limpar</button>
+          {QUICK.map((q) => <button key={q} onClick={() => setCmd(q)} className="shrink-0 h-9 px-3 rounded-lg border border-line-strong text-fg-soft">{q}</button>)}
         </div>
       )}
-      <div className={`flex items-center gap-2 border-t border-slate-800 px-3 ${mobile ? "py-2.5" : "py-1.5"}`}>
-        <span className="text-emerald-400">❯</span>
+      <div className={`flex items-center gap-2 border-t border-line px-3 ${mobile ? "py-2.5" : "py-1.5"}`}>
+        <span className="text-ok-400">❯</span>
         <input
           data-testid="terminal-input"
           value={cmd}
@@ -96,7 +96,7 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
           autoCapitalize="off"
           autoCorrect="off"
           enterKeyHint="send"
-          className={`flex-1 bg-transparent text-slate-100 placeholder:text-slate-600 focus:outline-none ${mobile ? "text-base" : ""}`}
+          className={`flex-1 bg-transparent text-fg-strong placeholder:text-fg-faint focus:outline-none ${mobile ? "text-base" : ""}`}
         />
       </div>
     </div>

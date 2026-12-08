@@ -55,7 +55,7 @@ const copyText = async (text: string) => {
 
 const ActBtn = ({ label, onClick, children, testId, disabled }: { label: string; onClick: () => void; children: React.ReactNode; testId: string; disabled?: boolean }) => (
   <button data-testid={testId} onClick={onClick} disabled={disabled} aria-label={label} title={label}
-    className="h-7 min-w-7 px-1.5 inline-flex items-center gap-1 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/60 disabled:opacity-40 disabled:pointer-events-none">
+    className="h-7 min-w-7 px-1.5 inline-flex items-center gap-1 rounded text-fg-subtle hover:text-fg hover:bg-surface-raised/60 disabled:opacity-40 disabled:pointer-events-none">
     {children}
   </button>
 );
@@ -72,16 +72,16 @@ const MessageBar = ({ msg, turn, onStartEdit }: { msg: Message; turn?: TurnActio
   };
   const t = when(msg.created_at);
   return (
-    <div className="mt-1 -ml-1.5 flex items-center gap-0.5 text-[11px] text-slate-500 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 focus-within:opacity-100 transition-opacity" data-testid={`message-bar-${msg.id}`}>
+    <div className="mt-1 -ml-1.5 flex items-center gap-0.5 text-[11px] text-fg-subtle [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 focus-within:opacity-100 transition-opacity" data-testid={`message-bar-${msg.id}`}>
       {msg.content && (
         <ActBtn label={copied ? "Copiado" : "Copiar"} onClick={copy} testId={`copy-btn-${msg.id}`}>
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-ok-400" /> : <Copy className="w-3.5 h-3.5" />}
         </ActBtn>
       )}
       {onStartEdit && <ActBtn label="Editar e reenviar" onClick={onStartEdit} testId={`edit-btn-${msg.id}`} disabled={turn?.busy}><Pencil className="w-3.5 h-3.5" /></ActBtn>}
       {turn?.onRetry && <ActBtn label="Tentar de novo" onClick={turn.onRetry} testId={`retry-btn-${msg.id}`} disabled={turn.busy}><RotateCcw className="w-3.5 h-3.5" /> <span>Tentar de novo</span></ActBtn>}
       {turn?.onRegenerate && <ActBtn label="Regenerar resposta" onClick={turn.onRegenerate} testId={`regenerate-btn-${msg.id}`} disabled={turn.busy}><RefreshCw className="w-3.5 h-3.5" /></ActBtn>}
-      {t && <span className="ml-1 font-mono text-[10.5px] text-slate-600" title={new Date(msg.created_at!).toLocaleString("pt-BR")} data-testid={`message-time-${msg.id}`}>{t}</span>}
+      {t && <span className="ml-1 font-mono text-[10.5px] text-fg-faint" title={new Date(msg.created_at!).toLocaleString("pt-BR")} data-testid={`message-time-${msg.id}`}>{t}</span>}
     </div>
   );
 };
@@ -91,10 +91,10 @@ const EditBox = ({ initial, onCancel, onSave }: { initial: string; onCancel: () 
   return (
     <div className="space-y-2" data-testid="message-edit-box">
       <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(12, Math.max(3, text.split("\n").length + 1))} data-testid="message-edit-input"
-        className="w-full rounded-md border border-slate-700 bg-slate-950/70 px-3 py-2 text-base md:text-[13.5px] text-slate-100 focus:outline-none focus:border-indigo-500/60" />
+        className="w-full rounded-md border border-line-strong bg-surface-sunken/70 px-3 py-2 text-base md:text-[13.5px] text-fg-strong focus:outline-none focus:border-brand-500/60" />
       <div className="flex gap-2 justify-end">
-        <button onClick={onCancel} className="px-3 h-8 rounded-md text-xs text-slate-300 hover:bg-slate-800" data-testid="message-edit-cancel">Cancelar</button>
-        <button onClick={() => text.trim() && onSave(text.trim())} disabled={!text.trim()} className="px-3 h-8 rounded-md text-xs bg-indigo-600 text-white disabled:opacity-40" data-testid="message-edit-save">Salvar e reenviar</button>
+        <button onClick={onCancel} className="px-3 h-8 rounded-md text-xs text-fg-soft hover:bg-surface-raised" data-testid="message-edit-cancel">Cancelar</button>
+        <button onClick={() => text.trim() && onSave(text.trim())} disabled={!text.trim()} className="px-3 h-8 rounded-md text-xs bg-brand-500 text-white disabled:opacity-40" data-testid="message-edit-save">Salvar e reenviar</button>
       </div>
     </div>
   );
@@ -110,7 +110,7 @@ const SpeakButton = ({ msg }: { msg: Message }) => {
   return (
     <button data-testid={`speak-btn-${msg.id}`} data-state={mine ? (speaking.loading ? "loading" : "playing") : "idle"} onClick={toggle}
       aria-label={mine ? "Parar leitura" : "Ler em voz alta"} title={mine ? "Parar" : "Ler em voz alta"}
-      className={`w-6 h-6 -my-1 grid place-items-center rounded normal-case ${mine ? "text-cyan-300" : "text-slate-500 hover:text-slate-200"}`}>
+      className={`w-6 h-6 -my-1 grid place-items-center rounded normal-case ${mine ? "text-brand2-300" : "text-fg-subtle hover:text-fg"}`}>
       {mine && speaking.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : mine ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
     </button>
   );
@@ -122,10 +122,10 @@ const AttachmentItem = ({ id, single, onOpen }: { id: string; single: boolean; o
   useEffect(() => {
     attachmentMeta(id).then(setMeta, () => setMeta({ id, mime: "", name: "anexo indisponível", size: 0, type: "text" }));
   }, [id]);
-  if (!meta) return <div className="w-28 h-14 rounded-lg border border-slate-800 bg-slate-900/50 animate-pulse" />;
+  if (!meta) return <div className="w-28 h-14 rounded-lg border border-line bg-surface/50 animate-pulse" />;
   if (meta.type === "image")
     return <AuthImage path={`/attachments/${id}`} onClick={() => onOpen(meta)} testId={`message-image-${id}`}
-      className={`${single ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-slate-800`} />;
+      className={`${single ? "max-h-72 max-w-full w-auto" : "w-28 h-28 object-cover"} rounded-lg border border-line`} />;
   return <FileChip name={meta.name} size={meta.size || undefined} type={meta.type} onClick={meta.mime ? () => onOpen(meta) : undefined} testId={`message-file-${id}`} />;
 };
 
@@ -207,18 +207,18 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   }
   if (msg.role === "user") {
     return (
-      <div className="group rise pl-4 border-l-2 border-slate-700" data-testid={`chat-message-user-${msg.id}`}>
-        <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
+      <div className="group rise pl-4 border-l-2 border-line-strong" data-testid={`chat-message-user-${msg.id}`}>
+        <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-fg-subtle mb-1">
           <span>Você</span>
           <span className="opacity-80" style={{ color: look.hex }}>· {look.name}</span>
-          {msg.skill_id && <span className="text-fuchsia-300/80">· skill</span>}
+          {msg.skill_id && <span className="text-brand3-300/80">· skill</span>}
         </div>
         <Attachments ids={msg.attachments} />
         {editing && turn?.onEdit ? (
           <EditBox initial={msg.content} onCancel={() => setEditing(false)} onSave={(t) => { setEditing(false); turn.onEdit!(t); }} />
         ) : (
           msg.content && (
-            <div className="[&_.md]:text-slate-100 leading-relaxed">
+            <div className="[&_.md]:text-fg-strong leading-relaxed">
               <Markdown>{hardBreaks(msg.content)}</Markdown>
             </div>
           )
@@ -239,32 +239,32 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
   return (
     <div className="group rise pl-4 border-l-2" style={{ borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
-      <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-slate-500 mb-1">
+      <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-fg-subtle mb-1">
         <span style={{ color: look.hex }}>Lumna</span>
-        {msg.model && <span className="font-mono normal-case tracking-normal text-slate-500">{msg.task} · {msg.model}</span>}
+        {msg.model && <span className="font-mono normal-case tracking-normal text-fg-subtle">{msg.task} · {msg.model}</span>}
         {!!msg.tools_offered?.length && (
           // Modo Full: how many tools the model had for this answer (names on hover).
-          <span className="inline-flex items-center gap-0.5 normal-case tracking-normal text-slate-500" title={`Ferramentas disponíveis: ${msg.tools_offered.join(", ")}`} data-testid={`message-tools-offered-${msg.id}`}>
+          <span className="inline-flex items-center gap-0.5 normal-case tracking-normal text-fg-subtle" title={`Ferramentas disponíveis: ${msg.tools_offered.join(", ")}`} data-testid={`message-tools-offered-${msg.id}`}>
             <Wrench className="w-3 h-3" />{msg.tools_offered.length}
           </span>
         )}
-        {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
-        {msg.interrupted && <span className="normal-case tracking-normal text-amber-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
+        {msg.streaming && <Loader2 className="w-3 h-3 animate-spin text-fg-muted" />}
+        {msg.interrupted && <span className="normal-case tracking-normal text-warn-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
         <SpeakButton msg={msg} />
         {!msg.streaming && msg.mode === "plan" && projectId && (
-          <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:text-emerald-200">
+          <button data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)} className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-ok-300 hover:text-ok-200">
             <BookmarkPlus className="w-3.5 h-3.5" /> Registrar decisão
           </button>
         )}
       </div>
       <Attachments ids={msg.attachments} />
       <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />
-      <div className={msg.streaming && !msg.content ? "caret text-slate-500 text-sm" : ""}>
+      <div className={msg.streaming && !msg.content ? "caret text-fg-subtle text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
           if (p.kind === "partial")
             return (
-              <div key={i} className="my-2 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+              <div key={i} className="my-2 flex items-center gap-2 rounded-md border border-warn-500/30 bg-warn-500/5 px-3 py-2 text-xs text-warn-300">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> PROPOSTO · gerando {p.type.toLowerCase()} {p.path}
               </div>
             );
@@ -272,12 +272,12 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           const a = id ? actions[id] : undefined;
           if (a && inBuild(a)) return null;
           return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
-            <div key={i} className="my-2 rounded-md border border-slate-800 px-3 py-2 text-xs text-slate-400 font-mono">
+            <div key={i} className="my-2 rounded-md border border-line px-3 py-2 text-xs text-fg-muted font-mono">
               {msg.streaming ? "PROPOSTO" : "proposta"} · {p.type.toLowerCase()} {p.path}
             </div>
           );
         })}
-        {planning && <div className="my-2 inline-flex items-center gap-2 text-xs text-emerald-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> montando o plano…</div>}
+        {planning && <div className="my-2 inline-flex items-center gap-2 text-xs text-ok-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> montando o plano…</div>}
         {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
         {msg.streaming && msg.content && <span className="caret" />}
       </div>
@@ -294,14 +294,14 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} onBuild={plan?.onRecount} />
       )}
       {msg.error && (
-        <div className="mt-2 flex items-start gap-2 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/60 rounded px-3 py-2" data-testid="chat-error">
+        <div className="mt-2 flex items-start gap-2 text-xs text-danger-300 bg-danger-950/40 border border-danger-900/60 rounded px-3 py-2" data-testid="chat-error">
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {msg.error}
         </div>
       )}
       {!!msg.citations?.length && !msg.streaming && (
         <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`message-citations-${msg.id}`}>
           {msg.citations.map((c, i) => (
-            <button key={i} data-testid={`citation-chip-${msg.id}-${i}`} onClick={() => setCite(i)} className={`text-[11px] font-mono px-2 py-1 rounded-full border transition-colors hover:bg-slate-800 ${c.suspicious ? "border-rose-500/40 text-rose-300" : "border-slate-700 text-slate-400"}`}>
+            <button key={i} data-testid={`citation-chip-${msg.id}-${i}`} onClick={() => setCite(i)} className={`text-[11px] font-mono px-2 py-1 rounded-full border transition-colors hover:bg-surface-raised ${c.suspicious ? "border-danger-500/40 text-danger-300" : "border-line-strong text-fg-muted"}`}>
               [{i + 1}] {c.source}#{c.idx}
             </button>
           ))}

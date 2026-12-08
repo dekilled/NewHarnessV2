@@ -45,7 +45,7 @@ export const PlainInput = ({ value, onChange, onSubmit, onPaste, placeholder, in
       enterKeyHint={TOUCH ? "enter" : "send"}
       rows={2}
       placeholder={placeholder}
-      className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+      className="w-full resize-none bg-transparent px-3.5 pt-3 text-base md:text-[13.5px] text-fg-strong placeholder:text-fg-subtle focus:outline-none"
     />
   );
 };

@@ -52,35 +52,35 @@ const MobileFileView = () => {
   const dirty = !!file && draft !== file.content;
   return (
     <div className="h-full flex flex-col" data-testid="mobile-file-view">
-      <div className="flex items-center gap-2 px-2 h-12 border-b border-slate-800 shrink-0">
-        <button data-testid="mobile-file-back-btn" onClick={() => setActiveFile(null)} className="w-11 h-11 grid place-items-center text-slate-300"><ArrowLeft className="w-4 h-4" /></button>
-        <span className="font-mono text-xs text-slate-300 truncate flex-1">{activeFile}</span>
+      <div className="flex items-center gap-2 px-2 h-12 border-b border-line shrink-0">
+        <button data-testid="mobile-file-back-btn" onClick={() => setActiveFile(null)} className="w-11 h-11 grid place-items-center text-fg-soft"><ArrowLeft className="w-4 h-4" /></button>
+        <span className="font-mono text-xs text-fg-soft truncate flex-1">{activeFile}</span>
         <button data-testid="mobile-file-wrap-btn" onClick={toggleWrap} aria-pressed={wrap} aria-label="Quebra de linha" title="Quebra de linha"
-          className={`w-9 h-9 grid place-items-center rounded-lg ${wrap ? "text-cyan-300 bg-cyan-500/10" : "text-slate-500"}`}><WrapText className="w-4 h-4" /></button>
+          className={`w-9 h-9 grid place-items-center rounded-lg ${wrap ? "text-brand2-300 bg-brand2-500/10" : "text-fg-subtle"}`}><WrapText className="w-4 h-4" /></button>
         {editing && (
           <button data-testid="mobile-file-cancel-btn" onClick={() => { setDraft(file!.content); setEditing(false); }} aria-label="Descartar edição"
-            className="w-9 h-9 grid place-items-center rounded-lg text-slate-400"><X className="w-4 h-4" /></button>
+            className="w-9 h-9 grid place-items-center rounded-lg text-fg-muted"><X className="w-4 h-4" /></button>
         )}
         {!editing ? (
-          <button data-testid="mobile-file-edit-btn" disabled={!file || file.binary || file.too_large} onClick={() => setEditing(true)} className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-700 text-xs text-slate-200 disabled:opacity-40"><Pencil className="w-3.5 h-3.5" /> Editar</button>
+          <button data-testid="mobile-file-edit-btn" disabled={!file || file.binary || file.too_large} onClick={() => setEditing(true)} className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-line-strong text-xs text-fg disabled:opacity-40"><Pencil className="w-3.5 h-3.5" /> Editar</button>
         ) : (
-          <button data-testid="mobile-file-review-btn" disabled={!dirty} onClick={() => setReview(true)} className="px-3 h-9 rounded-lg bg-cyan-600 text-white text-xs disabled:opacity-40">Revisar e salvar</button>
+          <button data-testid="mobile-file-review-btn" disabled={!dirty} onClick={() => setReview(true)} className="px-3 h-9 rounded-lg bg-brand2-600 text-white text-xs disabled:opacity-40">Revisar e salvar</button>
         )}
       </div>
       {!file ? (
-        <div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>
+        <div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /></div>
       ) : file.binary && IMAGE_FILE.test(file.path) && activeProject ? (
         <ImageFileView projectId={activeProject.id} path={file.path} />
       ) : file.binary || file.too_large ? (
-        <div className="p-4 text-xs text-slate-400">Arquivo {file.binary ? "binário" : "grande demais"} — não exibido.</div>
+        <div className="p-4 text-xs text-fg-muted">Arquivo {file.binary ? "binário" : "grande demais"} — não exibido.</div>
       ) : (
-        <Suspense fallback={<div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>}>
+        <Suspense fallback={<div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /></div>}>
           <CodeEditor path={file.path} value={editing ? draft : file.content} onChange={editing ? setDraft : undefined} readOnly={!editing} wrap={wrap} />
         </Suspense>
       )}
       {file && (
         <DiffDialog open={review} onOpenChange={setReview} path={file.path} original={file.content} modified={draft} title="Aprovar edição"
-          footer={<button data-testid="mobile-file-apply-btn" onClick={apply} className="w-full h-11 rounded-lg bg-emerald-600 text-white font-semibold text-sm">Aprovar e aplicar</button>} />
+          footer={<button data-testid="mobile-file-apply-btn" onClick={apply} className="w-full h-11 rounded-lg bg-ok-600 text-white font-semibold text-sm">Aprovar e aplicar</button>} />
       )}
     </div>
   );
@@ -91,9 +91,9 @@ export const MobileWorkspace = () => {
   const [view, setView] = useState<"files" | "preview">("files");
   return (
     <div className="h-full flex flex-col" data-testid="mobile-workspace">
-      <div className="flex gap-1 p-2 border-b border-slate-800 shrink-0">
+      <div className="flex gap-1 p-2 border-b border-line shrink-0">
         {(["files", "preview"] as const).map((v) => (
-          <button key={v} data-testid={`mobile-workspace-view-${v}`} onClick={() => setView(v)} className={`flex-1 h-10 rounded-lg text-sm transition-colors ${view === v ? "bg-cyan-500/15 text-cyan-300" : "text-slate-400"}`}>
+          <button key={v} data-testid={`mobile-workspace-view-${v}`} onClick={() => setView(v)} className={`flex-1 h-10 rounded-lg text-sm transition-colors ${view === v ? "bg-brand2-500/15 text-brand2-300" : "text-fg-muted"}`}>
             {v === "files" ? "Arquivos" : "Preview"}
           </button>
         ))}

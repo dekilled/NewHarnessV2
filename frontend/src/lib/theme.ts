@@ -224,6 +224,36 @@ export const saveActiveId = (id: string, nsfw = true) => {
   }
 };
 
+// ---- Accent scales (tailwind brand-*, brand2-*, brand3-*) ----
+const hexRgb = (hex: string): RGB => {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+// How much white (lighter steps) or black (darker steps) each step away from the theme color mixes in.
+const TO_WHITE = [0.25, 0.5, 0.7, 0.85, 0.93, 0.96];
+const TO_BLACK = [0.15, 0.3, 0.45, 0.58, 0.72, 0.82];
+const mix = (c: RGB, to: number, t: number): RGB => c.map((x) => Math.round(x + (to - x) * t)) as RGB;
+/** A full 50–950 scale with the theme color at `anchor` (500 for the primary, 400 for the others,
+ * matching where the default colors sit in the Tailwind palette). */
+export function accentScale(hex: string, anchor: number): Record<number, RGB> {
+  const c = hexRgb(hex);
+  const a = SHADES.indexOf(anchor);
+  return Object.fromEntries(SHADES.map((n, i) => [n, i === a ? c : i < a ? mix(c, 255, TO_WHITE[a - i - 1]) : mix(c, 0, TO_BLACK[i - a - 1])]));
+}
+// The default colors keep the exact Tailwind scales written in index.css.
+const ACCENTS: { name: string; key: "primary" | "secondary" | "tertiary"; anchor: number; fallback: string }[] = [
+  { name: "brand", key: "primary", anchor: 500, fallback: "#6366f1" },
+  { name: "brand2", key: "secondary", anchor: 400, fallback: "#22d3ee" },
+  { name: "brand3", key: "tertiary", anchor: 400, fallback: "#e879f9" },
+];
+const accentVars = (colors: Theme["colors"]) =>
+  ACCENTS.filter((a) => /^#[0-9a-f]{3,6}$/i.test(colors[a.key]) && colors[a.key].toLowerCase() !== a.fallback)
+    .map((a) => Object.entries(accentScale(colors[a.key], a.anchor)).map(([n, v]) => `--${a.name}-${n}:${v.join(" ")};`).join(""))
+    .join("");
+
 function withAlpha(hex: string, a: number): string {
   const h = hex.replace("#", "");
   const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
@@ -294,6 +324,8 @@ export function applyTheme(t: Theme) {
 --hns-primary:${t.colors.primary};--hns-secondary:${t.colors.secondary};--hns-tertiary:${t.colors.tertiary};
 --hns-highlight:${t.colors.highlight};--hns-title:${toneText(t.colors.title, "#f1f5f9", "--slate-100")};--hns-subtitle:${toneText(t.colors.subtitle, "#94a3b8", "--slate-400")};
 ${vars}
+${accentVars(t.colors)}
+${/^#[0-9a-f]{6}$/i.test(t.colors.subtitle) && t.colors.subtitle.toLowerCase() !== "#94a3b8" ? `--fg-muted:${hexRgb(t.colors.subtitle).join(" ")};` : ""}
 --hns-app-bg:${hasImg ? "transparent" : `rgb(${BASE.app})`};
 }
 html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
@@ -318,19 +350,6 @@ body.harness-solid [data-testid="rag-context-panel"]{background-color:rgb(${BASE
 body.harness-solid [data-testid="bottom-panel"]{background-color:rgb(${BASE.bottom})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 body{font-family:${bodyFF}!important;}
 .font-display{font-family:${displayFF}!important;color:var(--hns-title)!important;}
-.text-indigo-400,.text-indigo-300,.text-indigo-200{color:var(--hns-primary)!important;}
-.bg-indigo-600,.bg-indigo-500{background-color:var(--hns-primary)!important;}
-.border-indigo-500,.border-indigo-400,.border-indigo-500\\/40{border-color:var(--hns-primary)!important;}
-.text-cyan-400,.text-cyan-300{color:var(--hns-secondary)!important;}
-.text-fuchsia-300,.text-fuchsia-400{color:var(--hns-tertiary)!important;}
-.hover\\:bg-indigo-500:hover,.hover\\:bg-indigo-600:hover{background-color:color-mix(in srgb,var(--hns-primary) 88%,white)!important;}
-.bg-indigo-500\\/10{background-color:color-mix(in srgb,var(--hns-primary) 10%,transparent)!important;}
-.bg-indigo-500\\/15,.bg-indigo-500\\/20{background-color:color-mix(in srgb,var(--hns-primary) 18%,transparent)!important;}
-.border-indigo-500\\/30,.border-indigo-500\\/60,.focus\\:border-indigo-500\\/60:focus{border-color:color-mix(in srgb,var(--hns-primary) 55%,transparent)!important;}
-.ring-indigo-500,.focus-visible\\:ring-indigo-500:focus-visible{--tw-ring-color:var(--hns-primary)!important;}
-.accent-indigo-500{accent-color:var(--hns-primary)!important;}
-.bg-cyan-600{background-color:var(--hns-secondary)!important;}
-.text-slate-400{color:var(--hns-subtitle)!important;}
 ::selection{background:${withAlpha(t.colors.highlight, 0.35)}!important;}
 `;
 }

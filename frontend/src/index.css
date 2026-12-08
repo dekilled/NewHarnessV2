@@ -11,6 +11,16 @@
     --slate-400: 148 163 184; --slate-500: 100 116 139; --slate-600: 71 85 105; --slate-700: 51 65 85;
     --slate-800: 30 41 59; --slate-900: 15 23 42; --slate-950: 2 6 23;
     --tone-app: 11 15 25; --tone-panel: 15 21 36; --tone-side: 13 18 32; --tone-rail: 12 17 29; --tone-deep: 7 11 20; --tone-bottom: 8 12 22;
+    /* Semantic tokens (tailwind: fg-*, surface-*, line-*). They follow the tone scale above. */
+    --fg-strong: var(--slate-100); --fg: var(--slate-200); --fg-soft: var(--slate-300); --fg-muted: var(--slate-400);
+    --fg-subtle: var(--slate-500); --fg-faint: var(--slate-600); --fg-inverse: var(--slate-950);
+    --surface-sunken: var(--slate-950); --surface: var(--slate-900); --surface-raised: var(--slate-800); --surface-hover: var(--slate-700);
+    --line: var(--slate-800); --line-strong: var(--slate-700); --line-bold: var(--slate-600);
+    /* Accent scales; lib/theme.ts recomputes them from the theme colors. These are the defaults. */
+    --brand-50: 238 242 255; --brand-100: 224 231 255; --brand-200: 199 210 254; --brand-300: 165 180 252; --brand-400: 129 140 248; --brand-500: 99 102 241; --brand-600: 79 70 229; --brand-700: 67 56 202; --brand-800: 55 48 163; --brand-900: 49 46 129; --brand-950: 30 27 75;
+    --brand2-50: 236 254 255; --brand2-100: 207 250 254; --brand2-200: 165 243 252; --brand2-300: 103 232 249; --brand2-400: 34 211 238; --brand2-500: 6 182 212; --brand2-600: 8 145 178; --brand2-700: 14 116 144; --brand2-800: 21 94 117; --brand2-900: 22 78 99; --brand2-950: 8 51 68;
+    --brand3-50: 253 244 255; --brand3-100: 250 232 255; --brand3-200: 245 208 254; --brand3-300: 240 171 252; --brand3-400: 232 121 249; --brand3-500: 217 70 239; --brand3-600: 192 38 211; --brand3-700: 162 28 175; --brand3-800: 134 25 143; --brand3-900: 112 26 117; --brand3-950: 74 4 78;
+
   }
   :root,
   .dark {

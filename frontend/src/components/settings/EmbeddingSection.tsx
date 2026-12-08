@@ -33,9 +33,9 @@ export const EmbeddingSection = () => {
 
   return (
     <div className="space-y-4 max-w-xl" data-testid="embedding-section">
-      <p className="text-sm text-slate-400 leading-relaxed">
-        Padrão: <span className="text-slate-200">Gemini free tier</span> via endpoint compatível OpenAI (<code className="font-mono text-xs">gemini-embedding-001</code>). Pegue a chave em{" "}
-        <a className="text-indigo-300 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>. Sem chave, o RAG usa BM25 lexical.
+      <p className="text-sm text-fg-muted leading-relaxed">
+        Padrão: <span className="text-fg">Gemini free tier</span> via endpoint compatível OpenAI (<code className="font-mono text-xs">gemini-embedding-001</code>). Pegue a chave em{" "}
+        <a className="text-brand-300 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>. Sem chave, o RAG usa BM25 lexical.
       </p>
       <label className="flex items-center gap-3 text-sm">
         <Switch data-testid="embedding-enabled-switch" checked={f.enabled} onCheckedChange={(v: boolean) => setF({ ...f, enabled: v })} /> Usar embeddings vetoriais
@@ -44,10 +44,10 @@ export const EmbeddingSection = () => {
       <Input data-testid="embedding-model" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} className="font-mono text-xs" />
       <Input data-testid="embedding-api-key" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder={settings?.embedding.has_key ? `manter ${settings.embedding.api_key_masked}` : "API key Gemini"} />
       <div className="flex gap-2">
-        <Button data-testid="embedding-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-amber-300">
+        <Button data-testid="embedding-test-btn" variant="ghost" onClick={test} disabled={testing} className="text-warn-300">
           {testing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />} Testar
         </Button>
-        <Button data-testid="embedding-save-btn" onClick={save} className="bg-indigo-600 hover:bg-indigo-500 text-white">Salvar</Button>
+        <Button data-testid="embedding-save-btn" onClick={save} className="bg-brand-500 hover:bg-brand-400 text-white">Salvar</Button>
       </div>
     </div>
   );

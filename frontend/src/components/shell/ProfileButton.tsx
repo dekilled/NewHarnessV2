@@ -60,24 +60,24 @@ export const ProfileButton = ({ className = "" }: { className?: string }) => {
     <>
       <button onClick={tap} data-testid="profile-btn" data-state={on ? "private" : "common"} aria-label={on ? "Fechar o perfil privado" : "Abrir o perfil privado"}
         title={on ? "Perfil privado (toque para fechar)" : "Perfil comum"}
-        className={`grid place-items-center rounded-md transition-colors ${on ? "text-rose-300 hover:text-rose-200" : "text-slate-400 hover:text-slate-100"} ${className}`}>
+        className={`grid place-items-center rounded-md transition-colors ${on ? "text-danger-300 hover:text-danger-200" : "text-fg-muted hover:text-fg-strong"} ${className}`}>
         {on ? <LockOpen className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
       </button>
       <Dialog open={asking} onOpenChange={(o) => !busy && setAsking(o)}>
-        <DialogContent className="bg-tone-panel border-slate-800 max-w-sm" data-testid="profile-unlock">
+        <DialogContent className="bg-tone-panel border-line max-w-sm" data-testid="profile-unlock">
           <DialogHeader>
             <DialogTitle className="font-display flex items-center gap-2"><Lock className="w-4 h-4" /> Perfil privado</DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs">Confirme que é você para abrir.</DialogDescription>
+            <DialogDescription className="text-fg-muted text-xs">Confirme que é você para abrir.</DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-3">
             <Input type="password" autoFocus placeholder="Senha" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="profile-unlock-password" />
             <div className="flex gap-2">
               {bio?.enrolled && (
-                <Button type="button" variant="outline" disabled={busy} onClick={() => { setAsking(false); tap(); }} className="border-slate-700 text-slate-200" data-testid="profile-unlock-bio">
+                <Button type="button" variant="outline" disabled={busy} onClick={() => { setAsking(false); tap(); }} className="border-line-strong text-fg" data-testid="profile-unlock-bio">
                   <Fingerprint className="w-4 h-4 mr-1.5" /> Digital
                 </Button>
               )}
-              <Button type="submit" disabled={busy || !password} className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white" data-testid="profile-unlock-submit">
+              <Button type="submit" disabled={busy || !password} className="flex-1 bg-brand-500 hover:bg-brand-400 text-white" data-testid="profile-unlock-submit">
                 {busy && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />} Abrir
               </Button>
             </div>

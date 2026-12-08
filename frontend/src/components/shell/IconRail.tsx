@@ -8,7 +8,7 @@ export const IconRail = () => {
   const Btn = ({ icon: Icon, label, id, tab }: { icon: any; label: string; id: string; tab?: SidebarTab }) => (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button data-testid={`icon-rail-${id}`} onClick={() => (tab && setSidebarTab(tab), togglePanel("left"))} className="w-10 h-10 grid place-items-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition-colors">
+        <button data-testid={`icon-rail-${id}`} onClick={() => (tab && setSidebarTab(tab), togglePanel("left"))} className="w-10 h-10 grid place-items-center rounded-lg text-fg-muted hover:text-fg-strong hover:bg-surface-raised/70 transition-colors">
           <Icon className="w-4 h-4" />
         </button>
       </TooltipTrigger>
@@ -16,15 +16,15 @@ export const IconRail = () => {
     </Tooltip>
   );
   return (
-    <aside className="w-14 shrink-0 border-r border-slate-800 bg-tone-side flex flex-col items-center py-2 gap-1" data-testid="icon-rail">
+    <aside className="w-14 shrink-0 border-r border-line bg-tone-side flex flex-col items-center py-2 gap-1" data-testid="icon-rail">
       <Btn icon={PanelLeftOpen} label="Expandir barra lateral" id="expand" />
-      <div className="w-6 h-px bg-slate-800 my-1" />
-      <button data-testid="icon-rail-free-chat" onClick={() => setActiveProjectId(null)} title="Chat livre" className={`w-10 h-10 grid place-items-center rounded-lg transition-colors ${!activeProject ? "bg-indigo-500/15 text-indigo-300" : "text-slate-400 hover:bg-slate-800/70"}`}>
+      <div className="w-6 h-px bg-surface-raised my-1" />
+      <button data-testid="icon-rail-free-chat" onClick={() => setActiveProjectId(null)} title="Chat livre" className={`w-10 h-10 grid place-items-center rounded-lg transition-colors ${!activeProject ? "bg-brand-500/15 text-brand-300" : "text-fg-muted hover:bg-surface-raised/70"}`}>
         <MessagesSquare className="w-4 h-4" />
       </button>
       {projects.map((p) => (
         <button key={p.id} data-testid={`icon-rail-project-${p.folder}`} onClick={() => setActiveProjectId(p.id)} title={p.name}
-          className={`w-10 h-10 rounded-lg font-display font-bold text-sm transition-colors ${activeProject?.id === p.id ? "bg-slate-700 text-slate-100 ring-1 ring-slate-500" : "bg-slate-900 text-slate-400 hover:bg-slate-800"}`}>
+          className={`w-10 h-10 rounded-lg font-display font-bold text-sm transition-colors ${activeProject?.id === p.id ? "bg-surface-hover text-fg-strong ring-1 ring-slate-500" : "bg-surface text-fg-muted hover:bg-surface-raised"}`}>
           {p.name.slice(0, 2).toUpperCase()}
         </button>
       ))}
