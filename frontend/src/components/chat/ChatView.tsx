@@ -17,6 +17,8 @@ import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
+import { FluidAsk } from "./FluidAsk";
+import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
@@ -182,7 +184,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, fluid: fluidOn() && !compact,
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -220,6 +222,11 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
           if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
+          // Fluid "pode construir" with no plan yet: the plan just came, build it (they already asked to).
+          if (autoBuild.current) {
+            autoBuild.current = false;
+            if (ev.message.plan_doc) setAutoPlan(ev.message);
+          }
           // The plan is built (every file written, nothing waiting for approval): back to the Chat.
           const b = ev.message.build;
           if (b && !b.missing.length && !ev.actions.some((a: Action) => a.status === "pending")) setBuilt(true);
@@ -330,6 +337,80 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [canBuild, compact, goTo]);
 
+  // ---------- fluid conversation (lib/fluid.ts, backend/intent.py) ----------
+  // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
+  const fluidPref = useFluid();
+  const fluid = fluidPref && !compact && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
+  const autoBuild = useRef(false);
+  const [autoPlan, setAutoPlan] = useState<Message | null>(null);
+  const [ask, setAsk] = useState<{ text: string; attachments: string[]; it: Intent } | null>(null);
+  useEffect(() => {
+    if (!autoPlan || busy) return;
+    setAutoPlan(null);
+    plan.onBuild(autoPlan);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlan, busy]);
+  const keyOf = (engine: Mode) => recipes.find((r) => r.engine === engine)?.key ?? null;
+  const dispatch = async (text: string, attachments: string[], it: Intent) => {
+    setAsk(null);
+    if (it.intent === "plan" || it.intent === "plan_build") {
+      autoBuild.current = it.intent === "plan_build";
+      goTo("plan", it.action);
+      return send(text, { attachments, mode: "plan", mode_id: it.action });
+    }
+    if (it.intent === "build" || it.intent === "continue") {
+      let action = it.action;
+      if (it.intent === "build" && it.plan_id) {
+        try {
+          const { data } = await api.post(`/plans/${it.plan_id}/accept`);
+          patch(it.plan_id, (x) => ({ ...x, plan_doc_status: "approved" }));
+          action = data.build_action;
+        } catch (e) {
+          return void toast.error(errMsg(e));
+        }
+      }
+      goTo("build", action);
+      return send(text, { attachments, mode: "build", mode_id: action, approved_plan: it.plan_id ?? undefined });
+    }
+    if (it.intent === "undo" && it.build_id) {
+      try {
+        const { data } = await api.post(`/plans/${it.build_id}/undo`);
+        (data.actions as Action[]).forEach(onAction);
+        bumpActions();
+        const n = ++tmpSeq.current;
+        const kept: string[] = data.kept || [];
+        const chat = keyOf("chat");
+        setMessages((prev) => [...prev, { id: `tmp-u-${n}`, role: "user", content: text, mode: "chat", mode_id: chat },
+          { id: `tmp-a-${n}`, role: "assistant", mode: "chat", mode_id: chat, content: kept.length ? `Desfeito, amor, menos ${kept.join(", ")}, que mudou depois.` : "Desfeito, amor: os arquivos voltaram a como estavam antes da construção." }]);
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
+      return;
+    }
+    const chat = it.action ?? keyOf("chat");
+    if (chat) goTo("chat", chat);
+    return send(text, { attachments, mode: "chat", mode_id: chat });
+  };
+  const fluidSend = async (text: string, attachments: string[]) => {
+    setAsk(null);
+    if (!fluid || IMAGE_CMD.test(text)) return send(text, { attachments });
+    let it: Intent;
+    try {
+      ({ data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id }));
+    } catch {
+      it = { intent: "chat", action: keyOf("chat") };  // the gate failed: talking is always safe
+    }
+    if (it.intent === "ask") return setAsk({ text, attachments, it });
+    return dispatch(text, attachments, it);
+  };
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid }), [plan, fluid]);
+  const answerAsk = (o: IntentOption) => {
+    if (!ask) return;
+    const { text, attachments, it } = ask;
+    if (o.key === "build") dispatch(text, attachments, it.plan_id ? { intent: "build", action: keyOf("build"), plan_id: it.plan_id } : { intent: "plan_build", action: keyOf("plan") });
+    else dispatch(text, attachments, { intent: o.key, action: keyOf(o.key) });
+  };
+
   // Stable callbacks: the messages are memoized (MessageItem) and only redraw when their own props change.
   const onAction = useCallback((a: Action) => setActions((p) => ({ ...p, [a.id]: a })), []);
   const answerRef = useRef(answer);
@@ -388,7 +469,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
             {messages.map((msg, i) => (
               <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
                 <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
-                  sessionId={activeSessionId} recipes={actionDefs} plan={plan}
+                  sessionId={activeSessionId} recipes={actionDefs} plan={planView}
                   turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
               </div>
             ))}
@@ -398,7 +479,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
+            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

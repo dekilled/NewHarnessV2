@@ -7,6 +7,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { useSwitchItems } from "@/components/shell/ModeSwitcher";
+import { useFluid } from "@/lib/fluid";
 import { useLook } from "@/lib/modeLook";
 import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { SkillIcon } from "@/components/skills/SkillIcon";
@@ -29,6 +30,7 @@ const ComposerHandle = () => {
   const chrome = useMobileChrome();
   const { mode, modeId, setMode } = useApp();
   const items = useSwitchItems(false);
+  const fluid = useFluid();
   const start = useRef<{ x: number; y: number } | null>(null);
   if (!chrome) return null;
   const available = items.filter((x) => !x.locked);
@@ -50,7 +52,7 @@ const ComposerHandle = () => {
     const dy = e.clientY - s0.y;
     if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) chrome.setNavHidden(!chrome.navHidden);
     else if (Math.abs(dy) >= Math.abs(dx)) chrome.setNavHidden(dy > 0);
-    else cycle(dx < 0 ? 1 : -1);
+    else if (!fluid) cycle(dx < 0 ? 1 : -1);  // fluid conversation: no actions to swipe through
   };
   return (
     <div

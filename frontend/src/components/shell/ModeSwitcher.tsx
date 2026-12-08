@@ -5,6 +5,9 @@ import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { modeIcon } from "@/lib/modeIcons";
 import type { Mode } from "@/lib/types";
+import { useFluid } from "@/lib/fluid";
+
+const FLUID_STATE: Partial<Record<Mode, string>> = { chat: "conversando", plan: "planejando", build: "construindo" };
 
 export type SwitchItem = { key: string; engine: Mode; label: string; tagline: string; icon: any; color: string; locked: boolean };
 
@@ -29,9 +32,20 @@ export const ModeSwitcher = ({ withWorkspace = true }: { withWorkspace?: boolean
   useEffect(() => {
     if (mode === "workspace" && (!workspace || !withWorkspace) && items[0]) setMode(items[0].engine, items[0].key);
   }, [mode, workspace, withWorkspace, items, setMode]);
+  // Fluid conversation: no tabs to switch; what she is doing now, in one quiet word (and the Workspace).
+  const fluid = useFluid();
+  const shown = fluid && items.some((m) => m.engine === "plan" || m.engine === "build") ? items.filter((m) => m.key === "workspace") : items;
+  const doing = FLUID_STATE[mode === "workspace" ? "chat" : mode] || FLUID_STATE.chat;
+  const cur = items.find((m) => m.key === modeId);
   return (
     <nav className="flex items-center gap-1 p-1 rounded-lg border border-line bg-surface-sunken/70 max-w-full overflow-x-auto thin-scroll" data-testid="mode-switcher">
-      {items.map((m) => {
+      {shown !== items && (
+        <span className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 text-xs text-fg-muted" data-testid="fluid-state" title="Conversa fluida: é só pedir (“vamos planejar”, “pode construir”)">
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: mode === "workspace" ? undefined : cur?.color, boxShadow: mode === "build" ? `0 0 8px ${cur?.color}` : undefined }} />
+          {doing}
+        </span>
+      )}
+      {shown.map((m) => {
         const active = m.key === "workspace" ? mode === "workspace" : mode !== "workspace" && modeId === m.key;
         const Icon = m.icon;
         return (

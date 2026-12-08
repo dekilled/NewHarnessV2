@@ -6,6 +6,7 @@ import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
 import { BuildCard, PlanDocCard } from "./PlanFlow";
+import { BuildLines, PlanText } from "./FluidFlow";
 import { QuestionCard, type AskAnswer } from "./QuestionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
@@ -180,6 +181,8 @@ type ItemProps = {
 export type PlanHandlers = {
   canBuild: boolean; onBuild: (m: Message) => Promise<void>; onReject: (m: Message) => Promise<void>; onContinue: (m: Message) => void;
   onRecount: (id: string, b: BuildInfo) => void;
+  /** Fluid conversation: the plan and the build read as text, with no buttons (asked for in words). */
+  fluid?: boolean;
 };
 
 const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
@@ -284,11 +287,11 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}
-      {msg.plan_doc && !msg.streaming && (
+      {msg.plan_doc && !msg.streaming && (plan?.fluid ? <PlanText msg={msg} /> :
         <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onReject={plan?.onReject} />
       )}
       {msg.build && !msg.streaming && (
-        <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
+        plan?.fluid ? <BuildLines msg={msg} actions={msgActions} /> : <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
       )}
       {msg.plan && !msg.streaming && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
         <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} onBuild={plan?.onRecount} />

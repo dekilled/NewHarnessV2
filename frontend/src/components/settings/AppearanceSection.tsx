@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useTheme } from "@/context/ThemeContext";
 import { Switch } from "@/components/ui/switch";
 import { autoHideNav, setAutoHideNav } from "@/lib/navPref";
+import { setFluid, useFluid } from "@/lib/fluid";
 import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
@@ -19,6 +20,20 @@ const AutoHideNav = () => {
         <span className="block text-xs text-fg-muted mt-0.5">No celular: toda vez que você volta para o Chat a barra já vem escondida. Para mostrar, toque ou deslize no composer.</span>
       </span>
       <Switch checked={on} onCheckedChange={(v: boolean) => { setOn(v); setAutoHideNav(v); }} data-testid="auto-hide-nav-switch" />
+    </label>
+  );
+};
+
+/** Fluid conversation (lib/fluid): one chat, the action picked from what the user writes. */
+const FluidToggle = () => {
+  const on = useFluid();
+  return (
+    <label className="flex items-center gap-3 rounded-xl border border-line bg-tone-panel/70 p-4 cursor-pointer" data-testid="fluid-toggle">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm text-fg-strong">Conversa fluida <span className="ml-1 text-[10px] uppercase tracking-wider text-brand-300">beta</span></span>
+        <span className="block text-xs text-fg-muted mt-0.5">Nos projetos, sem abas Chat / Plan / Build: é só pedir (“vamos planejar”, “pode construir”, “desfaz isso”). Ela só mexe nos arquivos quando você pede.</span>
+      </span>
+      <Switch checked={on} onCheckedChange={(v: boolean) => setFluid(v)} data-testid="fluid-switch" />
     </label>
   );
 };
@@ -169,6 +184,7 @@ export const AppearanceSection = () => {
         <p className="text-sm text-fg-muted mt-1">Personalize background, superfícies, cores e fontes. Tudo salvo só neste navegador — funciona offline.</p>
       </div>
 
+      <FluidToggle />
       <AutoHideNav />
 
       <PreviewMock t={draft} />

@@ -1,0 +1,115 @@
+"""Fluid conversation (intent.py): the gate that reads only the user's message.
+The classify tests run alone; the decide tests run against a live backend, like modes_test.py."""
+import os
+import sys
+import uuid
+
+import pytest
+import requests
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from intent import classify  # noqa: E402
+
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://127.0.0.1:8001").rstrip("/")
+API = f"{BASE_URL}/api"
+
+
+@pytest.mark.parametrize("text", [
+    "Perfeito, pode construir.", "constrói isso", "Pode implementar", "mãos à obra", "manda ver",
+    "aplica o plano", "executa o plano", "Bora construir!", "pode codar",
+])
+def test_explicit_build(text):
+    assert classify(text) == "build"
+
+
+@pytest.mark.parametrize("text", [
+    "Ainda não constrói, quero pensar mais", "não mexe nos arquivos", "sem implementar por enquanto",
+    "Como você construiria isso?", "o que acha de construir um castelo no jogo?",
+])
+def test_never_builds_without_a_clear_ask(text):
+    # Questions about building and negations are talk (or planning), never a green light.
+    assert classify(text) in ("chat", "plan")
+
+
+def test_negation_with_plan_is_plan():
+    assert classify("Só planeja, não constrói ainda") == "plan"
+
+
+@pytest.mark.parametrize("text", [
+    "Vamos planejar a seção de preços", "monta um plano pra isso", "faz um passo a passo", "planeja o combate",
+])
+def test_plan(text):
+    assert classify(text) == "plan"
+
+
+@pytest.mark.parametrize("text", ["pode fazer", "Ok, pode seguir", "faz isso", "manda", "aprovado", "fechado pode"])
+def test_short_go(text):
+    assert classify(text) == "go"
+
+
+@pytest.mark.parametrize("text", ["Bora?", "vamos?", "partiu", "bora lá"])
+def test_ambiguous(text):
+    assert classify(text) == "ambig"
+
+
+@pytest.mark.parametrize("text", ["continua", "pode continuar", "termina a construção"])
+def test_continue(text):
+    assert classify(text) == "continue"
+
+
+@pytest.mark.parametrize("text", ["desfaz isso", "Desfaz tudo, ficou feio", "volta como estava"])
+def test_undo(text):
+    assert classify(text) == "undo"
+
+
+@pytest.mark.parametrize("text", [
+    "Tava pensando numa seção de preços com 3 planos", "o que acha?", "pode me explicar o loop de combate?",
+    "faz sentido", "pode ser", "",
+])
+def test_talk(text):
+    assert classify(text) == "chat"
+
+
+# ---------- decide (live) ----------
+
+@pytest.fixture(scope="module")
+def api():
+    s = requests.Session()
+    s.headers.update({"Content-Type": "application/json", "Origin": BASE_URL})
+    try:
+        r = s.post(f"{API}/auth/login", json={"email": os.environ.get("ADMIN_EMAIL", "admin@harness.app"),
+                                              "password": os.environ.get("ADMIN_PASSWORD", "")}, timeout=15)
+    except requests.RequestException as e:
+        pytest.skip(f"sem backend: {e}")
+    if r.status_code != 200:
+        pytest.skip(f"login: {r.status_code}")
+    return s
+
+
+@pytest.fixture(scope="module")
+def project(api):
+    p = api.post(f"{API}/projects", json={"name": "Intent teste", "folder": f"intent-test-{uuid.uuid4().hex[:6]}"}).json()
+    yield p
+    api.delete(f"{API}/projects/{p['id']}")
+
+
+def decide(api, content, **kw):
+    r = api.post(f"{API}/intent", json={"content": content, **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_outside_a_project_it_only_talks(api):
+    assert decide(api, "pode construir")["intent"] == "chat"
+    assert decide(api, "vamos planejar")["intent"] == "chat"
+
+
+def test_in_a_project(api, project):
+    assert decide(api, "vamos planejar o hero", project_id=project["id"])["intent"] == "plan"
+    # Build without a plan yet: plan first, then build (the user already asked to build).
+    assert decide(api, "pode construir", project_id=project["id"])["intent"] == "plan_build"
+    ask = decide(api, "bora?", project_id=project["id"])
+    assert ask["intent"] == "ask" and [o["key"] for o in ask["question"]["options"]] == ["plan", "build", "chat"]
+    # "pode fazer" with no plan waiting: nothing to build, just talk.
+    assert decide(api, "pode fazer", project_id=project["id"])["intent"] == "chat"
+    assert decide(api, "o que acha do layout?", project_id=project["id"])["intent"] == "chat"

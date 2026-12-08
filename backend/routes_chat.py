@@ -120,6 +120,7 @@ class ChatIn(BaseModel):
     lumna_tools: list[LumnaToolDef] = Field(default=[], max_length=120)  # the LUMNA OS shell's actions (it runs them)
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
+    fluid: bool = False  # fluid conversation (intent.py): the page picks the action from the user's words; she never hands off by herself
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
     # What the user is looking at (assistant panel, 👁 on): the screen's text and a screenshot (an uploaded attachment).
     screen: str = Field(default="", max_length=14000)
@@ -396,7 +397,7 @@ async def chat(sid: str, body: ChatIn):
     can_build = bool(recipe and mode == "plan" and project and await modes.build_action(mode_def))
     # The Chat of a mode with a Planner passes the turn to it by itself (modes.HANDOFF_RULES).
     # (Unless the mode's "Trocar de ação sozinha" is off.)
-    plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project and mode_def.auto_switch else None
+    plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project and mode_def.auto_switch and not body.fluid else None
     if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key))):
         system += "\n\n" + extra
     if plan_msg:
