@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LUMNA</string>
     <string name="channel_name">Ambiente Linux</string>
     <string name="notification_text">Backend rodando no aparelho</string>
     <string name="stop">Parar</string>

@@ -58,7 +58,7 @@
         <!-- Photo target for the camera app (attach a photo straight from the camera). -->
         <provider
             android:name=".CaptureProvider"
-            android:authorities="app.harness.mobile.capture"
+            android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
 

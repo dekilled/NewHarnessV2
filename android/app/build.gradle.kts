@@ -14,7 +14,15 @@ android {
         versionCode = (System.getenv("HARNESS_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("HARNESS_VERSION_NAME") ?: "0.1.0"
         ndk { abiFilters += "arm64-v8a" }
+        // The Beta (branch "beta", HARNESS_BETA=1 in CI) is a separate app: its own id, name and
+        // local server port, so it installs and runs beside the stable one without touching its data.
+        val beta = System.getenv("HARNESS_BETA") == "1"
+        if (beta) applicationIdSuffix = ".beta"
+        resValue("string", "app_name", if (beta) "LUMNA Beta" else "LUMNA")
+        buildConfigField("int", "HARNESS_PORT", if (beta) "8002" else "8001")
     }
+
+    buildFeatures { buildConfig = true }
 
     // A fixed key is what lets a new APK install over the previous one (keeping the app's data).
     // CI passes it via HARNESS_KEYSTORE_* (see .github/workflows/android.yml); without it the build

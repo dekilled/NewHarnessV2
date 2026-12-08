@@ -221,7 +221,7 @@ class HarnessService : Service() {
 
     companion object {
         private const val TAG = "HarnessService"
-        const val PORT = 8001
+        const val PORT = BuildConfig.HARNESS_PORT
         const val BASE_URL = "http://127.0.0.1:$PORT/"
         const val ACTION_RESTART = "app.harness.mobile.RESTART"
         const val ACTION_STOP = "app.harness.mobile.STOP"

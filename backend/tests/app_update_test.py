@@ -14,6 +14,7 @@ os.environ.setdefault("WORKSPACE_ROOT", "/tmp/lumna-update-ws")
 
 APK = b"PK-fake-apk-bytes" * 1000
 RELEASES = [
+    {"tag_name": "beta-81", "body": "branch: beta\nsha: bbbbbbbb", "created_at": "x", "assets": [{"id": 11, "name": "lumna-beta-81.apk", "size": 10}]},
     {"tag_name": "apk-80", "body": "branch: outra\nsha: ffffffff", "created_at": "x", "assets": [{"id": 9, "name": "lumna-80.apk", "size": 10}]},
     {"tag_name": "apk-79", "body": "branch: main\nsha: abcdef1234", "created_at": "x", "assets": [{"id": 7, "name": "lumna-79.apk", "size": len(APK)}]},
     {"tag_name": "apk-78", "body": "branch: main\nsha: 1111111", "created_at": "x", "assets": [{"id": 6, "name": "lumna-78.apk", "size": 10}]},
@@ -89,3 +90,9 @@ def test_finds_the_newest_release_of_its_branch_and_downloads_the_apk(upd):
     assert asset_req[1] == "Bearer tok" and asset_req[2] == "application/octet-stream"
     blob_req = next(s for s in Fake.seen if s[0] == "/blob")
     assert blob_req[1] is None  # the token never goes to the storage host
+
+
+def test_the_beta_app_follows_its_own_releases(upd, monkeypatch):
+    monkeypatch.setattr(upd, "current", lambda: {"run": 77, "sha": "dc7ad90", "build": "77-dc7ad90", "repo": "o/r", "branch": "beta", "android": True, "desktop": None})
+    info = run(upd.check())
+    assert info["available"] and info["latest"]["run"] == 81 and info["latest"]["asset_id"] == 11
