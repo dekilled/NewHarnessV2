@@ -37,7 +37,9 @@ NEG = re.compile(r"\b(nao|sem|nem|antes de|evita)\b[\w\s]{0,25}\b(constr|impleme
 BUILD = re.compile(
     r"\b(constroi|constroe|construa|implementa|implemente|codifica|codifique)\b"
     r"|\b(pode|podes|bora|vamos|ja|agora|entao|quero que (voce )?)\s?(ja |agora |entao )?(construir|constroi|implementar|codar|codificar|programar|aplicar|executar)\b"
-    r"|\b(maos a obra|manda ver|poe a mao na massa|aplica (o plano|isso|as mudancas|as alteracoes)|executa (o plano|isso))\b")
+    r"|\b(maos a obra|manda ver|poe a mao na massa|aplica (o plano|isso|as mudancas|as alteracoes)|executa (o plano|isso))\b"
+    # Writing projects: "escreve o capítulo 1", "pode escrever a cena" (the deliverable goes to the files).
+    r"|\b(escreve|escreva|escrever|redige|redija|redigir)( ai| agora| ja)? (o|a|os|as|um|uma|esse|essa|este|esta)( primeir[oa]| proxim[oa]| nov[oa])? (capitulo|capitulos|cena|cenas|historia|conto|roteiro|texto|prologo|epilogo|arquivo|arquivos)\b")
 # A question about building ("como você construiria?", "será que dá pra implementar?") is talk.
 QUESTION_START = re.compile(r"^(como|o que|oque|qual|quais|por que|porque|sera|voce acha|vc acha|quando|onde|da pra|daria pra|seria)\b")
 # "Go ahead" said briefly: builds only an existing plan.

@@ -312,6 +312,9 @@ Para perguntar, termine a resposta com UM bloco (no máximo um por resposta), de
 Regras: de 1 a 3 perguntas; de 2 a 4 opções cada, diferentes de verdade entre si; "multiple": true só quando faz sentido escolher várias. O usuário sempre pode escrever outra resposta. Não pergunte o que dá para decidir sozinha nem o que ele já disse. Depois do bloco não escreva mais nada: a resposta dele vem na próxima mensagem. Quando perguntar, não proponha mudanças de arquivo na mesma resposta."""
 
 
+FLUID_CHAT = """CONVERSA FLUIDA: aqui você conversa, não entrega. Não escreva nesta conversa o conteúdo final do projeto (capítulos, cenas, código, arquivos inteiros): comente, sugira caminhos, ajude a pensar, mostre no máximo um trecho curto de exemplo. Quando o usuário quiser o conteúdo pronto, ele pede com as palavras dele ("vamos planejar", "constrói", "escreve o capítulo 1") e o app passa você para planejar ou construir, que é onde o conteúdo vai para os arquivos. Se ele disser que vai guiar (o plot, o rumo, as decisões), siga o ritmo dele: responda ao que ele trouxe e espere o próximo passo, sem adiantar a história nem decidir por ele. Não termine toda resposta com pergunta: pergunte só quando a resposta dele mudar o rumo."""
+
+
 ASK_TEXT_RULES = """PERGUNTAS: {when}
 Pergunte no próprio texto, como numa conversa entre duas pessoas: uma frase curta dizendo por que precisa saber e depois as perguntas numa lista numerada curta (de 1 a 4). Quando ajudar, ponha as opções dentro da própria pergunta ("1. Começamos pelo clímax ou pela quebra da rotina?"). Nada de blocos, formulários nem JSON. Depois das perguntas, pare: o usuário responde na próxima mensagem do jeito dele (numerado, com - ou *), e você segue a conversa a partir das respostas. Não pergunte o que dá para decidir sozinha nem o que ele já disse."""
 

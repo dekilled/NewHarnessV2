@@ -17,6 +17,7 @@ API = f"{BASE_URL}/api"
 @pytest.mark.parametrize("text", [
     "Perfeito, pode construir.", "constrói isso", "Pode implementar", "mãos à obra", "manda ver",
     "aplica o plano", "executa o plano", "Bora construir!", "pode codar",
+    "eu te guio no plot, escreve o capítulo 1", "pode escrever o primeiro capítulo", "escreve a cena da taverna",
 ])
 def test_explicit_build(text):
     assert classify(text) == "build"
@@ -25,6 +26,7 @@ def test_explicit_build(text):
 @pytest.mark.parametrize("text", [
     "Ainda não constrói, quero pensar mais", "não mexe nos arquivos", "sem implementar por enquanto",
     "Como você construiria isso?", "o que acha de construir um castelo no jogo?",
+    "como você escreveria o capítulo 1?", "ainda não escreve o capítulo, eu te guio",
 ])
 def test_never_builds_without_a_clear_ask(text):
     # Questions about building and negations are talk (or planning), never a green light.

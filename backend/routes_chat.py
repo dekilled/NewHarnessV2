@@ -402,6 +402,8 @@ async def chat(sid: str, body: ChatIn):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
+    if body.fluid and project and mode == "chat" and recipe:
+        system += "\n\n" + modes.FLUID_CHAT
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
     max_tokens = None
     if body.voice:

@@ -397,8 +397,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let it: Intent;
     try {
       ({ data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id }));
-    } catch {
-      it = { intent: "chat", action: keyOf("chat") };  // the gate failed: talking is always safe
+    } catch (e) {
+      // The gate failed: talking is always safe, but say so (an old server without /intent answers 404).
+      toast.error(`Não consegui entender o pedido (${errMsg(e)}). Mandei como conversa.`);
+      it = { intent: "chat", action: keyOf("chat") };
     }
     if (it.intent === "ask") return setAsk({ text, attachments, it });
     return dispatch(text, attachments, it);
