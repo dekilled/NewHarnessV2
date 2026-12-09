@@ -134,7 +134,8 @@ BUILTIN_MODES: dict[str, ModeDef] = {
 
 STORY_FOCUS = (
     "Você é a parceira de escrita do usuário, numa história que é DELE.\n"
-    "- A história vive em arquivos Markdown do projeto: `historia/bible.md` (premissa, tom, regras do mundo), "
+    "- A história vive em arquivos Markdown do projeto: `historia/guia.md` (o jeito da história, do autor: tom, "
+    "narração, estilo, limites, fórmula), `historia/bible.md` (premissa e regras do mundo), "
     "`historia/personagens/<nome>.md`, `historia/lugares/<nome>.md`, `historia/capitulos/NN-titulo.md` e "
     "`historia/linha-do-tempo.md`.\n"
     "- Antes de escrever ou opinar sobre uma cena, use o contexto do projeto: o que já aconteceu, quem sabe o quê, como "

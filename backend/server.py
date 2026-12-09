@@ -32,6 +32,7 @@ import wake  # noqa: E402
 import modes  # noqa: E402
 import nsfw_profile  # noqa: E402
 import intent  # noqa: E402
+import story  # noqa: E402
 import local_voice  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
@@ -66,6 +67,7 @@ app.include_router(wake.router)
 app.include_router(modes.router)
 app.include_router(nsfw_profile.router)
 app.include_router(intent.router)
+app.include_router(story.router)
 app.include_router(local_voice.router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where

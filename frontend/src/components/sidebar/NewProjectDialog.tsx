@@ -26,6 +26,7 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
   const [mode, setMode] = useState(DEFAULT_MODE);
   // Fluid conversation: the project just has a type (Código, História…); the actions stay underneath.
   const fluid = useFluid();
+  const [pickFolder, setPickFolder] = useState(false);  // fluid: a new folder unless asked for an existing one
 
   useEffect(() => {
     if (!open) return;
@@ -67,7 +68,13 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
         </DialogHeader>
         <div className="space-y-3">
           <Input data-testid="new-project-name-input" placeholder="Nome do projeto" value={name} onChange={(e) => setName(e.target.value)} />
-          <Input data-testid="new-project-description-input" placeholder="Descrição curta (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} />
+          {!fluid && <Input data-testid="new-project-description-input" placeholder="Descrição curta (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} />}
+          {fluid && !pickFolder && !!folders.length && (
+            <button onClick={() => setPickFolder(true)} className="text-[11.5px] text-fg-subtle hover:text-fg underline underline-offset-2" data-testid="new-project-pick-folder">
+              usar uma pasta que já existe
+            </button>
+          )}
+          {(!fluid || pickFolder) && (
           <div>
             <div className="text-[11px] uppercase tracking-wider text-fg-subtle mb-1.5">Pasta</div>
             <div className="flex flex-wrap gap-1.5">
@@ -81,6 +88,7 @@ export const NewProjectDialog = ({ open, onOpenChange }: { open: boolean; onOpen
               ))}
             </div>
           </div>
+          )}
           {!!modes.length && (
             <div data-testid="new-project-modes" role="radiogroup" aria-label={fluid ? "Tipo do projeto" : "Modo do projeto"}>
               <div className="text-[11px] uppercase tracking-wider text-fg-subtle mb-1.5">{fluid ? "Tipo do projeto" : "Modo do projeto"}</div>

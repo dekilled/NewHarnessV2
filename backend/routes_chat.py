@@ -26,6 +26,7 @@ import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
+import story
 from destructive import command_level
 from routes_projects import missing_deps
 from prompts import DEEP_RE, SCREEN_CONTEXT, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
@@ -418,6 +419,11 @@ async def chat(sid: str, body: ChatIn):
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
     if project and (install := missing_deps(project.folder)):
         system += f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de rodar o app (RUN) ou um script que dependa delas, proponha primeiro o comando `{install}` (um COMMAND sozinho) e só depois o RUN."
+    if project:
+        # A story project: the author's guide and who leads (story.py), in every action.
+        tpl = mode_def.template if mode_def else (await modes.mode_of(project.id)).template
+        if (extra_story := story.prompt(project, tpl)):
+            system += "\n\n" + extra_story
     if body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.

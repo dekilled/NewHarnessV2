@@ -5,16 +5,18 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Para trabalhar depois
 
-- **Distinção mais fina entre os modos/tipos de projeto.** Hoje um tipo (Código, História,
-  Estudo, Ideias) muda o foco e a persona; pensar em diferenças reais de comportamento entre eles.
-- **Janelas de criação/configuração de projeto.** Os diálogos de novo projeto e de configurar
-  projeto têm campos que fazem pouco sentido para o uso de hoje; repensar o que pedir e quando.
+- **Distinção mais fina entre os outros tipos** (Código, Estudo, Ideias): a História já ganhou
+  guia e rédea; pensar no equivalente dos outros.
+- **Guia da história com campos demais?** O usuário achou muitos campos; ver no uso se vale enxugar
+  (ex.: juntar Permitido/Proibido em "Limites", esconder os menos usados).
 - **Topo do celular** ainda tem os atalhos antigos (Modos, Comandos, Ajustes): lá não há trilho
   lateral; decidir onde eles moram no celular.
 
 ## Pacote atual (antes do próximo APK)
 
-(vazio)
+1. Modo História: Guia da história (`historia/guia.md`, lido em toda resposta) e Rédea por projeto
+   (Autor guia, padrão da História / Parceria / Emma livre); janelas de novo projeto e de configurar
+   projeto simplificadas.
 
 ## Pacotes já fechados
 

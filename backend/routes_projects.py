@@ -33,6 +33,7 @@ class ProjectPatch(BaseModel):
     system_prompt: Optional[str] = None
     personality: Optional[str] = None
     mode: Optional[str] = None
+    rein: Optional[str] = Field(default=None, pattern=r"^(autor|parceria|livre|)$")  # story.py
 
 
 def slug(s: str) -> str:

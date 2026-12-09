@@ -19,6 +19,8 @@ export interface Project {
   embedded: boolean;
   mode?: string | null;
   allowed_commands?: string[];
+  /** Who leads the story (backend/story.py); empty: the type's default (História: autor). */
+  rein?: "" | "autor" | "parceria" | "livre";
 }
 
 /** An action: one thing the Lumna does (Chat, Planner, Build, or one derived from them; backend modes.py). */

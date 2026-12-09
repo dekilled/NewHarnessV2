@@ -178,6 +178,7 @@ class Project(BaseDocument):
     embedded: bool = False
     git_repo: str = ""
     mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
+    rein: str = ""  # who leads (story.py): "autor", "parceria", "livre"; empty: the type's default
     allowed_commands: list[str] = []  # "Permitir sempre": these run without asking (exact command)
     created_at: str = Field(default_factory=now_iso)
 
