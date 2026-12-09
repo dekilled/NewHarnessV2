@@ -27,6 +27,7 @@ from core import Action, Memory, cut_session, Message, Project, Session, Skill, 
 from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 from destructive import command_level
+from routes_projects import missing_deps
 from prompts import DEEP_RE, SCREEN_CONTEXT, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
@@ -415,6 +416,8 @@ async def chat(sid: str, body: ChatIn):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
+    if project and (install := missing_deps(project.folder)):
+        system += f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de rodar o app (RUN) ou um script que dependa delas, proponha primeiro o comando `{install}` (um COMMAND sozinho) e só depois o RUN."
     if body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.

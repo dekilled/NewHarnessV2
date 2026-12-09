@@ -58,8 +58,8 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
       <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2 space-y-2">
         <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
           <ShieldCheck className="w-3.5 h-3.5 text-ok-400" />
-          perfil <span className={`uppercase ${settings?.sandbox_profile === "build" ? "text-warn-300" : "text-ok-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
-          {settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
+          perfil <span className={`uppercase ${settings?.sandbox_profile && settings.sandbox_profile !== "safe" ? "text-warn-300" : "text-ok-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
+          {settings?.sandbox_profile === "full" ? "tudo do Build, com mais permissões · timeout 300s" : settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
         </div>
         {entries.map((e, i) => (
           <div key={i} data-testid={`terminal-entry-${i}`}>
@@ -92,7 +92,7 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
           disabled={busy}
           onChange={(e) => setCmd(e.target.value)}
           onKeyDown={onKey}
-          placeholder={settings?.sandbox_profile === "build" ? "npm install · python3 -m venv .venv · .venv/bin/pip install flask" : "ls -la · cat README.md · grep -rn TODO . · git status"}
+          placeholder={settings?.sandbox_profile && settings.sandbox_profile !== "safe" ? "npm install · python3 -m venv .venv · .venv/bin/pip install flask" : "ls -la · cat README.md · grep -rn TODO . · git status"}
           autoCapitalize="off"
           autoCorrect="off"
           enterKeyHint="send"

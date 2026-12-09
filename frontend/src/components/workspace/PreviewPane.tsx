@@ -15,7 +15,12 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
   const control = useProcessControls();
-  const safe = settings?.sandbox_profile !== "build";
+  // Build and Full run apps (Full is Build with more); only Safe, read-only, doesn't.
+  const safe = settings?.sandbox_profile === "safe";
+  // A Node project without node_modules: "Instalar e rodar" installs (a task), then starts the app.
+  const [deps, setDeps] = useState<{ missing: boolean; install: string | null }>({ missing: false, install: null });
+  const [installing, setInstalling] = useState<{ id: string; then: string | null } | null>(null);
+  const install = installing && processes.find((p) => p.id === installing.id);
 
   useEffect(() => {
     if (!activeProject) return;
@@ -24,6 +29,33 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
       setCmd((c) => c || data.find((s: string) => s.includes("{PORT}") || / (dev|start)$/.test(s)) || "");
     });
   }, [activeProject]);
+
+  useEffect(() => {
+    if (!activeProject) return;
+    api.get(`/projects/${activeProject.id}/deps-status`).then(({ data }) => setDeps(data)).catch(() => {});
+  }, [activeProject, processes.length, install?.status]);
+
+  // The install ended: on success start the app it was for; on failure the crashed bar says so.
+  useEffect(() => {
+    if (!installing || !install || install.status === "running" || install.status === "starting") return;
+    const then = installing.then;
+    setInstalling(null);
+    if (install.status === "exited" && then) launch(then);
+    else if (install.status !== "exited") toast.error("A instalação das dependências falhou — veja o log");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [install?.status]);
+
+  const installDeps = async (then: string | null) => {
+    if (!activeProject || !deps.install) return;
+    try {
+      const { data } = await api.post(`/projects/${activeProject.id}/tasks`, { command: deps.install });
+      setInstalling({ id: data.id, then });
+      toast.message(`Instalando as dependências (${deps.install})…`);
+      await refreshProcesses();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
 
   useEffect(() => {
     setHealth(null);
@@ -44,11 +76,11 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
     };
   }, [liveProcess?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const start = async () => {
-    if (!activeProject || !cmd.trim()) return;
+  const launch = async (command: string) => {
+    if (!activeProject || !command.trim()) return;
     setBusy(true);
     try {
-      await api.post(`/projects/${activeProject.id}/processes`, { command: cmd });
+      await api.post(`/projects/${activeProject.id}/processes`, { command });
       toast.success("App iniciando…");
       await refreshProcesses();
     } catch (e) {
@@ -57,6 +89,20 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
       setBusy(false);
     }
   };
+
+  const start = () => (deps.missing ? installDeps(cmd) : launch(cmd));
+
+  if (installing) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line text-[11.5px]" data-testid="run-bar-installing">
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-brand2-300" />
+        <span className="text-fg-soft">Instalando as dependências</span>
+        <code className="font-mono text-fg-subtle truncate">{deps.install}</code>
+        {installing.then && <span className="text-fg-subtle hidden sm:inline">· depois roda o app</span>}
+        <button onClick={() => setBottomTab("processes")} className="ml-auto text-fg-subtle underline">ver log</button>
+      </div>
+    );
+  }
 
   if (liveProcess) {
     return (
@@ -81,7 +127,7 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   }
 
   // The last app stopped with an error: it leaves the bar, so say so here, with its log one tap away.
-  const crashed = processes.find((p) => p.project_id === activeProject?.id && p.kind !== "task");
+  const crashed = processes.find((p) => p.project_id === activeProject?.id);
   return (
     <>
     {crashed?.status === "crashed" && (
@@ -89,7 +135,13 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
         <AlertTriangle className="w-3.5 h-3.5 text-danger-300 shrink-0" />
         <span className="text-danger-200">O app parou com erro{crashed.exit_code !== null && crashed.exit_code !== undefined ? ` (código ${crashed.exit_code})` : ""}</span>
         <code className="font-mono text-fg-subtle truncate max-w-[40%]">{crashed.command}</code>
-        <span className="ml-auto"><LogActions process={crashed} compact /></span>
+        <span className="ml-auto inline-flex gap-1.5">
+          {deps.missing && (
+            <button onClick={() => installDeps(crashed.kind === "task" ? null : crashed.command)} data-testid="run-bar-install-deps"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-brand2-500/50 text-brand2-200 hover:bg-brand2-500/10">Instalar dependências</button>
+          )}
+          <LogActions process={crashed} compact />
+        </span>
       </div>
     )}
     <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line" data-testid="run-bar">
@@ -97,10 +149,10 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
       <input data-testid="run-command-input" list="run-sugs" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="comando do app — use {PORT}" className="flex-1 bg-transparent font-mono text-xs text-fg focus:outline-none" />
       <datalist id="run-sugs">{sugs.map((s) => <option key={s} value={s} />)}</datalist>
       {safe ? (
-        <span className="text-[11px] text-warn-300" data-testid="run-bar-safe-note">Ative o perfil Build em Config → Sandbox para rodar apps</span>
+        <span className="text-[11px] text-warn-300" data-testid="run-bar-safe-note">Ative o perfil Build ou Full em Ajustes → Sandbox para rodar apps</span>
       ) : (
         <button data-testid="run-start-btn" disabled={busy || !cmd.trim()} onClick={start} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand2-600 hover:bg-brand2-500 text-white text-xs disabled:opacity-40">
-          {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} Rodar app
+          {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} {deps.missing ? "Instalar e rodar" : "Rodar app"}
         </button>
       )}
     </div>

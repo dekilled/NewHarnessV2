@@ -193,7 +193,7 @@ const DepsCard = () => {
   };
 
   if (!activeProject) return null;
-  const safe = settings?.sandbox_profile !== "build";
+  const safe = settings?.sandbox_profile === "safe";  // Build and Full install; Safe is read-only
   return (
     <Card title="Dependências" icon={Package} testId="deps-card">
       {safe && <p className="text-xs text-warn-300 mb-2">Instalar dependências exige o perfil Build (Config → Sandbox).</p>}

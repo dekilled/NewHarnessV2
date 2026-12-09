@@ -15,7 +15,7 @@ export const StatusBar = () => {
     <footer className="relative z-20 h-7 shrink-0 flex items-center gap-4 px-3 border-t border-line bg-tone-bottom text-[11px] font-mono text-fg-subtle" data-testid="status-bar">
       <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} /> {m.name}</span>
       <span className="flex items-center gap-1"><GitBranch className="w-3 h-3" /> {activeProject ? activeProject.folder : "chat livre"}</span>
-      <span className={settings?.sandbox_profile === "build" ? "text-warn-300/90" : "text-ok-300/90"} data-testid="status-bar-profile">sandbox:{settings?.sandbox_profile}</span>
+      <span className={settings?.sandbox_profile && settings.sandbox_profile !== "safe" ? "text-warn-300/90" : "text-ok-300/90"} data-testid="status-bar-profile">sandbox:{settings?.sandbox_profile}</span>
       <span className="truncate">{r.task} → {r.model}</span>
       <div className="ml-auto flex items-center gap-4">
         {liveProcess && <span className="flex items-center gap-1 text-ok-300" data-testid="status-bar-live-app"><Activity className="w-3 h-3" /> app :{liveProcess.port}</span>}

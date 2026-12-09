@@ -267,17 +267,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [activeProjectId]);
 
-  const liveProcess = processes.find((p) => p.status === "running" || p.status === "starting") ?? null;
+  // The app being previewed: a task (an install from the Deps tab or "Instalar e rodar") is not an app.
+  const running = (p: AppProcess) => p.status === "running" || p.status === "starting";
+  const liveProcess = processes.find((p) => p.kind !== "task" && running(p)) ?? null;
+  const busyProcess = processes.some(running);
 
   useEffect(() => {
     refreshProcesses();
   }, [refreshProcesses, actionsVersion]);
 
   useEffect(() => {
-    if (!liveProcess) return;
-    const t = setInterval(refreshProcesses, 4000);
+    if (!busyProcess) return;
+    const t = setInterval(refreshProcesses, 3000);
     return () => clearInterval(t);
-  }, [liveProcess, refreshProcesses]);
+  }, [busyProcess, refreshProcesses]);
 
   useEffect(() => {
     if (!activeProjectId) return setPendingCount(0);

@@ -512,6 +512,22 @@ async def deps_suggestions(pid: str):
     return out
 
 
+def missing_deps(folder: str) -> Optional[str]:
+    """The install command a Node project still needs (package.json and no node_modules), or None.
+    The Preview offers "Instalar e rodar" with it, and Emma is told before she proposes a RUN."""
+    base = wr.project_root(folder)
+    if not (base / "package.json").is_file() or (base / "node_modules").is_dir():
+        return None
+    return "yarn install" if (base / "yarn.lock").exists() else "pnpm install" if (base / "pnpm-lock.yaml").exists() else "npm install"
+
+
+@router.get("/projects/{pid}/deps-status")
+async def deps_status(pid: str):
+    p = await get_project(pid)
+    cmd = missing_deps(p.folder)
+    return {"missing": bool(cmd), "install": cmd}
+
+
 @router.post("/projects/{pid}/tasks")
 async def start_task(pid: str, body: RunIn):
     p = await get_project(pid)
