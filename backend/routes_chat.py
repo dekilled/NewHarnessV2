@@ -716,6 +716,10 @@ async def chat(sid: str, body: ChatIn):
             text, plan_doc = modes.extract_plan(text, project.folder if project else "")
             if questions:
                 plan_doc = None  # questions come before the plan, never with it
+        # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
+        talk_only = body.fluid and mode not in ("build", "workspace")
+        if project and talk_only:
+            text = ACTION_RE.sub("", text).strip()
         am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
@@ -724,7 +728,7 @@ async def chat(sid: str, body: ChatIn):
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
-        if project and (mode in ("build", "workspace") or (recipe and recipe.files)):
+        if project and not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)):
             actions = await _create_actions(project, sid, am.id, text, modes.allowed_kinds(recipe, mode_def) if recipe else None)
             if actions:
                 am.action_ids = [a["id"] for a in actions]

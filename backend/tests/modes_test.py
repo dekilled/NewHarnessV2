@@ -167,6 +167,17 @@ def test_fluid_conversation_asks_in_the_text(api, project):
         assert "PERGUNTAS:" in prompt and "HARNESS:ASK" not in prompt
 
 
+def test_fluid_chat_never_touches_files(api, project):
+    """Fluid conversation: a Chat answer that writes a file block anyway makes no action (only a build
+    the user asked for touches the project), and the block leaves the text."""
+    sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "chat"}).json()["id"]
+    _, done = chat(api, sid, 'ECOA:Criando a ficha:\n<<<HARNESS:EDIT path="historia/aiko.md">>>\n# Aiko\n<<<END>>>\nPronto.', mode="chat", mode_id="chat", fluid=True)
+    if "Criando" not in done["message"]["content"]:
+        pytest.skip("o provider não devolveu o texto")
+    assert done["actions"] == [] and "HARNESS" not in done["message"]["content"]
+    assert done["message"]["content"] == "Criando a ficha:\n\nPronto."
+
+
 def test_new_project_with_a_mode(api):
     h = api.post(f"{API}/modes/templates/ideias").json()
     p = api.post(f"{API}/projects", json={"name": "Com modo", "folder": f"modes-new-{uuid.uuid4().hex[:6]}", "mode": h["key"]}).json()

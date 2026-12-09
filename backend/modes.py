@@ -275,7 +275,11 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
         parts.append(f"AÇÃO ATUAL: {a.name}" + (f" — {a.tagline}" if a.tagline else "") + ".")
     if a.instructions:
         parts.append(a.instructions)
-    if has_project:
+    if has_project and fluid and engine != "build":
+        # Fluid conversation (intent.py): talking and planning never touch the project; files and
+        # commands only in a build the user asked for in words. (routes_chat drops any block anyway.)
+        parts.append("Nesta conversa você NÃO propõe mudanças de arquivo (EDIT, DELETE) nem comandos (COMMAND, RUN): o conteúdo vai para os arquivos só quando o usuário pedir para construir ou escrever.")
+    elif has_project:
         if engine == "build" and not terminal:
             parts.append("Neste modo você NÃO propõe COMMAND nem RUN: só mudanças de arquivo.")
         if engine == "build" and not a.files and terminal:
