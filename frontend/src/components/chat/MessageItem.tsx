@@ -183,7 +183,19 @@ export type PlanHandlers = {
   onRecount: (id: string, b: BuildInfo) => void;
   /** Fluid conversation: the plan and the build read as text, with no buttons (asked for in words). */
   fluid?: boolean;
+  /** Quiet bubbles (fluid conversation on): your message on the right, Emma with her orb; the action
+   *  shows only as a small "construindo / planejando", the model in the name's tooltip. */
+  quiet?: boolean;
 };
+
+// Quiet bubbles: what she is doing, said small (nothing while just talking).
+const DOING: Partial<Record<string, string>> = { plan: "planejando", build: "construindo", workspace: "construindo" };
+
+/** Emma's orb by her messages; it breathes while she writes. */
+const EmmaOrb = ({ busy }: { busy: boolean }) => (
+  <span className={`mt-0.5 w-7 h-7 rounded-full shrink-0 ${busy ? "animate-pulse" : ""}`} aria-hidden
+    style={{ background: "radial-gradient(circle at 35% 30%, #f5d0fe, #c084fc 35%, #7c3aed 70%, #312e81)", boxShadow: "0 0 0 1px rgba(255,255,255,.12) inset, 0 0 16px rgba(167,139,250,.35)" }} />
+);
 
 const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
   const [editing, setEditing] = useState(false);
@@ -205,6 +217,23 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           <I className="w-3.5 h-3.5" /> {step.text}
         </span>
         <span className="flex-1 h-px" style={{ background: `${look.hex}40` }} />
+      </div>
+    );
+  }
+  if (msg.role === "user" && plan?.quiet) {
+    return (
+      <div className="group rise flex flex-col items-end" data-testid={`chat-message-user-${msg.id}`}>
+        <Attachments ids={msg.attachments} />
+        {editing && turn?.onEdit ? (
+          <div className="w-full"><EditBox initial={msg.content} onCancel={() => setEditing(false)} onSave={(t) => { setEditing(false); turn.onEdit!(t); }} /></div>
+        ) : (
+          msg.content && (
+            <div className="max-w-[85%] rounded-2xl rounded-br-md border border-brand-500/20 bg-brand-500/10 px-4 py-2.5 [&_.md]:text-fg-strong leading-relaxed">
+              <Markdown>{hardBreaks(msg.content)}</Markdown>
+            </div>
+          )
+        )}
+        {!editing && <MessageBar msg={msg} turn={turn} onStartEdit={turn?.onEdit ? () => setEditing(true) : undefined} />}
       </div>
     );
   }
@@ -241,7 +270,21 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   const inBuild = (a: Action) => !!msg.build && (a.type === "edit" || a.type === "delete") && msg.build.applied.includes(a.path);
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
   return (
-    <div className="group rise pl-4 border-l-2" style={{ borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+    <div className={plan?.quiet ? "group rise flex gap-3" : "group rise pl-4 border-l-2"} style={plan?.quiet ? undefined : { borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+      {plan?.quiet && <EmmaOrb busy={!!msg.streaming} />}
+      <div className={plan?.quiet ? "flex-1 min-w-0" : "contents"}>
+      {plan?.quiet ? (
+        <div className="flex items-center gap-2 text-[12px] text-fg-muted mb-1 min-h-[24px]">
+          <span className="font-semibold text-fg-soft" title={msg.model ? `${msg.task} · ${msg.model}` : undefined} data-testid={`message-author-${msg.id}`}>Emma</span>
+          {DOING[msg.mode] && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-subtle" data-testid={`message-doing-${msg.id}`}>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: look.hex }} /> {DOING[msg.mode]}
+            </span>
+          )}
+          {msg.interrupted && <span className="text-[11px] text-warn-300/80" data-testid={`message-interrupted-${msg.id}`}>· interrompida</span>}
+          <SpeakButton msg={msg} />
+        </div>
+      ) : (
       <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-fg-subtle mb-1">
         <span style={{ color: look.hex }}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-fg-subtle">{msg.task} · {msg.model}</span>}
@@ -260,6 +303,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           </button>
         )}
       </div>
+      )}
       <Attachments ids={msg.attachments} />
       <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />
       <div className={msg.streaming && !msg.content ? "caret text-fg-subtle text-sm" : ""}>
@@ -315,6 +359,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
       {cite !== null && msg.citations?.[cite] && <CitationSheet c={msg.citations[cite]} index={cite} onClose={() => setCite(null)} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}
+      </div>
     </div>
   );
 };

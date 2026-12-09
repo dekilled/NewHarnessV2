@@ -416,7 +416,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     if (it.intent === "ask") return setAsk({ text, attachments, it });
     return dispatch(text, attachments, it);
   };
-  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid }), [plan, fluid]);
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref }), [plan, fluid, fluidPref]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
   useEffect(() => {
     const waiting = takeSeed();
