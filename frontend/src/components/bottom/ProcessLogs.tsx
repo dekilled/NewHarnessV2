@@ -4,6 +4,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 import type { AppProcess } from "@/lib/types";
+import { LogActions } from "./LogActions";
 
 type Line = { n: number; t: string; line: string; error: boolean };
 
@@ -82,8 +83,9 @@ export const ProcessLogs = () => {
           <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
             <input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} className="accent-danger-500" data-testid="process-only-errors" /> só erros
           </label>
+          {current && <span className="ml-auto"><LogActions process={current} /></span>}
           {current && (current.status === "running" || current.status === "starting") && (
-            <div className="ml-auto flex gap-1.5">
+            <div className="flex gap-1.5">
               <button data-testid="process-restart-btn" onClick={() => control(current, "restart")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-line-strong text-fg-soft hover:bg-surface-raised"><RotateCw className="w-3 h-3" /> reiniciar</button>
               <button data-testid="process-stop-btn" onClick={() => control(current, "stop")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-danger-700/50 text-danger-200 hover:bg-danger-900/40"><Square className="w-3 h-3" /> parar</button>
             </div>

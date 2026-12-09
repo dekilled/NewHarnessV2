@@ -19,7 +19,7 @@ import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import { FluidAsk } from "./FluidAsk";
 import { FluidApproval } from "./FluidApproval";
-import { onSeedChat } from "@/lib/seed";
+import { onSeedChat, takeSeed } from "@/lib/seed";
 import { fluidOn, useFluid, usePen, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
@@ -418,7 +418,14 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   };
   const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid }), [plan, fluid]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
-  useEffect(() => onSeedChat((text) => setSeed({ text, n: Date.now() })), []);
+  useEffect(() => {
+    const waiting = takeSeed();
+    if (waiting) setSeed({ text: waiting, n: Date.now() });
+    return onSeedChat((text) => {
+      takeSeed();
+      setSeed({ text, n: Date.now() });
+    });
+  }, []);
   // A fluid build is over once nothing waits for the user any more: back to talking.
   useEffect(() => {
     if (!fluid || busy || !buildTurn.current || waitingCount.current) return;

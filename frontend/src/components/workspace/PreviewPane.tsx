@@ -3,12 +3,13 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, Ro
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { API, api, errMsg } from "@/lib/api";
+import { LogActions } from "@/components/bottom/LogActions";
 import { STATUS_CLS, useProcessControls } from "@/components/bottom/ProcessLogs";
 
 type Health = { ok: boolean; status: number | null; detail: string; port?: number };
 
 const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
-  const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab } = useApp();
+  const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab, processes } = useApp();
   const [cmd, setCmd] = useState("");
   const [sugs, setSugs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -79,7 +80,18 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
     );
   }
 
+  // The last app stopped with an error: it leaves the bar, so say so here, with its log one tap away.
+  const crashed = processes.find((p) => p.project_id === activeProject?.id && p.kind !== "task");
   return (
+    <>
+    {crashed?.status === "crashed" && (
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-danger-900/50 bg-danger-950/30 text-[11.5px]" data-testid="run-bar-crashed">
+        <AlertTriangle className="w-3.5 h-3.5 text-danger-300 shrink-0" />
+        <span className="text-danger-200">O app parou com erro{crashed.exit_code !== null && crashed.exit_code !== undefined ? ` (código ${crashed.exit_code})` : ""}</span>
+        <code className="font-mono text-fg-subtle truncate max-w-[40%]">{crashed.command}</code>
+        <span className="ml-auto"><LogActions process={crashed} compact /></span>
+      </div>
+    )}
     <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line" data-testid="run-bar">
       <Play className="w-3.5 h-3.5 text-brand2-400 shrink-0" />
       <input data-testid="run-command-input" list="run-sugs" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="comando do app — use {PORT}" className="flex-1 bg-transparent font-mono text-xs text-fg focus:outline-none" />
@@ -92,6 +104,7 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
         </button>
       )}
     </div>
+    </>
   );
 };
 

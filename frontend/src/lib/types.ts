@@ -186,6 +186,7 @@ export interface AppProcess {
   errors: number;
   profile: string;
   uptime_s: number | null;
+  kind?: "app" | "task";
 }
 
 export interface Provider {
