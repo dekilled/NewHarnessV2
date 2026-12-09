@@ -23,6 +23,17 @@ export const useSwitchItems = (withWorkspace = true): SwitchItem[] => {
   return workspace && withWorkspace ? [...items, { key: "workspace", engine: "workspace", label: ws.label, tagline: ws.tagline, icon: ws.icon, color: ws.hex, locked: false }] : items;
 };
 
+/** Fluid conversation with plan/build actions: no tabs, just what she is doing now ("conversando"). */
+export const useFluidState = (withWorkspace = true) => {
+  const { mode, modeId } = useApp();
+  const items = useSwitchItems(withWorkspace);
+  const fluid = useFluid();
+  const on = fluid && items.some((m) => m.engine === "plan" || m.engine === "build");
+  const doing = FLUID_STATE[mode === "workspace" ? "chat" : mode] || FLUID_STATE.chat;
+  const color = mode === "workspace" ? undefined : items.find((m) => m.key === modeId)?.color;
+  return { on, doing, color, glow: mode === "build" };
+};
+
 /** withWorkspace: false on the phone, where the Workspace is a tab of the navbar. */
 export const ModeSwitcher = ({ withWorkspace = true }: { withWorkspace?: boolean }) => {
   const { mode, modeId, setMode } = useApp();

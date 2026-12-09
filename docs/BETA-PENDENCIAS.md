@@ -9,14 +9,15 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
   guia e rédea; pensar no equivalente dos outros.
 - **Guia da história com campos demais?** O usuário achou muitos campos; ver no uso se vale enxugar
   (ex.: juntar Permitido/Proibido em "Limites", esconder os menos usados).
-- **Topo do celular** ainda tem os atalhos antigos (Modos, Comandos, Ajustes): lá não há trilho
-  lateral; decidir onde eles moram no celular.
 
 ## Pacote atual (antes do próximo APK)
 
 1. Modo História: Guia da história (`historia/guia.md`, lido em toda resposta) e Rédea por projeto
    (Autor guia, padrão da História / Parceria / Emma livre); janelas de novo projeto e de configurar
    projeto simplificadas.
+2. Topo do celular enxuto: projeto com a cor e o estado ("conversando"), busca, perfil e um menu ⋮
+   (Comandos, Modos fora do fluido, Ajustes, itens do app Android, Sair); a linha de abas some no
+   fluido e quando só há o Chat.
 
 ## Pacotes já fechados
 

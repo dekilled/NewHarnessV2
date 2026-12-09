@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, Download, Layers, FolderGit2, KeyRound, LogOut, MessageSquare, MoreVertical, RefreshCw, RotateCw, ScrollText, Search, Settings2, ShieldCheck, TerminalSquare, Zap } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 import { autoHideNav } from "@/lib/navPref";
@@ -9,13 +9,15 @@ import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
 import { useInstallPrompt } from "@/lib/pwa";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MobileChromeContext } from "./MobileChrome";
-import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
+import { ModeSwitcher, useFluidState, useSwitchItems } from "@/components/shell/ModeSwitcher";
+import { projectColor } from "@/components/sidebar/ProjectsTab";
 import { ChatView } from "@/components/chat/ChatView";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
 import { SidebarTabs } from "@/components/shell/LeftSidebar";
 import { onSeedChat } from "@/lib/seed";
+import { useFluid } from "@/lib/fluid";
 import { MobileWorkspace } from "./MobileWorkspace";
-import { Crystal, Wordmark } from "@/components/common/Brand";
+import { Crystal } from "@/components/common/Brand";
 import { MobileTerminal } from "./MobileTerminal";
 import { ProfileButton } from "@/components/shell/ProfileButton";
 
@@ -34,24 +36,47 @@ const APP_MENU: { action: NativeAction; label: string; icon: typeof KeyRound }[]
   { action: "restart", label: "Reiniciar backend", icon: RotateCw },
 ];
 
-/** Menu of the Android app (replaces the native title bar the app no longer shows). */
-const AndroidAppMenu = () => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button data-testid="mobile-app-menu-btn" aria-label="Menu do app" className="w-11 h-11 grid place-items-center text-fg-muted"><MoreVertical className="w-4 h-4" /></button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-56 bg-tone-panel border-line text-fg" data-testid="mobile-app-menu">
-      {APP_MENU.map(({ action, label, icon: Icon }, i) => (
-        <div key={action}>
-          {i === 2 && <DropdownMenuSeparator className="bg-surface-raised" />}
-          <DropdownMenuItem data-testid={`mobile-app-menu-${action}`} onSelect={() => runNativeAction(action)} className="gap-2.5 min-h-[44px] focus:bg-surface-raised focus:text-fg-strong">
+/** The ⋮ menu: the shortcuts the PC keeps in the rail (Comandos, Modos, Ajustes), the Android app's
+ *  own items (it has no native title bar) and Sair. */
+const MoreMenu = () => {
+  const fluid = useFluid();
+  const nav = useNavigate();
+  const { logout } = useAuth();
+  const item = "gap-2.5 min-h-[44px] focus:bg-surface-raised focus:text-fg-strong";
+  const links: { to: string; label: string; icon: typeof KeyRound; id: string }[] = [
+    { to: "/comandos", label: "Comandos", icon: Zap, id: "commands" },
+    ...(fluid ? [] : [{ to: "/modos", label: "Modos", icon: Layers, id: "modes" }]),
+    { to: "/config", label: "Ajustes", icon: Settings2, id: "settings" },
+  ];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button data-testid="mobile-app-menu-btn" aria-label="Mais opções" className="w-11 h-11 grid place-items-center text-fg-muted"><MoreVertical className="w-4 h-4" /></button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56 bg-tone-panel border-line text-fg" data-testid="mobile-app-menu">
+        {links.map(({ to, label, icon: Icon, id }) => (
+          <DropdownMenuItem key={id} data-testid={`mobile-menu-${id}`} onSelect={() => nav(to)} className={item}>
             <Icon className="w-4 h-4 text-fg-muted" /> {label}
           </DropdownMenuItem>
-        </div>
-      ))}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+        ))}
+        {IN_ANDROID_APP && (
+          <>
+            <DropdownMenuSeparator className="bg-surface-raised" />
+            {APP_MENU.map(({ action, label, icon: Icon }) => (
+              <DropdownMenuItem key={action} data-testid={`mobile-app-menu-${action}`} onSelect={() => runNativeAction(action)} className={item}>
+                <Icon className="w-4 h-4 text-fg-muted" /> {label}
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
+        <DropdownMenuSeparator className="bg-surface-raised" />
+        <DropdownMenuItem data-testid="mobile-logout-btn" onSelect={logout} className={`${item} text-danger-300`}>
+          <LogOut className="w-4 h-4" /> Sair
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 const NeedProject = () => <div className="p-6 text-sm text-fg-subtle">Selecione um projeto na aba Projetos.</div>;
 
@@ -64,7 +89,10 @@ const InstallButton = () => {
 
 export const MobileShell = () => {
   const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen, focusMessageId } = useApp();
-  const { logout } = useAuth();
+  const fluidState = useFluidState(false);
+  // The action tabs only when there is something to switch (not in fluid, not a lone "Chat").
+  const switchItems = useSwitchItems(false);
+  const switchRow = !fluidState.on && switchItems.length > 1;
   const [tab, setTab] = useState("chat");
   useEffect(() => onSeedChat(() => setTab("chat")), []);  // "Levar pro chat" from the Lembretes tab
   // The chat composer's handle can hide the tab bar to give the conversation more room.
@@ -106,24 +134,32 @@ export const MobileShell = () => {
     <div className="h-[100dvh] flex flex-col bg-tone-app text-fg overflow-hidden" data-testid="mobile-shell">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-[background] duration-500" style={{ background: `radial-gradient(80% 100% at 20% 0%, ${m.hex}1f, transparent)` }} />
       <header className="relative z-10 shrink-0 px-3 pt-[max(env(safe-area-inset-top),8px)] pb-2 border-b border-line/80 glass">
-        <div className="flex items-center gap-2 h-10">
+        <div className="flex items-center gap-2.5 h-11">
           <Crystal size={24} glow={m.hex} />
-          <button onClick={() => setTab("projects")} className="min-w-0 text-left" data-testid="mobile-project-name">
-            <Wordmark className="block text-[13px] leading-tight text-fg-strong" />
-            <div className="text-[11px] text-fg-subtle truncate">{activeProject ? activeProject.name : "chat livre"}</div>
+          <button onClick={() => setTab("projects")} className="min-w-0 flex-1 text-left" data-testid="mobile-project-name">
+            <div className="flex items-center gap-1.5 text-[14px] leading-tight">
+              {activeProject ? (
+                <>
+                  <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ background: projectColor(activeProject.id), boxShadow: `0 0 6px ${projectColor(activeProject.id)}` }} />
+                  <span className="font-semibold text-fg-strong truncate">{activeProject.name}</span>
+                </>
+              ) : <span className="text-fg-soft">Chat livre</span>}
+            </div>
+            {fluidState.on && (
+              <div className="flex items-center gap-1.5 text-[11px] text-fg-subtle" data-testid="fluid-state">
+                <span className="w-1.5 h-1.5 rounded-full bg-fg-subtle" style={{ background: fluidState.color, boxShadow: fluidState.glow ? `0 0 6px ${fluidState.color}` : undefined }} />
+                {fluidState.doing}
+              </div>
+            )}
           </button>
           <div className="ml-auto flex items-center">
-            <button data-testid="mobile-palette-btn" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-fg-muted"><Search className="w-4 h-4" /></button>
+            <button data-testid="mobile-palette-btn" aria-label="Buscar" onClick={() => setPaletteOpen(true)} className="w-11 h-11 grid place-items-center text-fg-muted"><Search className="w-4 h-4" /></button>
             <InstallButton />
-            <Link to="/modos" data-testid="mobile-modes-link" aria-label="Modos" className="w-11 h-11 grid place-items-center text-fg-muted"><Layers className="w-4 h-4" /></Link>
-            <Link to="/comandos" data-testid="mobile-commands-link" aria-label="Comandos do assistente" className="w-11 h-11 grid place-items-center text-fg-muted"><Zap className="w-4 h-4" /></Link>
             <ProfileButton className="w-11 h-11" />
-            <Link to="/config" data-testid="mobile-settings-link" className="w-11 h-11 grid place-items-center text-fg-muted"><Settings2 className="w-4 h-4" /></Link>
-            <button data-testid="mobile-logout-btn" onClick={logout} className="w-11 h-11 grid place-items-center text-fg-muted"><LogOut className="w-4 h-4" /></button>
-            {IN_ANDROID_APP && <AndroidAppMenu />}
+            <MoreMenu />
           </div>
         </div>
-        {tab === "chat" && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher withWorkspace={false} /></div>}
+        {tab === "chat" && switchRow && <div className="overflow-x-auto -mx-1 px-1 pt-1"><ModeSwitcher withWorkspace={false} /></div>}
       </header>
       <main className="relative z-10 flex-1 min-h-0 overflow-hidden" data-testid={`mobile-tab-content-${tab}`}>
         {tab === "chat" && <ChatView />}
