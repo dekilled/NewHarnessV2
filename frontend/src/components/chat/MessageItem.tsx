@@ -6,7 +6,7 @@ import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
 import { BuildCard, PlanDocCard } from "./PlanFlow";
-import { BuildLines, PlanText } from "./FluidFlow";
+import { ActionLine, BuildLines, PlanText } from "./FluidFlow";
 import { QuestionCard, type AskAnswer } from "./QuestionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
@@ -274,6 +274,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           const id = msg.action_ids?.[p.index];
           const a = id ? actions[id] : undefined;
           if (a && inBuild(a)) return null;
+          if (a && plan?.fluid) return <ActionLine key={i} a={a} />;  // the approval floats over the composer
           return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
             <div key={i} className="my-2 rounded-md border border-line px-3 py-2 text-xs text-fg-muted font-mono">
               {msg.streaming ? "PROPOSTO" : "proposta"} · {p.type.toLowerCase()} {p.path}
@@ -293,7 +294,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       {msg.build && !msg.streaming && (
         plan?.fluid ? <BuildLines msg={msg} actions={msgActions} /> : <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
       )}
-      {msg.plan && !msg.streaming && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
+      {msg.plan && !msg.streaming && !plan?.fluid && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
         <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} onBuild={plan?.onRecount} />
       )}
       {msg.error && (

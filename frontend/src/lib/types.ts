@@ -143,8 +143,14 @@ export interface Action {
   result: string;
   origin: string;
   created_at: string;
-  /** Ran without asking: a file of the approved plan, or a command allowed for good. */
-  auto?: "plan" | "always";
+  /** Ran without asking: a file of the approved plan, a command allowed for good, or a harmless one. */
+  auto?: "plan" | "always" | "free" | "";
+  session_id?: string | null;
+  message_id?: string | null;
+  /** Commands and deletes (backend/destructive.py): runs by itself, waits for approval, or always waits. */
+  level?: "free" | "ask" | "danger" | "";
+  /** Why a "danger" one needs a careful look. */
+  danger?: string;
 }
 
 export interface Memory {

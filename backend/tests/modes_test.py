@@ -31,6 +31,18 @@ def project(api):
     api.delete(f"{API}/projects/{p['id']}")
 
 
+@pytest.fixture
+def build_profile(api):
+    """Commands that wait for approval (destructive.py "ask") only run in the Build profile: the Safe
+    one allows only read-only commands, which are all free."""
+    before = api.get(f"{API}/settings").json()
+    r = api.put(f"{API}/settings", json={**before, "sandbox_profile": "build"})
+    if r.status_code != 200 or r.json().get("sandbox_profile") != "build":
+        pytest.skip("perfil build indisponível")
+    yield
+    api.put(f"{API}/settings", json={**api.get(f"{API}/settings").json(), "sandbox_profile": before.get("sandbox_profile", "safe")})
+
+
 def chat(api, sid, content, **kw):
     r = api.post(f"{API}/sessions/{sid}/chat", json={"content": content, "use_rag": False, **kw}, stream=True, timeout=120)
     assert r.status_code == 200, r.text
@@ -191,6 +203,20 @@ def test_fluid_build_writes_and_undoes(api, project):
     assert r.status_code == 200 and r.json()["actions"][0]["status"] == "reverted"
 
 
+def test_command_levels(api, project):
+    """destructive.py: a harmless command runs by itself, a destructive one waits (flagged, with the
+    reason) and "Permitir sempre" never keeps it."""
+    sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "build"}).json()["id"]
+    _, done = chat(api, sid, "ECOA:Olhando.\n<<<HARNESS:COMMAND>>>\nls\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nrm -rf src\n<<<END>>>", mode="build", mode_id="build")
+    if len(done["actions"]) < 2:
+        pytest.skip("o provider não devolveu os blocos")
+    ls, rm = done["actions"]
+    assert ls["level"] == "free" and ls["auto"] == "free" and ls["status"] in ("executed", "failed")
+    assert rm["level"] == "danger" and rm["danger"] and rm["status"] in ("pending", "blocked")  # the Safe profile even blocks it
+    api.post(f"{API}/actions/{rm['id']}/approve", json={"always": True})
+    assert "rm -rf src" not in api.get(f"{API}/projects/{project['id']}/allowed-commands").json()["commands"]
+
+
 def test_new_project_with_a_mode(api):
     h = api.post(f"{API}/modes/templates/ideias").json()
     p = api.post(f"{API}/projects", json={"name": "Com modo", "folder": f"modes-new-{uuid.uuid4().hex[:6]}", "mode": h["key"]}).json()
@@ -207,7 +233,7 @@ PLAN = {"title": "Dois capítulos", "summary": "Começar a saga", "steps": ["Esc
         "files": [{"path": "cap/01.md", "op": "create", "why": "abertura"}, {"path": "cap/02.md", "op": "create"}, {"path": "../fora.md"}]}
 
 
-def test_planner_card_accept_and_build(api, project):
+def test_planner_card_accept_and_build(api, project, build_profile):
     pid = project["id"]
     sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "plan"}).json()["id"]
     _, first = chat(api, sid, "ECOA:Plano velho.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
@@ -223,12 +249,12 @@ def test_planner_card_accept_and_build(api, project):
     assert acc["build_action"] == "build"
 
     blocks = ('<<<HARNESS:EDIT path="cap/01.md">>>\n# Um\n<<<END>>>\n<<<HARNESS:EDIT path="notas.md">>>\nfora do plano\n<<<END>>>\n'
-              '<<<HARNESS:COMMAND>>>\nls\n<<<END>>>')
+              '<<<HARNESS:COMMAND>>>\nnode --help\n<<<END>>>')
     _, b = chat(api, sid, "ECOA:" + blocks, mode="build", mode_id="build", approved_plan=msg["id"])
     assert "PLANO APROVADO" in last_system_prompt()
     by = {a["path"] or a["command"]: a for a in b["actions"]}
     assert by["cap/01.md"]["status"] == "executed" and by["cap/01.md"]["auto"] == "plan"
-    assert by["notas.md"]["status"] == "pending" and by["ls"]["status"] == "pending"
+    assert by["notas.md"]["status"] == "pending" and by["node --help"]["status"] == "pending"
     assert b["message"]["build"] == {"plan_id": msg["id"], "title": "Dois capítulos", "applied": ["cap/01.md"], "outside": ["notas.md"], "missing": ["cap/02.md"]}
     assert b["message"]["plan"] is True  # the file outside the plan: one approval
 
@@ -244,19 +270,19 @@ def test_planner_card_accept_and_build(api, project):
     assert n["actions"][0]["status"] == "pending" and n["message"]["build"] is None
 
 
-def test_permitir_sempre(api, project):
+def test_permitir_sempre(api, project, build_profile):
     pid = project["id"]
     sid = api.post(f"{API}/sessions", json={"project_id": pid, "mode": "build"}).json()["id"]
-    _, d = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>", mode="build", mode_id="build")
+    _, d = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npython3 --help\n<<<END>>>", mode="build", mode_id="build")
     if not d["actions"]:
         pytest.skip("o provider não devolveu os blocos")
     a = d["actions"][0]
     assert a["status"] == "pending"
     assert api.post(f"{API}/actions/{a['id']}/approve", json={"always": True}).json()["status"] == "executed"
-    assert "pwd" in api.get(f"{API}/projects/{pid}/allowed-commands").json()["commands"]
-    _, d2 = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npwd\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nls\n<<<END>>>", mode="build", mode_id="build")
-    assert [(x["command"], x["status"], x.get("auto") or None) for x in d2["actions"]] == [("pwd", "executed", "always"), ("ls", "pending", None)]
-    assert api.post(f"{API}/projects/{pid}/allowed-commands/remove", json={"command": "pwd"}).json()["commands"] == []
+    assert "python3 --help" in api.get(f"{API}/projects/{pid}/allowed-commands").json()["commands"]
+    _, d2 = chat(api, sid, "ECOA:<<<HARNESS:COMMAND>>>\npython3 --help\n<<<END>>>\n<<<HARNESS:COMMAND>>>\nnode --help\n<<<END>>>", mode="build", mode_id="build")
+    assert [(x["command"], x["status"], x.get("auto") or None) for x in d2["actions"]] == [("python3 --help", "executed", "always"), ("node --help", "pending", None)]
+    assert api.post(f"{API}/projects/{pid}/allowed-commands/remove", json={"command": "python3 --help"}).json()["commands"] == []
 
 
 def test_plan_files_match_other_spellings(api, project):

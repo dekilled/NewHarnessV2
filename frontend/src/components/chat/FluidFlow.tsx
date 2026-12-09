@@ -87,3 +87,25 @@ export const BuildLines = ({ msg, actions }: { msg: Message; actions: Action[] }
     </div>
   );
 };
+
+/** A command or file change, as one quiet line in the text (the approval itself floats over the composer). */
+export const ActionLine = ({ a }: { a: Action }) => {
+  const cmd = a.type === "command" || a.type === "run";
+  const what = cmd ? a.command : a.path;
+  const danger = a.level === "danger";
+  const state =
+    a.status === "pending" ? "aguardando você"
+      : a.status === "executed" ? (a.auto === "free" ? "" : a.auto === "always" ? "permitido sempre" : a.auto === "plan" ? "" : "você permitiu")
+        : a.status === "rejected" ? "você negou" : a.status === "blocked" ? "bloqueado pelo sandbox" : a.status === "failed" ? "falhou" : a.status === "reverted" ? "desfeito" : a.status;
+  const verb = cmd
+    ? (a.status === "executed" ? (a.type === "run" ? "iniciei" : "rodei") : a.type === "run" ? "quer iniciar" : "quer rodar")
+    : a.type === "delete" ? (a.status === "executed" ? "apaguei" : "quer apagar") : (a.status === "executed" ? "gravei" : "quer gravar");
+  return (
+    <div className={`my-1.5 flex items-center gap-2 min-w-0 text-[12.8px] ${a.status === "pending" ? (danger ? "text-danger-300" : "text-warn-200") : "text-fg-muted"}`} data-testid={`action-line-${a.id}`}>
+      <span className="w-4 text-center shrink-0">{danger ? "⚠" : cmd ? "›" : "✎"}</span>
+      <span className="shrink-0">{verb}</span>
+      <code className="font-mono text-[12px] text-fg-soft truncate">{what}</code>
+      {state && <span className="text-[11.5px] text-fg-subtle shrink-0">· {state}</span>}
+    </div>
+  );
+};

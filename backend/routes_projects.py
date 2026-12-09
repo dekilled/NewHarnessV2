@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from destructive import command_level
 from typing import Optional
 
 import httpx
@@ -416,7 +417,7 @@ async def execute_action(a: Action, p: Project):
 async def approve(aid: str, body: ApproveIn):
     a = await _pending(aid)
     p = await get_project(a.project_id)
-    if body.always and a.type == "command" and a.command and a.command not in p.allowed_commands:
+    if body.always and a.type == "command" and a.command and a.command not in p.allowed_commands and command_level(a.command)[0] != "danger":
         p.allowed_commands = [*p.allowed_commands, a.command][-200:]
         await db.projects.update_one({"_id": oid(p.id)}, {"$set": {"allowed_commands": p.allowed_commands}})
         await audit("action", f"Permitido sempre: {a.command}", p.id, action_id=a.id)

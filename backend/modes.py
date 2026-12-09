@@ -276,9 +276,11 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
     if a.instructions:
         parts.append(a.instructions)
     if has_project and fluid and engine != "build":
-        # Fluid conversation (intent.py): talking and planning never touch the project; files and
-        # commands only in a build the user asked for in words. (routes_chat drops any block anyway.)
-        parts.append("Nesta conversa você NÃO propõe mudanças de arquivo (EDIT, DELETE) nem comandos (COMMAND, RUN): o conteúdo vai para os arquivos só quando o usuário pedir para construir ou escrever.")
+        # Fluid conversation (intent.py): talking and planning never touch the files (only a build the
+        # user asked for in words does; routes_chat drops file blocks anyway). Commands, when the
+        # terminal is on, go by their level (destructive.py): harmless ones run, the rest is approved.
+        parts.append("Nesta conversa você NÃO propõe mudanças de arquivo (EDIT, DELETE): o conteúdo vai para os arquivos só quando o usuário pedir para construir ou escrever.")
+        parts.append(FLUID_COMMANDS if terminal else "Nesta conversa você também não propõe comandos de terminal. Nunca diga que precisa de aprovação para algo que não existe.")
     elif has_project:
         if engine == "build" and not terminal:
             parts.append("Neste modo você NÃO propõe COMMAND nem RUN: só mudanças de arquivo.")
@@ -314,6 +316,16 @@ Para perguntar, termine a resposta com UM bloco (no máximo um por resposta), de
   "options": [{{"label": "opção curta", "description": "o que muda se escolher esta"}}]}}]}}
 <<<END>>>
 Regras: de 1 a 3 perguntas; de 2 a 4 opções cada, diferentes de verdade entre si; "multiple": true só quando faz sentido escolher várias. O usuário sempre pode escrever outra resposta. Não pergunte o que dá para decidir sozinha nem o que ele já disse. Depois do bloco não escreva mais nada: a resposta dele vem na próxima mensagem. Quando perguntar, não proponha mudanças de arquivo na mesma resposta."""
+
+
+FLUID_COMMANDS = """COMANDOS: quando ajudar (olhar o projeto, instalar, rodar o app), proponha UM comando por bloco, sem operadores de shell (| ; > &):
+<<<HARNESS:COMMAND>>>
+comando único (ex.: ls -la, npm install)
+<<<END>>>
+<<<HARNESS:RUN>>>
+servidor de longa duração que escuta na porta {PORT} (ex.: npm run dev -- --port {PORT})
+<<<END>>>
+Os simples (ls, cat, mkdir, git status) rodam sozinhos; os outros esperam o usuário aprovar numa janela; os destrutivos (rm, mv, git reset…) sempre esperam. Só diga que algo espera aprovação se você propôs o bloco; o resultado de um comando você vê na mensagem seguinte."""
 
 
 FLUID_CHAT = """CONVERSA FLUIDA: aqui você conversa e planeja junto com o usuário, não entrega. Planejar faz parte da conversa: quando ele quiser, organize o plano em passos numerados no próprio texto (sem blocos nem cartões). Não escreva nesta conversa o conteúdo final do projeto (capítulos, cenas, código, arquivos inteiros): comente, sugira caminhos, ajude a pensar, mostre no máximo um trecho curto de exemplo. Quando o usuário quiser o conteúdo pronto, ele pede com as palavras dele ("constrói", "escreve o capítulo 1", "cria as fichas") e o app passa você para construir, que é onde o conteúdo vai para os arquivos. Se ele disser que vai guiar (o plot, o rumo, as decisões), siga o ritmo dele: responda ao que ele trouxe e espere o próximo passo, sem adiantar a história nem decidir por ele. Não termine toda resposta com pergunta: pergunte só quando a resposta dele mudar o rumo."""

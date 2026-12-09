@@ -1,7 +1,13 @@
-"""Destructive commands: what never runs without the user looking at it — not by "Permitir sempre",
-not inside a build. The answer is the reason, in the user's words, shown on the approval.
+"""How careful a command needs to be, in three levels (command_level):
 
-On purpose it errs on the careful side: a false alarm costs one tap, a miss can cost a project."""
+    free    only looks, or makes something new (ls, cd, cat, mkdir, git status): runs by itself
+    ask     installs, runs, changes or goes online (npm install, git commit, anything unknown):
+            the user approves; "Permitir sempre" works
+    danger  destroys or can't be undone (rm, mv, sudo, git reset --hard, > file…): always the user,
+            with the reason shown, never "Permitir sempre"
+
+A line with several commands ("ls && rm x") takes the highest level. On purpose it errs on the
+careful side: a false alarm costs one tap, a miss can cost a project."""
 import re
 from typing import Optional
 
@@ -40,3 +46,38 @@ def destructive(command: str) -> Optional[str]:
                 if rx.search(part):
                     return why
     return None
+
+
+# Commands that only look, or create something new without touching what exists.
+FREE = {"ls", "cd", "pwd", "cat", "head", "tail", "less", "more", "grep", "rg", "find", "tree", "wc", "du", "df", "file", "stat",
+        "which", "whereis", "type", "echo", "printf", "date", "whoami", "uname", "printenv", "sort", "uniq", "diff",
+        "basename", "dirname", "realpath", "mkdir", "touch", "true"}
+FREE_GIT = re.compile(r"^git\s+(status|diff|log|show|blame|branch(\s+(-a|-r|--list|-v+))*\s*$|remote(\s+-v)?\s*$|rev-parse|ls-files|describe|tag\s*$)")
+VERSION = re.compile(r"^\S+\s+(-v|-V|--version|version)\s*$")
+
+
+def _pieces(line: str) -> list[str]:
+    out = []
+    for piece in SPLIT.split(line):
+        for part in piece.split("|"):
+            part = re.sub(r"^(\w+=\S*\s+)+", "", part.strip())
+            if part:
+                out.append(part)
+    return out
+
+
+def command_level(command: str) -> tuple[str, str]:
+    """(level, reason): "free", "ask" or "danger"; the reason is said only for danger."""
+    why = destructive(command)
+    if why:
+        return "danger", why
+    line = (command or "").strip()
+    # A command hidden inside another ($(…), `…`, find -exec) is never free.
+    if not line or re.search(r"\$\(|`|<\(|\s-(exec|execdir|ok|okdir)\b", line):
+        return "ask", ""
+    parts = _pieces(line)
+    for part in parts:
+        word = part.split()[0]
+        if not (word in FREE or FREE_GIT.match(part) or VERSION.match(part)):
+            return "ask", ""
+    return "free", ""

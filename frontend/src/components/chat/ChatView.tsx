@@ -18,6 +18,7 @@ import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import { FluidAsk } from "./FluidAsk";
+import { FluidApproval } from "./FluidApproval";
 import { fluidOn, useFluid, usePen, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
@@ -238,7 +239,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           if (ev.actions.length) {
             bumpActions();
             const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
-            if (waiting) toast.message(`${waiting} ação(ões) aguardando aprovação`);
+            if (waiting && !(fluidOn() && !compact)) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
           }
         }
       }, ctrl.signal);
@@ -344,6 +345,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const penPref = usePen();
   const [penArmed, setPenArmed] = useState(false);
   const autoBuild = useRef(false);
+  const buildTurn = useRef(false);  // a fluid build was sent: once it's done and nothing waits, back to talking
   const [autoPlan, setAutoPlan] = useState<Message | null>(null);
   const [ask, setAsk] = useState<{ text: string; attachments: string[]; it: Intent } | null>(null);
   useEffect(() => {
@@ -372,6 +374,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         }
       }
       goTo("build", action);
+      buildTurn.current = true;
       return send(text, { attachments, mode: "build", mode_id: action, approved_plan: it.plan_id ?? undefined });
     }
     if (it.intent === "undo" && it.build_id) {
@@ -413,6 +416,21 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     return dispatch(text, attachments, it);
   };
   const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid }), [plan, fluid]);
+  // A fluid build is over once nothing waits for the user any more: back to talking.
+  useEffect(() => {
+    if (!fluid || busy || !buildTurn.current || waitingCount.current) return;
+    buildTurn.current = false;
+    goTo("chat", keyOf("chat"));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fluid, busy, actions]);
+  // What waits for the user in this conversation, oldest first: one floating approval at a time.
+  const waiting = useMemo(() => {
+    if (!fluid) return [];
+    const ids = new Set(messages.flatMap((m) => m.action_ids || []));
+    return Object.values(actions).filter((a) => a.status === "pending" && ids.has(a.id)).sort((x, y) => x.created_at.localeCompare(y.created_at));
+  }, [fluid, messages, actions]);
+  const waitingCount = useRef(0);
+  waitingCount.current = waiting.length;
   const answerAsk = (o: IntentOption) => {
     if (!ask) return;
     const { text, attachments, it } = ask;
@@ -488,6 +506,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
+            {!ask && !busy && waiting.length > 0 && <FluidApproval key={waiting[0].id} action={waiting[0]} index={0} total={waiting.length} onDone={onAction} />}
             {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
             <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>

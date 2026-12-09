@@ -262,7 +262,9 @@ class Action(BaseDocument):
     status: str = "pending"
     result: str = ""
     origin: str = "ai"
-    auto: str = ""  # ran without asking: "plan" (a file of the approved plan) or "always" (an allowed command)
+    auto: str = ""  # ran without asking: "plan" (a file of the approved plan), "always" (an allowed command) or "free" (a harmless one)
+    level: str = ""  # commands and deletes (destructive.py): "free", "ask" or "danger"
+    danger: str = ""  # why a "danger" one needs a careful look (shown on the approval)
     created_at: str = Field(default_factory=now_iso)
     resolved_at: Optional[str] = None
 

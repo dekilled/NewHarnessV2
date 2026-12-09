@@ -26,6 +26,7 @@ import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
+from destructive import command_level
 from prompts import DEEP_RE, SCREEN_CONTEXT, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
@@ -273,11 +274,15 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
     allowed = set(project.allowed_commands)
     out = []
     for d in actions:
-        in_plan = d["type"] in ("edit", "delete") and (asked or modes.plan_match(paths, d["path"], project.folder) is not None)
-        go = d["status"] == "pending" and (in_plan or (d["type"] == "command" and d["command"] in allowed))
+        # A build asked for in words writes its files; deleting one still waits for the user (destructive).
+        in_plan = (d["type"] == "edit" and asked) or (d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"], project.folder) is not None)
+        free = d["type"] == "command" and d.get("level") == "free"
+        # "Permitir sempre" never covers a destructive command (checked now: older allowances included).
+        always = d["type"] == "command" and d["command"] in allowed and command_level(d["command"])[0] != "danger"
+        go = d["status"] == "pending" and (in_plan or free or always)
         if go:
             a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
-            a.auto = "always" if a.type == "command" else "plan"
+            a.auto = "free" if free else "always" if a.type == "command" else "plan"
             await db.actions.update_one({"_id": oid(a.id)}, {"$set": {"auto": a.auto}})
             await execute_action(a, project)
             d = a.out()
@@ -304,6 +309,12 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
         if kinds is not None and kind not in kinds:
             continue  # the mode doesn't touch this (e.g. no terminal in "História")
         a = Action(project_id=project.id, session_id=session_id, message_id=message_id, type=kind)
+        if kind in ("command", "run"):
+            a.level, a.danger = command_level(body.strip())
+            if kind == "run" and a.level == "free":
+                a.level = "ask"  # starting a server is never silent
+        elif kind == "delete":
+            a.level, a.danger = "danger", "apaga um arquivo do projeto"
         try:
             if kind in ("edit", "delete"):
                 a.path = modes.clean_path(path)
@@ -720,8 +731,10 @@ async def chat(sid: str, body: ChatIn):
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
         talk_only = body.fluid and mode not in ("build", "workspace")
         fluid_build = bool(body.fluid and mode == "build" and project and not plan_msg)  # the user's words were the approval
+        talk_kinds = ({"command", "run"} & modes.allowed_kinds(recipe, mode_def)) if (talk_only and recipe) else set()
         if project and talk_only:
-            text = ACTION_RE.sub("", text).strip()
+            # Files never; commands only when the terminal is on (they go by level, destructive.py).
+            text = ACTION_RE.sub(lambda m: m.group(0) if m.group(1).lower() in talk_kinds else "", text).strip()
         am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
@@ -730,8 +743,8 @@ async def chat(sid: str, body: ChatIn):
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
-        if project and not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)):
-            actions = await _create_actions(project, sid, am.id, text, modes.allowed_kinds(recipe, mode_def) if recipe else None)
+        if project and (talk_kinds or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
+            actions = await _create_actions(project, sid, am.id, text, talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None)
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).

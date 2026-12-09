@@ -5,7 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from destructive import destructive  # noqa: E402
+from destructive import command_level, destructive  # noqa: E402
 
 
 @pytest.mark.parametrize("cmd", [
@@ -31,3 +31,23 @@ def test_safe(cmd):
 def test_overwriting_dev_null_still_flagged_on_purpose():
     # "> arquivo" is flagged even for /dev/null: careful side, one tap.
     assert destructive("node server.js > /dev/null") is not None
+
+
+@pytest.mark.parametrize("cmd", ["ls -la", "cd src", "mkdir -p src/components", "cat package.json | head -20", "git status",
+                                 "git log --oneline -5", "node -v", "npm --version", "find . -name '*.ts'", "pwd && ls", "touch notas.md"])
+def test_free(cmd):
+    assert command_level(cmd) == ("free", "")
+
+
+@pytest.mark.parametrize("cmd", ["npm install", "npm run dev", "pip install flask", "python app.py", "git commit -m x",
+                                 "git add .", "cp a b", "curl -O https://x/y.zip", "ls && npm install", "make", "git branch nova",
+                                 "env node server.js", "echo $(whoami)", "find . -exec cat {} +", "ls `pwd`"])
+def test_ask(cmd):
+    assert command_level(cmd) == ("ask", "")
+
+
+@pytest.mark.parametrize("cmd", ["ls && rm -rf x", "rm notas.md", "git reset --hard", "mkdir x && sudo chown -R u x", "echo x > a.txt",
+                                 "find . -delete", "git branch -D velha"])
+def test_danger_wins(cmd):
+    level, why = command_level(cmd)
+    assert level == "danger" and why
