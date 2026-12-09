@@ -14,6 +14,7 @@ import { GitHubSection } from "@/components/settings/GitHubSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 import { RemindersSection } from "@/components/settings/RemindersSection";
 import { DevicesSection } from "@/components/settings/DevicesSection";
+import { AdvancedSection } from "@/components/settings/AdvancedSection";
 
 const TABS = [
   { key: "appearance", label: "Aparência", el: <AppearanceSection /> },
@@ -29,6 +30,7 @@ const TABS = [
   { key: "github", label: "GitHub", el: <GitHubSection /> },
   { key: "account", label: "Conta", el: <AccountSection /> },
   { key: "backup", label: "Backup", el: <BackupSection /> },
+  { key: "advanced", label: "Avançado", el: <AdvancedSection /> },
 ];
 
 export default function SettingsPage() {
