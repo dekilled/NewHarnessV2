@@ -17,7 +17,7 @@ API = f"{BASE_URL}/api"
 @pytest.mark.parametrize("text", [
     "Perfeito, pode construir.", "constrói isso", "Pode implementar", "mãos à obra", "manda ver",
     "aplica o plano", "executa o plano", "Bora construir!", "pode codar",
-    "eu te guio no plot, escreve o capítulo 1", "pode escrever o primeiro capítulo", "escreve a cena da taverna",
+    "eu te guio no plot, escreve o capítulo 1", "cria as fichas dos personagens", "monta a página de preços", "pode escrever o primeiro capítulo", "escreve a cena da taverna",
 ])
 def test_explicit_build(text):
     assert classify(text) == "build"
@@ -26,7 +26,7 @@ def test_explicit_build(text):
 @pytest.mark.parametrize("text", [
     "Ainda não constrói, quero pensar mais", "não mexe nos arquivos", "sem implementar por enquanto",
     "Como você construiria isso?", "o que acha de construir um castelo no jogo?",
-    "como você escreveria o capítulo 1?", "ainda não escreve o capítulo, eu te guio",
+    "como você escreveria o capítulo 1?", "o que acha de criar as fichas depois?", "ainda não escreve o capítulo, eu te guio",
 ])
 def test_never_builds_without_a_clear_ask(text):
     # Questions about building and negations are talk (or planning), never a green light.
@@ -107,11 +107,13 @@ def test_outside_a_project_it_only_talks(api):
 
 
 def test_in_a_project(api, project):
-    assert decide(api, "vamos planejar o hero", project_id=project["id"])["intent"] == "plan"
-    # Build without a plan yet: plan first, then build (the user already asked to build).
-    assert decide(api, "pode construir", project_id=project["id"])["intent"] == "plan_build"
-    ask = decide(api, "bora?", project_id=project["id"])
-    assert ask["intent"] == "ask" and [o["key"] for o in ask["question"]["options"]] == ["plan", "build", "chat"]
-    # "pode fazer" with no plan waiting: nothing to build, just talk.
-    assert decide(api, "pode fazer", project_id=project["id"])["intent"] == "chat"
+    # Planning is part of the talk: it stays in the Chat.
+    assert decide(api, "vamos planejar o hero", project_id=project["id"])["intent"] == "chat"
+    # Build: straight to the build action, the user's words being the approval.
+    b = decide(api, "pode construir", project_id=project["id"])
+    assert b["intent"] == "build" and b["action"] and not b.get("plan_id")
+    for eager in ("bora?", "pode fazer"):
+        ask = decide(api, eager, project_id=project["id"])
+        assert ask["intent"] == "ask" and [o["key"] for o in ask["question"]["options"]] == ["chat", "build"]
     assert decide(api, "o que acha do layout?", project_id=project["id"])["intent"] == "chat"
+    assert decide(api, "desfaz isso", project_id=project["id"])["intent"] == "chat"  # nothing built yet

@@ -264,15 +264,16 @@ def _tool_note(m: dict) -> str:
     return "\n".join(out)
 
 
-async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict]) -> list[dict]:
-    """What runs without asking: the files of an approved plan, and the commands the user allowed
-    for good in this project ("Permitir sempre"). Everything else stays pending as before."""
+async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict], asked: bool = False) -> list[dict]:
+    """What runs without asking: the files of an approved plan (or, asked: every file of a build the
+    user asked for in words, fluid conversation), and the commands the user allowed for good in this
+    project ("Permitir sempre"). Everything else stays pending as before."""
     from routes_projects import execute_action
     paths = modes.plan_files((plan_msg or {}).get("plan_doc") or {})
     allowed = set(project.allowed_commands)
     out = []
     for d in actions:
-        in_plan = d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"], project.folder) is not None
+        in_plan = d["type"] in ("edit", "delete") and (asked or modes.plan_match(paths, d["path"], project.folder) is not None)
         go = d["status"] == "pending" and (in_plan or (d["type"] == "command" and d["command"] in allowed))
         if go:
             a = Action.from_mongo(await db.actions.find_one({"_id": oid(d["id"])}))
@@ -718,6 +719,7 @@ async def chat(sid: str, body: ChatIn):
                 plan_doc = None  # questions come before the plan, never with it
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
         talk_only = body.fluid and mode not in ("build", "workspace")
+        fluid_build = bool(body.fluid and mode == "build" and project and not plan_msg)  # the user's words were the approval
         if project and talk_only:
             text = ACTION_RE.sub("", text).strip()
         am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
@@ -733,11 +735,16 @@ async def chat(sid: str, body: ChatIn):
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).
-                actions = await _auto_apply(project, actions, plan_msg)
+                actions = await _auto_apply(project, actions, plan_msg, asked=fluid_build)
                 am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
         if plan_msg:
             am.build = await _record_build(plan_msg, actions, project.folder)
+            await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
+        elif fluid_build and any(a["type"] in ("edit", "delete") for a in actions):
+            # A build asked for in words, no plan: what it wrote, undone with this message ("desfaz isso").
+            am.build = {"plan_id": am.id, "title": "", "applied": [a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed"],
+                        "outside": [], "missing": []}
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))
         yield sse({"type": "done", "message": am.out(), "actions": actions})

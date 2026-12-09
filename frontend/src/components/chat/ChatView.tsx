@@ -18,7 +18,7 @@ import { Composer, IMAGE_CMD } from "./Composer";
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import { FluidAsk } from "./FluidAsk";
-import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
+import { fluidOn, useFluid, usePen, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
@@ -341,6 +341,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
   const fluidPref = useFluid();
   const fluid = fluidPref && !compact && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
+  const penPref = usePen();
+  const [penArmed, setPenArmed] = useState(false);
   const autoBuild = useRef(false);
   const [autoPlan, setAutoPlan] = useState<Message | null>(null);
   const [ask, setAsk] = useState<{ text: string; attachments: string[]; it: Intent } | null>(null);
@@ -394,6 +396,11 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const fluidSend = async (text: string, attachments: string[]) => {
     setAsk(null);
     if (!fluid || IMAGE_CMD.test(text)) return send(text, { attachments });
+    if (penArmed && penPref) {
+      // The pen was armed: this message builds, whatever the words.
+      setPenArmed(false);
+      return dispatch(text, attachments, { intent: "build", action: keyOf("build") });
+    }
     let it: Intent;
     try {
       ({ data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id }));
@@ -409,8 +416,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const answerAsk = (o: IntentOption) => {
     if (!ask) return;
     const { text, attachments, it } = ask;
-    if (o.key === "build") dispatch(text, attachments, it.plan_id ? { intent: "build", action: keyOf("build"), plan_id: it.plan_id } : { intent: "plan_build", action: keyOf("plan") });
-    else dispatch(text, attachments, { intent: o.key, action: keyOf(o.key) });
+    if (o.key === "build") dispatch(text, attachments, { intent: "build", action: keyOf("build"), plan_id: it.plan_id });
+    else dispatch(text, attachments, { intent: "chat", action: keyOf("chat") });
   };
 
   // Stable callbacks: the messages are memoized (MessageItem) and only redraw when their own props change.
@@ -482,7 +489,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
             {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
-            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

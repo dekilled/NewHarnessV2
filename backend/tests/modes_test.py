@@ -178,6 +178,19 @@ def test_fluid_chat_never_touches_files(api, project):
     assert done["message"]["content"] == "Criando a ficha:\n\nPronto."
 
 
+def test_fluid_build_writes_and_undoes(api, project):
+    """Fluid conversation: a build asked for in words (no plan card) writes its files right away,
+    records them on the answer, and "desfaz isso" (POST /plans/{id}/undo) puts them back."""
+    sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "build"}).json()["id"]
+    _, done = chat(api, sid, 'ECOA:Criei a ficha.\n<<<HARNESS:EDIT path="fichas/aiko.md">>>\n# Aiko\n<<<END>>>', mode="build", mode_id="build", fluid=True)
+    if not done["actions"]:
+        pytest.skip("o provider não devolveu o bloco")
+    a = done["actions"][0]
+    assert a["status"] == "executed" and done["message"]["build"]["applied"] == ["fichas/aiko.md"]
+    r = api.post(f"{API}/plans/{done['message']['id']}/undo")
+    assert r.status_code == 200 and r.json()["actions"][0]["status"] == "reverted"
+
+
 def test_new_project_with_a_mode(api):
     h = api.post(f"{API}/modes/templates/ideias").json()
     p = api.post(f"{API}/projects", json={"name": "Com modo", "folder": f"modes-new-{uuid.uuid4().hex[:6]}", "mode": h["key"]}).json()

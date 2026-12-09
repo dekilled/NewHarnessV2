@@ -1,5 +1,5 @@
 import { PointerEvent, useRef, useState, useEffect } from "react";
-import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, PenLine, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -161,13 +161,15 @@ type ComposerProps = {
   onSend: (t: string, attachments: string[]) => void; onStop?: () => void; onVoice?: () => void; busy: boolean; useRag: boolean; setUseRag: (v: boolean) => void;
   /** The file open in the Workspace that goes along with this message (Build), and how to leave it out. */
   file?: string | null; onDropFile?: () => void;
+  /** Fluid conversation's pen: armed, the next message is a build (lib/fluid.ts). */
+  pen?: { armed: boolean; onToggle: () => void };
   /** Text to start the box with ("Pedir ajuste"): a new n puts it there and focuses. */
   seed?: { text: string; n: number };
   /** A narrow panel (the Workspace's chat on the PC): fewer labels. */
   compact?: boolean;
 };
 
-export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, file, onDropFile, seed, compact = false }: ComposerProps) => {
+export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, file, onDropFile, seed, compact = false, pen }: ComposerProps) => {
   const { mode: chosen, activeProject, skills, settings, projectMode, recipes, wsAction } = useApp();
   // In the Workspace its chat's action decides (Planner plans there too).
   const mode = chosen === "workspace" ? recipes.find((r) => r.key === wsAction)?.engine ?? "workspace" : chosen;
@@ -364,6 +366,13 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             </button>
           )}
           <span className="flex-1" />
+          {pen && (
+            <button data-testid="composer-pen-btn" onClick={pen.onToggle} aria-pressed={pen.armed}
+              aria-label={pen.armed ? "Caneta armada: a próxima mensagem constrói" : "Construir com a próxima mensagem"} title={pen.armed ? "A próxima mensagem constrói (toque para desarmar)" : "Construir com a próxima mensagem"}
+              className={`${icon} transition-colors ${pen.armed ? "bg-brand2-500/20 text-brand2-300 ring-1 ring-inset ring-brand2-500/50" : "text-fg-muted hover:text-fg-strong hover:bg-surface-raised"}`}>
+              <PenLine className="w-[18px] h-[18px]" />
+            </button>
+          )}
           {(voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && settings?.voice.server_stt)) && (
             <button data-testid="composer-mic-btn" data-state={rec.state} onClick={toggleMic} disabled={rec.state === "transcribing"}
               aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"} title={rec.state === "recording" ? "Parar e transcrever" : "Falar (voz → texto)"}

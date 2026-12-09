@@ -1,16 +1,17 @@
-"""Fluid conversation (Beta): one chat where the user just talks — "vamos planejar", "pode construir",
-"desfaz isso" — and the turn goes to the right action of the project's mode (modes.py) by itself.
+"""Fluid conversation (Beta): one chat where the user talks and plans with Emma, and says when to
+build — "constrói", "escreve o capítulo 1", "desfaz isso". Two postures, not three tabs.
 
-The gate reads ONLY the user's message, never the model's: Emma can't promote herself to building.
+The gate reads ONLY the user's message, never the model's: Emma can't promote herself to building
+(and outside a build she can't touch files at all: routes_chat drops file and command blocks).
 It is plain rules on purpose (no model call): what unlocks building is predictable and tested.
 
-    chat   talking (the default; anything not clearly asking for more)
-    plan   the user asks for a plan
-    build  the user asks to build: the pending plan is approved and built; without one, the Planner
-           plans first and the page builds it right after (the user already asked to build)
-    undo   "desfaz isso": the last construction goes back (POST /plans/{id}/undo)
-    continue "continua": a construction that stopped halfway goes on with the files still missing
-    ask    "bora?" with something to do: the page asks what they mean (plan, build or keep talking)
+    chat     talking and planning together (the default; "vamos planejar" stays here, as text)
+    build    the user asks to build: the build action writes the files right away, the user's words
+             being the approval (an older pending plan card, if any, is the one built)
+    undo     "desfaz isso": the last construction goes back (POST /plans/{id}/undo)
+    continue "continua": a plan's construction that stopped halfway goes on with the missing files
+    ask      "bora?", "pode fazer": eager, but for what? The page asks: keep talking or build
+The pen (lib/fluid.ts) skips the gate: a message sent with it armed is a build.
 """
 import re
 import unicodedata
@@ -39,7 +40,8 @@ BUILD = re.compile(
     r"|\b(pode|podes|bora|vamos|ja|agora|entao|quero que (voce )?)\s?(ja |agora |entao )?(construir|constroi|implementar|codar|codificar|programar|aplicar|executar)\b"
     r"|\b(maos a obra|manda ver|poe a mao na massa|aplica (o plano|isso|as mudancas|as alteracoes)|executa (o plano|isso))\b"
     # Writing projects: "escreve o capítulo 1", "pode escrever a cena" (the deliverable goes to the files).
-    r"|\b(escreve|escreva|escrever|redige|redija|redigir)( ai| agora| ja)? (o|a|os|as|um|uma|esse|essa|este|esta)( primeir[oa]| proxim[oa]| nov[oa])? (capitulo|capitulos|cena|cenas|historia|conto|roteiro|texto|prologo|epilogo|arquivo|arquivos)\b")
+    r"|\b(escreve|escreva|escrever|redige|redija|redigir)( ai| agora| ja)? (o|a|os|as|um|uma|esse|essa|este|esta)( primeir[oa]| proxim[oa]| nov[oa])? (capitulo|capitulos|cena|cenas|historia|conto|roteiro|texto|prologo|epilogo|arquivo|arquivos)\b"
+    r"|\b(cria|crie|criar|gera|gere|gerar|monta|monte)( ai| agora| ja)? (o|a|os|as|um|uma)( primeir[oa]| nov[oa])? (ficha|fichas|arquivo|arquivos|pasta|capitulo|capitulos|componente|componentes|pagina|paginas|tela|telas)\b")
 # A question about building ("como você construiria?", "será que dá pra implementar?") is talk.
 QUESTION_START = re.compile(r"^(como|o que|oque|qual|quais|por que|porque|sera|voce acha|vc acha|quando|onde|da pra|daria pra|seria)\b")
 # "Go ahead" said briefly: builds only an existing plan.
@@ -82,9 +84,8 @@ class IntentIn(BaseModel):
 QUESTION = {
     "text": "Pra quê, amor?",
     "options": [
-        {"key": "plan", "label": "Só fechar o plano", "desc": "Escrevo os passos aqui na conversa, sem mexer em arquivo."},
-        {"key": "build", "label": "Já construir", "desc": "Mexo nos arquivos do projeto."},
-        {"key": "chat", "label": "Continuar conversando", "desc": "Ainda tem coisa pra decidir antes."},
+        {"key": "chat", "label": "Continuar conversando", "desc": "A gente pensa e planeja mais aqui, sem mexer em arquivo."},
+        {"key": "build", "label": "Construir", "desc": "Mexo nos arquivos do projeto agora."},
     ],
 }
 
@@ -104,7 +105,7 @@ async def decide(content: str, session_id: Optional[str], project_id: Optional[s
     out = {"intent": "chat", "action": keys.get("chat"), "kind": classify(content)}
     kind = out["kind"]
     # Planning and building happen inside a project whose mode has those actions; elsewhere, talk.
-    can_plan, can_build = bool(project_id and keys.get("plan")), bool(project_id and keys.get("build"))
+    can_build = bool(project_id and keys.get("build"))
     pending = await _latest(session_id, {"plan_doc_status": "proposed"})
     if kind == "undo":
         last = await _latest(session_id, {"build": {"$ne": None}})
@@ -118,16 +119,10 @@ async def decide(content: str, session_id: Optional[str], project_id: Optional[s
             return {**out, "intent": "continue", "action": keys["build"], "plan_id": b["plan_id"], "build_id": str(last["_id"]), "missing": b["missing"]}
         return out
     if kind == "build" and can_build:
-        if pending:
-            return {**out, "intent": "build", "action": keys["build"], "plan_id": str(pending["_id"])}
-        if can_plan:
-            return {**out, "intent": "plan_build", "action": keys["plan"]}
-        return {**out, "intent": "build", "action": keys["build"]}
+        return {**out, "intent": "build", "action": keys["build"], "plan_id": str(pending["_id"]) if pending else None}
     if kind == "go" and can_build and pending:
         return {**out, "intent": "build", "action": keys["build"], "plan_id": str(pending["_id"])}
-    if kind == "plan" and can_plan:
-        return {**out, "intent": "plan", "action": keys["plan"]}
-    if kind in ("ambig", "go") and can_build and (pending or kind == "ambig"):
+    if kind in ("ambig", "go") and can_build:
         return {**out, "intent": "ask", "question": QUESTION, "plan_id": str(pending["_id"]) if pending else None}
     return out
 
