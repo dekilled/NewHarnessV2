@@ -44,6 +44,7 @@ class SessionIn(BaseModel):
 
 class SessionPatch(BaseModel):
     title: Optional[str] = None
+    pinned: Optional[bool] = None
     mode: Optional[str] = None
     system_prompt: Optional[str] = None
 

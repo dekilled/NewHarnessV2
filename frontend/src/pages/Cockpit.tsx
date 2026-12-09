@@ -29,7 +29,8 @@ const DesktopShell = () => {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-72 z-0 transition-[background] duration-700" style={{ background: `radial-gradient(50% 100% at 35% 0%, ${m.hex}14, transparent)` }} data-testid="mode-tint" />
       <TopBar />
       <div className="relative z-10 flex flex-1 min-h-0">
-        {panels.left ? <LeftSidebar /> : <IconRail />}
+        <IconRail />
+        {panels.left && <LeftSidebar />}
         <ResizablePanelGroup direction="vertical" autoSaveId="lumna.main" className="flex-1 min-w-0">
           <ResizablePanel id="main" order={1} defaultSize={panels.bottom ? 72 : 100} minSize={30}>
             <div className="flex h-full min-h-0">

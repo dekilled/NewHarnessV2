@@ -68,6 +68,7 @@ export interface Session {
   id: string;
   project_id: string | null;
   title: string;
+  pinned?: boolean;
   mode: Mode;
   mode_id?: string | null;
   system_prompt: string;

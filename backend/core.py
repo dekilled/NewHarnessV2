@@ -186,6 +186,7 @@ class Session(BaseDocument):
     project_id: Optional[str] = None
     nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     title: str = "Nova sessão"
+    pinned: bool = False  # a favorite: on top of the sidebar's Chat tab
     mode: str = "chat"
     mode_id: Optional[str] = None  # the recipe (modes.py) the last turn used, when the page named one
     system_prompt: str = ""

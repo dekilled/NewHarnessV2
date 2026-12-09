@@ -13,6 +13,7 @@ import { ModeSwitcher } from "@/components/shell/ModeSwitcher";
 import { ChatView } from "@/components/chat/ChatView";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
 import { SidebarTabs } from "@/components/shell/LeftSidebar";
+import { onSeedChat } from "@/lib/seed";
 import { MobileWorkspace } from "./MobileWorkspace";
 import { Crystal, Wordmark } from "@/components/common/Brand";
 import { MobileTerminal } from "./MobileTerminal";
@@ -65,6 +66,7 @@ export const MobileShell = () => {
   const { activeProject, mode, pendingCount, activeSessionId, queuedPrompt, setPaletteOpen, focusMessageId } = useApp();
   const { logout } = useAuth();
   const [tab, setTab] = useState("chat");
+  useEffect(() => onSeedChat(() => setTab("chat")), []);  // "Levar pro chat" from the Lembretes tab
   // The chat composer's handle can hide the tab bar to give the conversation more room.
   // "Esconder a barra de abas no Chat" (Aparência): it starts hidden, and hides again each time the Chat comes back.
   const [navHidden, setNavHidden] = useState(autoHideNav);
