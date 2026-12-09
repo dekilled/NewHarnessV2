@@ -306,8 +306,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          {isMobile ? (
-            // Small screens: one + menu for camera, attachments and skills
+          {isMobile || compact ? (
+            // Small screens and the Workspace's narrow chat: one + menu for camera, attachments and skills
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button data-testid="composer-plus-btn" aria-label="Adicionar" title="Câmera, anexos e skills" className={`${icon} text-fg-soft hover:text-fg-strong hover:bg-surface-raised data-[state=open]:bg-surface-raised`}>

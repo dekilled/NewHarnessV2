@@ -186,7 +186,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, fluid: fluidOn() && !compact,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, fluid: fluidOn(),
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -240,7 +240,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           if (ev.actions.length) {
             bumpActions();
             const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
-            if (waiting && !(fluidOn() && !compact)) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
+            if (waiting && !fluidOn()) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
           }
         }
       }, ctrl.signal);
@@ -342,7 +342,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // ---------- fluid conversation (lib/fluid.ts, backend/intent.py) ----------
   // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
   const fluidPref = useFluid();
-  const fluid = fluidPref && !compact && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
+  const fluid = fluidPref && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
   const penPref = usePen();
   const [penArmed, setPenArmed] = useState(false);
   const autoBuild = useRef(false);
@@ -376,7 +376,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       }
       goTo("build", action);
       buildTurn.current = true;
-      return send(text, { attachments, mode: "build", mode_id: action, approved_plan: it.plan_id ?? undefined });
+      return send(text, { attachments, mode: compact ? "workspace" : "build", mode_id: action, approved_plan: it.plan_id ?? undefined });
     }
     if (it.intent === "undo" && it.build_id) {
       try {
@@ -475,8 +475,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
       <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-line/80">
         <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} />
-        <span className={`text-[13px] text-fg-soft truncate ${compact && recipes.length > 1 ? "hidden" : ""}`} data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
-        {compact && recipes.length > 1 && (
+        <span className={`text-[13px] text-fg-soft truncate ${compact && recipes.length > 1 && !fluid ? "hidden" : ""}`} data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
+        {compact && recipes.length > 1 && !fluid && (
           // The Workspace's chat: the whole mode, its actions in a small switcher.
           <nav className="ml-auto flex items-center gap-0.5 p-0.5 rounded-md border border-line bg-surface-sunken/70" data-testid="ws-action-switcher">
             {recipes.map((r) => {
@@ -500,7 +500,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-4 md:px-8 lg:px-14"} py-6 md:py-8`} data-testid="chat-messages">
         {messages.length === 0 ? (
-          compact ? <div className="text-xs text-fg-subtle">As ações do modo, aqui do lado do editor: o arquivo aberto vai junto em cada mensagem.</div> : <ModeBanner onPick={(t) => send(t)} />
+          compact ? <div className="text-xs text-fg-subtle">{fluid ? "O arquivo aberto vai junto em cada mensagem. É só conversar, e pedir quando quiser mexer: “constrói”, “muda esse botão”, “desfaz isso”." : "As ações do modo, aqui do lado do editor: o arquivo aberto vai junto em cada mensagem."}</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (

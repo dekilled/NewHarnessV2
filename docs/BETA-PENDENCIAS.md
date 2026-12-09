@@ -9,8 +9,8 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
   Estudo, Ideias) muda o foco e a persona; pensar em diferenças reais de comportamento entre eles.
 - **Janelas de criação/configuração de projeto.** Os diálogos de novo projeto e de configurar
   projeto têm campos que fazem pouco sentido para o uso de hoje; repensar o que pedir e quando.
-- **Chat do Workspace** ainda mostra as abas Chat / Planner / Build: levar a conversa fluida
-  para lá também.
+- **Bolhas do chat**: esconder o tipo de ação ("VOCÊ · BUILD", "coder · modelo"), deixar
+  menos explícito mas ainda sinalizado, como na maquete da conversa fluida.
 - **Topo do celular** ainda tem os atalhos antigos (Modos, Comandos, Ajustes): lá não há trilho
   lateral; decidir onde eles moram no celular.
 
@@ -18,6 +18,7 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 1. Preview instala as dependências ("Instalar e rodar"), a Emma propõe o install antes do RUN: feito.
 2. Preview e dependências também no perfil Full: feito.
+3. Conversa fluida também no chat do Workspace (sem as abas; o + junta anexo e Skills): feito.
 
 ## Pacotes já fechados
 

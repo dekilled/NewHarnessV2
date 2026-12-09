@@ -734,7 +734,7 @@ async def chat(sid: str, body: ChatIn):
                 plan_doc = None  # questions come before the plan, never with it
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
         talk_only = body.fluid and mode not in ("build", "workspace")
-        fluid_build = bool(body.fluid and mode == "build" and project and not plan_msg)  # the user's words were the approval
+        fluid_build = bool(body.fluid and mode in ("build", "workspace") and project and not plan_msg)  # the user's words were the approval
         talk_kinds = ({"command", "run"} & modes.allowed_kinds(recipe, mode_def)) if (talk_only and recipe) else set()
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
