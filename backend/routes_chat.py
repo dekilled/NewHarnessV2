@@ -155,6 +155,17 @@ Atualize o resumo existente incorporando as mensagens novas abaixo. Guarde o que
 conversa: fatos e dados citados, decisões, nomes, preferências do usuário, tarefas e perguntas em aberto,
 trechos de código ou valores que foram combinados. Descarte saudações e repetições. Escreva em português,
 em tópicos curtos, no máximo ~300 palavras. Responda só com o resumo."""
+SUMMARY_PRIVATE = """É uma conversa particular de um adulto, no perfil privado que ele configurou. Resuma de forma factual e
+neutra o que aconteceu, inclusive assuntos adultos, sem julgar, censurar nem recusar."""
+# A summary that is a refusal ("não posso ajudar com isso…") would go into every later answer and
+# make her refuse too: it is never saved, and one saved before is ignored and redone.
+REFUSAL_RE = re.compile(r"\b(n[aã]o (posso|consigo|vou) (ajudar|resumir|continuar|fazer|criar|participar)|minhas diretrizes|"
+                        r"diretrizes de (conte[uú]do|seguran[cç]a|uso)|pol[ií]ticas? de (conte[uú]do|uso)|"
+                        r"I can(no|')t (help|assist|continue|summari[sz]e)|I'm (sorry|unable)|against my guidelines)", re.I)
+
+
+def is_refusal(text: str) -> bool:
+    return bool(REFUSAL_RE.search(text[:600]))
 _summarizing: set = set()
 
 
@@ -179,11 +190,12 @@ async def update_summary(sid: str):
         who = {"user": "Usuário", "assistant": "Lumna"}
         convo = "\n\n".join(f"{who.get(m['role'], m['role'])}: {m['content'][:2500]}" for m in older if m.get("content"))
         provider, model = await resolve("chat")
+        private = bool(session.nsfw)
         text = await complete(provider, model, [
-            {"role": "system", "content": SUMMARY_PROMPT},
+            {"role": "system", "content": SUMMARY_PROMPT + ("\n" + SUMMARY_PRIVATE if private else "")},
             {"role": "user", "content": f"Resumo atual:\n{session.summary or '(vazio)'}\n\nMensagens novas:\n{convo}"},
         ])
-        if text.strip():
+        if text.strip() and not is_refusal(text):
             await db.sessions.update_one({"_id": oid(sid)}, {"$set": {"summary": text.strip()[:6000], "summary_upto": older[-1]["created_at"]}})
     except Exception as e:  # a failed summary just waits for the next answer
         logging.getLogger("summary").warning("resumo da sessão %s falhou: %s", sid, e)
@@ -400,9 +412,10 @@ async def chat(sid: str, body: ChatIn):
                 active = None
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
-    nsfw_profile.apply(settings, await nsfw_profile.nsfw())
+    private = await nsfw_profile.nsfw()
+    nsfw_profile.apply(settings, private)
     system = build_system(settings, project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated})
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -482,6 +495,10 @@ async def chat(sid: str, body: ChatIn):
     logging.getLogger("tools").info("chat: perfil=%s ferramentas=%d (celular: %d) direto=%s modelo=%s", settings.sandbox_profile,
                                     len(names), len(body.client_tools), trace["direct"], model)
     msgs = [{"role": "system", "content": system}]
+    if session.summary and is_refusal(session.summary):
+        # Saved before the guard: dropped, and the next summary starts over.
+        await db.sessions.update_one({"_id": oid(sid)}, {"$set": {"summary": "", "summary_upto": ""}})
+        session.summary = ""
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
     msgs += past + [{"role": "user", "content": current}]
