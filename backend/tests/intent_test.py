@@ -117,3 +117,21 @@ def test_in_a_project(api, project):
         assert ask["intent"] == "ask" and [o["key"] for o in ask["question"]["options"]] == ["chat", "build"]
     assert decide(api, "o que acha do layout?", project_id=project["id"])["intent"] == "chat"
     assert decide(api, "desfaz isso", project_id=project["id"])["intent"] == "chat"  # nothing built yet
+
+
+def test_ideas_project_saves_on_request(api, project):
+    m = api.post(f"{API}/modes/templates/ideias").json()
+    assert "build" in m["actions"] and "ideias/" in m["focus"]
+    p = api.post(f"{API}/projects", json={"name": "Ideias teste", "folder": f"intent-ideias-{uuid.uuid4().hex[:6]}"}).json()
+    try:
+        assert api.patch(f"{API}/projects/{p['id']}", json={"mode": m["key"]}).status_code == 200
+        for ask in ("guarda essa ideia", "salva as ideias", "anota isso aí, amor"):
+            d = decide(api, ask, project_id=p["id"])
+            assert d["intent"] == "build" and d["kind"] == "save", ask
+        for talk in ("não salva ainda", "onde você guarda as ideias?", "e se o app tivesse modo escuro?"):
+            assert decide(api, talk, project_id=p["id"])["intent"] == "chat", talk
+        # Outside an Ideias project "guarda essa ideia" stays talk (no file writing by surprise).
+        assert decide(api, "guarda essa ideia", project_id=project["id"])["intent"] == "chat"
+    finally:
+        api.delete(f"{API}/projects/{p['id']}")
+        api.delete(f"{API}/modes/{m['key']}")

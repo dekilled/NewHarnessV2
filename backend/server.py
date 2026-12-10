@@ -136,6 +136,7 @@ async def startup():
     own_tree(ROOT)
     await nsfw_profile.migrate()  # everything before the SFW/NSFW profiles is NSFW (once)
     await modes.migrate()  # the old per-project lists of "modes" become modes of actions (once)
+    await modes.refresh_templates()  # unedited Aprendizado/Ideias follow the new focus
     import search
     asyncio.create_task(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)
 

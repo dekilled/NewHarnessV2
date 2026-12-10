@@ -46,9 +46,12 @@ def api():
 
 
 def last_system_prompt() -> str:
+    """The system prompt of the last chat turn (a title or summary made in the background may come later)."""
     try:
         for rec in reversed(requests.get(f"{FAKE}/__last", timeout=5).json()):
-            return rec["body"]["messages"][0]["content"]
+            content = rec["body"]["messages"][0]["content"]
+            if "RÉDEA:" in content:
+                return content
     except Exception:
         pass
     return ""

@@ -10,6 +10,7 @@ It is plain rules on purpose (no model call): what unlocks building is predictab
              being the approval (an older pending plan card, if any, is the one built)
     undo     "desfaz isso": the last construction goes back (POST /plans/{id}/undo)
     continue "continua": a plan's construction that stopped halfway goes on with the missing files
+    build    also, in an Ideias project: "guarda essa ideia" (saving the ideas is writing ideias/*.md)
     ask      "bora?", "pode fazer": eager, but for what? The page asks: keep talking or build
 The pen (lib/fluid.ts) skips the gate: a message sent with it armed is a build.
 """
@@ -49,6 +50,9 @@ GO = re.compile(r"^(ok |ta |beleza |perfeito |fechado |otimo |show |boa |sim |is
 PLAN = re.compile(r"\b(planej\w*|planeja|(monta|faz|cria|escreve|faca|prepara|bola|traca)( um| o| uns)? (plano|passo a passo|roteiro)|organiza (os|em) passos)\b")
 UNDO = re.compile(r"\b(desfaz\w*|desfazer|reverte\w*)\b|\bvolta (como|do jeito que) (era|estava)\b")
 CONTINUE = re.compile(r"^(pode )?(continua|continue|continuar|termina|termine|terminar|finaliza|finalize)( (a construcao|o build|o plano|ai|isso|de onde parou))?( ?\?)?$")
+# An Ideias project: "guarda essa ideia", "salva as ideias", "anota isso" write to ideias/ (a build).
+SAVE = re.compile(r"\b(guarda|guarde|guardar|salva|salve|salvar|anota|anote|anotar|registra|registre|registrar)\b")
+NO_SAVE = re.compile(r"\b(nao|sem|nem|ainda nao)\b[\w\s]{0,15}\b(guard|salv|anot|registr)")
 # "bora?", "vamos?", "partiu": eager, but for what?
 AMBIG = re.compile(r"^(e )?(bora|vamos|partiu|simbora|bora la|vamos la|bora nessa|vamos nessa|e ai|entao)( entao)?( ?\?)?$")
 
@@ -118,6 +122,9 @@ async def decide(content: str, session_id: Optional[str], project_id: Optional[s
         if b.get("missing") and b.get("plan_id"):
             return {**out, "intent": "continue", "action": keys["build"], "plan_id": b["plan_id"], "build_id": str(last["_id"]), "missing": b["missing"]}
         return out
+    if (kind == "chat" and can_build and mode.template == "ideias" and SAVE.search(norm(content))
+            and not QUESTION_START.match(norm(content)) and not NO_SAVE.search(norm(content))):
+        return {**out, "intent": "build", "kind": "save", "action": keys["build"], "plan_id": None}
     if kind == "build" and can_build:
         return {**out, "intent": "build", "action": keys["build"], "plan_id": str(pending["_id"]) if pending else None}
     if kind == "go" and can_build and pending:

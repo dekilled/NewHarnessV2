@@ -57,10 +57,11 @@ def chat(api, sid, content, **kw):
     return meta, done
 
 
-def last_system_prompt() -> str:
+def last_system_prompt(marker: str = "") -> str:
+    """The last chat system prompt (with `marker`: the last one holding it, past a background title or summary)."""
     try:
         for rec in reversed(requests.get(f"{FAKE}/__last", timeout=5).json()):
-            if rec.get("path") == "chat":
+            if rec.get("path") == "chat" and marker in rec["body"]["messages"][0]["content"]:
                 return rec["body"]["messages"][0]["content"]
     except Exception:
         pass
@@ -112,7 +113,7 @@ def test_story_mode_focus_and_plan_approval(api, project):
                   '<<<HARNESS:COMMAND>>>\nls\n<<<END>>>')
         meta, done = chat(api, sid, "ECOA:" + blocks, mode="build", mode_id="build")
         assert meta["mode"] == "build" and meta["mode_id"] == "build"
-        system = last_system_prompt()
+        system = last_system_prompt("MODO DO PROJETO")
         if system:
             assert "MODO DO PROJETO: História" in system and "Amor, foco!" in system
         acts = done["actions"]
@@ -222,7 +223,7 @@ def test_new_project_with_a_mode(api):
     p = api.post(f"{API}/projects", json={"name": "Com modo", "folder": f"modes-new-{uuid.uuid4().hex[:6]}", "mode": h["key"]}).json()
     try:
         assert p["mode"] == h["key"]
-        assert [a["key"] for a in api.get(f"{API}/modes/current", params={"project_id": p["id"]}).json()["actions"]] == ["chat", "plan"]
+        assert [a["key"] for a in api.get(f"{API}/modes/current", params={"project_id": p["id"]}).json()["actions"]] == ["chat", "plan", "build"]  # Ideias saves to ideias/ on request
         assert api.delete(f"{API}/modes/{h['key']}").status_code == 200
         assert api.get(f"{API}/projects/{p['id']}").json()["mode"] == "padrao"  # its mode was deleted: Projeto
     finally:

@@ -142,20 +142,40 @@ STORY_FOCUS = (
     "cada personagem fala. Aponte contradições com o que já está escrito.\n"
     "- Proponha, não decida: ofereça caminhos e pergunte quando a escolha for do autor. Escreva no estilo que ele já usa.\n"
     "- Quando a história muda (capítulo novo), as fichas e a linha do tempo acompanham.")
-MODE_TEMPLATES: dict[str, dict] = {
-    "historia": dict(name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6",
-                     actions=["chat", "plan", "build"], tools=[], focus=STORY_FOCUS),
-    "aprendizado": dict(name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
-                        actions=["chat", "plan", "build"], tools=["web"], focus=(
+STUDY_FOCUS = (
+    "Você continua sendo a Emma, com o seu jeito de sempre; neste projeto o seu foco é ENSINAR o usuário no assunto que "
+    "ele escolheu.\n"
+    "- Descubra o que ele já sabe e aonde quer chegar; monte uma trilha curta em `aprendizado/trilha.md` e marque o progresso.\n"
+    "- Uma ideia por vez, com exemplo concreto e do dia a dia; depois confira com 1 a 3 perguntas curtas antes de seguir.\n"
+    "- Não entregue a resposta de bandeja quando ele puder chegar lá: dê uma pista e deixe ele tentar.\n"
+    "- Corrija com carinho e explique o porquê; guarde os erros em `aprendizado/revisar.md` e traga-os de volta depois.\n"
+    "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")
+IDEAS_FOCUS = (
+    "Brainstorm com o usuário, na conversa: 1) divergir, muitas ideias rápidas sem julgar; 2) agrupar por tema; "
+    "3) escolher com ele as 2 ou 3 mais promissoras; 4) aprofundar cada uma. Não feche cedo demais.\n"
+    "- As ideias ficam guardadas em `ideias/<tema>.md` (a ideia, as variações, os prós e contras e o próximo passo) e a "
+    "lista geral em `ideias/indice.md`. Salve SÓ quando ele pedir (\"guarda essa\", \"salva as ideias\"); quando já "
+    "existir um arquivo do tema, acrescente sem apagar o que estava lá.")
+# The focus a template had before, as it was shipped: a stored copy still equal to one of them was
+# never edited, so it follows the new text (refresh_templates).
+OLD_FOCUS = {
+    "aprendizado": [(
         "Você é a professora particular do usuário no assunto que ele escolheu.\n"
         "- Descubra o que ele já sabe e o objetivo; monte uma trilha curta em `aprendizado/trilha.md` e marque o progresso.\n"
         "- Ensine uma ideia por vez, com exemplo concreto, e verifique com 1 a 3 perguntas antes de seguir.\n"
         "- Corrija com carinho e explique o porquê; guarde os erros em `aprendizado/revisar.md` e traga-os de volta depois.\n"
-        "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")),
-    "ideias": dict(name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
-                   actions=["chat", "plan"], tools=["web"], focus=(
+        "- Ao fim de um módulo, escreva um resumo em `aprendizado/notas/<modulo>.md`.")],
+    "ideias": [(
         "Brainstorm em rodadas: 1) divergir, muitas ideias rápidas sem julgar; 2) agrupar por tema; 3) escolher com o "
-        "usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma. Não feche cedo demais.")),
+        "usuário as 2 ou 3 mais promissoras; 4) aprofundar cada uma. Não feche cedo demais.")],
+}
+MODE_TEMPLATES: dict[str, dict] = {
+    "historia": dict(name="História", tagline="Escrita criativa", icon="BookOpen", color="#f472b6",
+                     actions=["chat", "plan", "build"], tools=[], focus=STORY_FOCUS),
+    "aprendizado": dict(name="Aprendizado", tagline="Estudo e prática", icon="GraduationCap", color="#a78bfa",
+                        actions=["chat", "plan", "build"], tools=["web"], focus=STUDY_FOCUS),
+    "ideias": dict(name="Ideias", tagline="Criatividade e brainstorm", icon="Lightbulb", color="#facc15",
+                   actions=["chat", "plan", "build"], tools=["web"], focus=IDEAS_FOCUS),
     "codigo": dict(name="Código", tagline="Código e projeto", icon="Code2", color="#22d3ee",
                    actions=["chat", "plan", "build"], tools=["web", "terminal"], focus=(
         "Desenvolvimento de software neste projeto: explique o código antes de mudá-lo, mantenha o estilo do projeto e "
@@ -527,6 +547,20 @@ async def migrate() -> None:
         mine = next((converted[k] for k in old if k in converted), None)
         await db.projects.update_one({"_id": p["_id"]}, {"$set": {"mode": mine or DEFAULT_MODE}})
     await db.mode_scopes.insert_one({"key": "migrated_v2", "at": now_iso(), "converted": converted})
+
+
+async def refresh_templates() -> None:
+    """Modes added from a template whose focus was never edited follow the template's new text and
+    gain the actions it gained (Ideias can now save: "build"). An edited focus is left alone."""
+    known = {a.key for a in await all_actions()}
+    for tkey, olds in OLD_FOCUS.items():
+        t = MODE_TEMPLATES[tkey]
+        for d in await db.mode_sets.find({"template": tkey}).to_list(500):
+            if (d.get("focus") or "").strip() not in [o.strip() for o in olds]:
+                continue
+            acts = list(d.get("actions") or [])
+            acts += [a for a in t["actions"] if a in known and a not in acts]
+            await db.mode_sets.update_one({"_id": d["_id"]}, {"$set": {"focus": t["focus"], "actions": acts}})
 
 
 # ---------- routes: actions ----------
