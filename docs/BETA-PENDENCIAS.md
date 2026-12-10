@@ -10,6 +10,12 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 - **Guia da história com campos demais?** O usuário achou muitos campos; ver no uso se vale enxugar
   (ex.: juntar Permitido/Proibido em "Limites", esconder os menos usados).
 
+- **Perfil privado lembrado ao reabrir.** Trocar de perfil e reabrir o app volta sempre pro comum.
+  Já existe "Abrir sempre no perfil privado" (Ajustes → Conta, só aparece dentro do privado), que na
+  prática já é "lembrar o último" (`/api/profile/boot` só volta pro comum se ele estiver desligado),
+  mas o nome confunde e fica escondido. Ideia: renomear para "Lembrar o último perfil ao abrir",
+  explicar direito e conferir no APK que o reinício do app/backend não perde o estado.
+
 ## Pacote atual (antes do próximo APK)
 
 1. Modo História: Guia da história (`historia/guia.md`, lido em toda resposta) e Rédea por projeto
