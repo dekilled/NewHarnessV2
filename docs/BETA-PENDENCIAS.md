@@ -10,19 +10,15 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Modo História: Guia da história (`historia/guia.md`, lido em toda resposta) e Rédea por projeto
-   (Autor guia, padrão da História / Parceria / Emma livre); janelas de novo projeto e de configurar
-   projeto simplificadas.
-2. Topo do celular enxuto: projeto com a cor e o estado ("conversando"), busca, perfil e um menu ⋮
-   (Comandos, Modos fora do fluido, Ajustes, itens do app Android, Sair); a linha de abas some no
-   fluido e quando só há o Chat.
-3. Tipos de projeto: Aprendizado é a própria Emma com foco em ensinar (não uma "professora" no lugar
-   dela); Ideias salva em `ideias/<tema>.md` quando o usuário pede ("guarda essa ideia" vira escrita
-   só nos projetos de Ideias). Modos de modelo nunca editados seguem o texto novo
-   (`modes.refresh_templates`). Código fica como está.
+1. Chat livre no perfil privado: aviso de PERFIL PRIVADO antes da personalidade, regras do sistema
+   restritas a arquivos/comandos/dados/chaves, e o resumo de conversa longa nunca guarda uma recusa
+   (um já salvo é descartado e refeito).
 
 ## Pacotes já fechados
 
+- beta-108: Modo História (guia da história e rédea), janelas de projeto simplificadas, topo do
+  celular enxuto (menu ⋮), Aprendizado com a Emma de sempre focada em ensinar, Ideias salvando em
+  `ideias/` quando pedido.
 - beta-107: Preview "Instalar e rodar" (e a Emma propõe o install antes do RUN), perfil Full no
   Preview e nas dependências, conversa fluida no chat do Workspace, bolhas discretas (a ação só
   como "construindo / planejando", o modelo no tooltip).
