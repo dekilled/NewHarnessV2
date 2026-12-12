@@ -7,7 +7,7 @@ from pydantic import BaseModel, ValidationError
 
 from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
-from llm import PRESETS, client_for, embed
+from llm import PRESETS, clean_key, client_for, embed, refused
 from workspace_runtime import PROFILES
 import tools as lumna_tools
 import nsfw_profile
@@ -54,8 +54,10 @@ def merged(current, patch: dict, cls):
     """current config updated with the known fields of patch (an empty api_key keeps the stored one)."""
     e = current.model_dump()
     for k, v in patch.items():
-        if k == "api_key" and not v:
-            continue
+        if k == "api_key":
+            v = clean_key(v)
+            if not v:
+                continue
         if k in e:
             e[k] = v
     try:
@@ -78,7 +80,7 @@ async def list_providers():
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
     assert_public_url(body.base_url)
-    p = Provider(**body.model_dump(exclude={"api_key"}), api_key=body.api_key or "")
+    p = Provider(**body.model_dump(exclude={"api_key"}), api_key=clean_key(body.api_key or ""))
     res = await db.providers.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
     await audit("config", f"Provider criado: {p.name}")
@@ -89,8 +91,8 @@ async def create_provider(body: ProviderIn):
 async def update_provider(pid: str, body: ProviderIn):
     assert_public_url(body.base_url)
     upd = body.model_dump(exclude={"api_key"})
-    if body.api_key:
-        upd["api_key"] = enc(body.api_key)
+    if clean_key(body.api_key or ""):
+        upd["api_key"] = enc(clean_key(body.api_key))
     await db.providers.update_one({"_id": oid(pid)}, {"$set": upd})
     await audit("config", f"Provider atualizado: {body.name}")
     return Provider.from_mongo(await db.providers.find_one({"_id": oid(pid)})).public()
@@ -116,7 +118,7 @@ async def provider_models(pid: str):
         res = await client_for(p).models.list()
         return {"ok": True, "models": sorted(m.id for m in res.data)}
     except Exception as e:
-        return {"ok": False, "models": p.models, "error": str(e)[:300]}
+        return {"ok": False, "models": p.models, "error": refused(e, p.name) or str(e)[:300]}
 
 
 class TestIn(BaseModel):
@@ -133,7 +135,7 @@ async def test_provider(pid: str, body: TestIn):
         r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}])
         report.update(chat=True, latency_ms=int((time.monotonic() - t) * 1000), reply=(r.choices[0].message.content or "")[:80])
     except Exception as e:
-        return {**report, "chat": False, "error": str(e)[:300]}
+        return {**report, "chat": False, "error": refused(e, p.name) or str(e)[:300]}
     try:
         stream = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "diga oi"}], stream=True)
         async for _ in stream:

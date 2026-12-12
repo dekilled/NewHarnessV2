@@ -13,6 +13,9 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 1. Chat livre no perfil privado: aviso de PERFIL PRIVADO antes da personalidade, regras do sistema
    restritas a arquivos/comandos/dados/chaves, e o resumo de conversa longa nunca guarda uma recusa
    (um já salvo é descartado e refeito).
+2. Chave de API limpa ao salvar (espaço, quebra de linha, caractere invisível) e recusa do provider
+   explicada: 401/403 = chave recusada; 402 = chave aceita, mas a conta pede pagamento (no Venice,
+   saldo de API ou limite de gasto da chave).
 
 ## Pacotes já fechados
 

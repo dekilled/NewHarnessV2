@@ -24,7 +24,7 @@ import terminal_log  # registers read_terminal
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
-from llm import why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
+from llm import refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 import story
 from destructive import command_level
@@ -732,6 +732,8 @@ async def chat(sid: str, body: ChatIn):
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
             if why_failed(e) == "transient":
                 msg = f"O provider ({provider.name} / {model}) não respondeu: instabilidade na rede ou servidor ocupado. Tentei de novo e não deu; reenvie a mensagem. ({err[:160]})"
+            elif (why := refused(e, provider.name)):
+                msg = f"{why} ({model})"
             else:
                 msg = f"Erro do provider ({provider.name} / {model}): {err}"
             yield sse({"type": "error", "error": msg})

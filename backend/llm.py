@@ -1,3 +1,4 @@
+import re
 from typing import AsyncIterator, Optional
 
 from fastapi import HTTPException
@@ -20,9 +21,36 @@ PRESETS = [
 ]
 
 
+def clean_key(key: str) -> str:
+    """An API key as pasted on a phone often brings a space, a line break or an invisible character
+    along; keys never have them, and with them the provider refuses the key."""
+    return re.sub(r"[\s\u200b-\u200d\u2060\ufeff]", "", key or "")
+
+
 def client_for(p: Provider) -> AsyncOpenAI:
     assert_public_url(p.base_url)
-    return AsyncOpenAI(base_url=p.base_url, api_key=p.api_key or "none", timeout=180, max_retries=2)
+    return AsyncOpenAI(base_url=p.base_url.strip(), api_key=clean_key(p.api_key) or "none", timeout=180, max_retries=2)
+
+
+def refused(e: Exception, name: str) -> Optional[str]:
+    """401/402/403 in plain words. A wrong or empty key is a 401 (or 403); a 402 means the key was
+    taken and the account must pay (Venice: no API balance, or the key's spending limit)."""
+    status = getattr(e, "status_code", None)
+    if status not in (401, 402, 403):
+        return None
+    body = getattr(e, "body", None)
+    detail = ""
+    if isinstance(body, dict):
+        err = body.get("error")
+        detail = err.get("message", "") if isinstance(err, dict) else str(err or body.get("message") or "")
+    detail = f": {detail[:160]}" if detail else ""
+    if status == 402:
+        # A wrong or empty key is a 401; a 402 means the key was taken and the account must pay.
+        return (f"O {name} aceitou a chave, mas pediu pagamento (402{detail}). É do lado da conta: confira se o saldo é "
+                f"de API (no {name}, o crédito do site e o da API podem ser separados) e se a chave não tem um limite "
+                f"de gasto zerado ou esgotado.")
+    return (f"O {name} recusou a chave ({status}{detail}). Confira em Ajustes → Providers se a chave está salva e "
+            f"completa (o app já tira espaços e quebras de linha) e se é uma chave de API.")
 
 
 def why_failed(e: Exception) -> str:
