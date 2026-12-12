@@ -28,7 +28,8 @@ def test_guide_round_trip_keeps_everything():
 
 def test_autor_rules_say_the_essentials():
     r = REIN_RULES["autor"]
-    assert "Nunca decida" in r and "UMA pergunta" in r and "vai guiar" in r and "batidas" in r
+    assert "Nunca decida" in r and "vai guiar" in r and "batidas" in r and "ofereça o próximo passo" in r
+    assert "resuma" not in r  # no summary-and-wait loop
 
 
 @pytest.fixture(scope="module")

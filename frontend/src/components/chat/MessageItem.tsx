@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { AlertTriangle, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Square, Volume2, Wrench } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
@@ -183,6 +183,9 @@ export type PlanHandlers = {
   onRecount: (id: string, b: BuildInfo) => void;
   /** Fluid conversation: the plan and the build read as text, with no buttons (asked for in words). */
   fluid?: boolean;
+  /** Fluid conversation: the message whose offer is still open (the last answer) and "Fazer" on it. */
+  openOffer?: string | null;
+  onOffer?: (m: Message) => void;
   /** Quiet bubbles (fluid conversation on): your message on the right, Emma with her orb; the action
    *  shows only as a small "construindo / planejando", the model in the name's tooltip. */
   quiet?: boolean;
@@ -208,7 +211,8 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   // A message the app sent for you (plan / build): a step in the conversation, not a bubble.
   if (msg.role === "user" && msg.marker) {
     const step = msg.marker === "plan" ? { icon: Compass, text: "Planner · montando o plano" }
-      : msg.marker === "build" ? { icon: CheckCircle2, text: "Plano aprovado · Build" } : { icon: Hammer, text: "Continuando a construção" };
+      : msg.marker === "build" ? { icon: CheckCircle2, text: "Plano aprovado · Build" }
+      : msg.marker === "offer" ? { icon: Sparkles, text: "Emma livre · fazendo o que ofereceu" } : { icon: Hammer, text: "Continuando a construção" };
     const I = step.icon;
     return (
       <div className="flex items-center gap-3 rise" data-testid={`step-marker-${msg.id}`}>
@@ -265,7 +269,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
   const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
   const planning = !!msg.streaming && /<<<HARNESS:PLAN>>>/.test(msg.content);
-  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN|PLANNER)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
+  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN|PLANNER|OFFER)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
   // A build of an approved plan: its files are in the build card, not one card each.
   const inBuild = (a: Action) => !!msg.build && (a.type === "edit" || a.type === "delete") && msg.build.applied.includes(a.path);
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
@@ -329,6 +333,19 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
         {msg.streaming && msg.content && <span className="caret" />}
       </div>
+      {msg.offer && !msg.streaming && plan?.fluid && (
+        // Her offer, said small: "vai" in the box does the same as the button.
+        <div className="mt-2 flex items-center gap-2 text-[12.5px] text-fg-muted" data-testid={`offer-${msg.id}`}>
+          <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: look.hex }} />
+          <span className="min-w-0 flex-1">{msg.offer}</span>
+          {plan.openOffer === msg.id && plan.onOffer && (
+            <button data-testid={`offer-do-${msg.id}`} onClick={() => plan.onOffer!(msg)}
+              className="shrink-0 rounded-full border px-3 py-1 text-[12px] font-medium hover:bg-surface-raised transition-colors" style={{ borderColor: `${look.hex}66`, color: look.hex }}>
+              Fazer
+            </button>
+          )}
+        </div>
+      )}
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}

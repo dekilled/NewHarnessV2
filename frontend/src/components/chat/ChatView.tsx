@@ -122,7 +122,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const chipFile = activeFile && activeProject && (compact || engineNow === "build") && dropped !== activeFile ? activeFile : null;
   const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string; marker?: Message["marker"] } = {}) => {
+  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string; marker?: Message["marker"]; offer_of?: string } = {}) => {
     const m = opts.mode || mode;
     // The action (modes.py): the one asked for, the chosen one, or the one the resent turn had.
     // The Workspace's chat uses its own action (wsAction): the whole mode in a smaller window.
@@ -186,7 +186,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, fluid: fluidOn(),
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(),
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -376,7 +376,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       }
       goTo("build", action);
       buildTurn.current = true;
-      return send(text, { attachments, mode: compact ? "workspace" : "build", mode_id: action, approved_plan: it.plan_id ?? undefined });
+      return send(text, { attachments, mode: compact ? "workspace" : "build", mode_id: action, approved_plan: it.plan_id ?? undefined, offer_of: it.offer_of });
     }
     if (it.intent === "undo" && it.build_id) {
       try {
@@ -416,7 +416,27 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     if (it.intent === "ask") return setAsk({ text, attachments, it });
     return dispatch(text, attachments, it);
   };
-  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref }), [plan, fluid, fluidPref]);
+  // Her offer (the last answer ended with one): "Fazer", or "vai" in the box, builds it.
+  const lastMsg = messages[messages.length - 1];
+  const openOffer = fluid && !busy && lastMsg?.role === "assistant" && lastMsg.offer && !lastMsg.streaming ? lastMsg.id : null;
+  const onOffer = useCallback((m: Message) => {
+    if (busyRef.current) return void toast.message("Espere a resposta terminar");
+    dispatchRef.current("Pode fazer", [], { intent: "build", action: keyOf("build"), offer_of: m.id, offer: m.offer });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipes]);
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
+  // Rédea "Emma livre": she does what she offered without waiting (the user chose that for this project).
+  const autoOffered = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openOffer || activeProject?.rein !== "livre" || autoOffered.current === openOffer || !lastMsg?.offer) return;
+    autoOffered.current = openOffer;
+    goTo("build", keyOf("build"));
+    buildTurn.current = true;
+    send(lastMsg.offer, { mode: compact ? "workspace" : "build", mode_id: keyOf("build"), offer_of: openOffer, marker: "offer" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openOffer, activeProject?.rein]);
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref, openOffer, onOffer }), [plan, fluid, fluidPref, openOffer, onOffer]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
   useEffect(() => {
     const waiting = takeSeed();

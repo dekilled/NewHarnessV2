@@ -77,4 +77,7 @@ export type Intent = {
   build_id?: string;
   missing?: string[];
   question?: { text: string; options: IntentOption[] };
+  /** A yes to her offer: the message whose offer is built (and what it was). */
+  offer_of?: string;
+  offer?: string;
 };

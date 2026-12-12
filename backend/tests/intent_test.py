@@ -12,6 +12,7 @@ from intent import classify  # noqa: E402
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://127.0.0.1:8001").rstrip("/")
 API = f"{BASE_URL}/api"
+FAKE = os.environ.get("FAKE_PROVIDER_URL", "http://127.0.0.1:8765")
 
 
 @pytest.mark.parametrize("text", [
@@ -135,3 +136,36 @@ def test_ideas_project_saves_on_request(api, project):
     finally:
         api.delete(f"{API}/projects/{p['id']}")
         api.delete(f"{API}/modes/{m['key']}")
+
+
+def test_her_offer_and_a_short_yes(api, project):
+    """She ends with an offer (the OFFER block leaves the text); "vai fundo" builds exactly that."""
+    import json as _json
+    sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "chat"}).json()["id"]
+    chat_key = decide(api, "oi", project_id=project["id"])["action"]
+    say = ("Fechou: o hero tem título e botão. Já dá pra eu criar a página. Faço?\n"
+           "<<<HARNESS:OFFER>>>\ncriar index.html com o hero combinado\n<<<END>>>")
+    done = None
+    r = api.post(f"{API}/sessions/{sid}/chat", json={"content": "ECOA:" + say, "use_rag": False, "fluid": True, "mode": "chat", "mode_id": chat_key}, stream=True, timeout=120)
+    for line in r.iter_lines(decode_unicode=True):
+        if line and line.startswith("data:") and _json.loads(line[5:])["type"] == "done":
+            done = _json.loads(line[5:])
+    if not done or not done["message"].get("offer"):
+        pytest.skip("sem o fake provider com ECOA")
+    msg = done["message"]
+    assert msg["offer"] == "criar index.html com o hero combinado" and "HARNESS" not in msg["content"]
+    for yes in ("vai fundo", "Emma, pode", "sim, faz"):
+        d = decide(api, yes, session_id=sid)
+        assert d["intent"] == "build" and d["offer_of"] == msg["id"] and d["kind"] == "offer", yes
+    assert decide(api, "não, espera", session_id=sid)["intent"] == "chat"
+    assert decide(api, "e se o botão fosse verde?", session_id=sid)["intent"] == "chat"
+    # The build turn gets what she offered.
+    d = decide(api, "vai", session_id=sid)
+    r = api.post(f"{API}/sessions/{sid}/chat", json={"content": "vai", "use_rag": False, "fluid": True, "mode": "build", "mode_id": d["action"], "offer_of": d["offer_of"]}, stream=True, timeout=120)
+    for _ in r.iter_lines():
+        pass
+    seen = [rec["body"]["messages"][0]["content"] for rec in requests.get(f"{FAKE}/__last", timeout=5).json()]
+    assert any("O USUÁRIO ACEITOU A SUA PROPOSTA: criar index.html com o hero combinado" in c for c in seen)
+    # After her build answer (no offer), a "vai" is no longer a yes to anything.
+    assert not decide(api, "vai", session_id=sid).get("offer_of")
+    api.delete(f"{API}/sessions/{sid}")

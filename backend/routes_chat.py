@@ -118,7 +118,8 @@ class ChatIn(BaseModel):
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
     approved_plan: Optional[str] = Field(default=None, max_length=40)
-    marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue)$")  # sent by the app, not typed  # build turn: the Planner message whose plan was approved
+    marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue|offer)$")  # sent by the app, not typed  # build turn: the Planner message whose plan was approved
+    offer_of: Optional[str] = Field(default=None, max_length=40)  # fluid build: the message whose offer the user accepted (intent.py)
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
     lumna_tools: list[LumnaToolDef] = Field(default=[], max_length=120)  # the LUMNA OS shell's actions (it runs them)
@@ -439,6 +440,12 @@ async def chat(sid: str, body: ChatIn):
             system += "\n\n" + extra_story
     if body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
+    if body.offer_of and project and mode in ("build", "workspace"):
+        # "vai" to her offer (intent.py): what she offered is what she builds now.
+        d = await db.messages.find_one({"_id": oid(body.offer_of)})
+        if d and d.get("session_id") == sid and d.get("offer"):
+            system += ("\n\nO USUÁRIO ACEITOU A SUA PROPOSTA: " + d["offer"] + "\nFaça isso agora, nos arquivos, com o que vocês "
+                       "combinaram na conversa: só isso, completo. Depois diga em poucas frases o que fez e, se ficou algo em aberto, qual é o próximo passo.")
     # Spoken conversation: short answers unless this turn asks for detail; a ceiling so she never rambles.
     max_tokens = None
     if body.voice:
@@ -744,6 +751,9 @@ async def chat(sid: str, body: ChatIn):
             text, questions = modes.extract_questions(text)  # the card goes apart from the text
             if questions and body.fluid:  # fluid conversation: the questions stay in the talk, as text
                 text, questions = (text.rstrip() + "\n\n" + modes.questions_as_text(questions)).strip(), []
+        offered = ""  # the action she offered to do (fluid chat): "vai" builds it (intent.py)
+        if body.fluid and project and mode == "chat":
+            text, offered = modes.extract_offer(text)
         handoff = None
         if recipe and mode == "chat":
             text, passed = modes.extract_handoff(text)  # (switched off: the block only leaves the text)
@@ -764,7 +774,7 @@ async def chat(sid: str, body: ChatIn):
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
             text = ACTION_RE.sub(lambda m: m.group(0) if m.group(1).lower() in talk_kinds else "", text).strip()
-        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
             for old in await db.messages.find({"session_id": sid, "plan_doc_status": "proposed"}).to_list(50):

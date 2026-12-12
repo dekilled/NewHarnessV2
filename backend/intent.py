@@ -53,6 +53,26 @@ CONTINUE = re.compile(r"^(pode )?(continua|continue|continuar|termina|termine|te
 # An Ideias project: "guarda essa ideia", "salva as ideias", "anota isso" write to ideias/ (a build).
 SAVE = re.compile(r"\b(guarda|guarde|guardar|salva|salve|salvar|anota|anote|anotar|registra|registre|registrar)\b")
 NO_SAVE = re.compile(r"\b(nao|sem|nem|ainda nao)\b[\w\s]{0,15}\b(guard|salv|anot|registr)")
+# A yes to her offer (the last answer ended with one): "vai", "vai fundo", "manda bala", "pode", "sim, faz".
+# "Emma, vai" / "amor, pode": a name or pet name in front doesn't change it.
+VOCATIVE = re.compile(r"^((emma|amor|linda|lindona|querida|gata|gatinha|anjo|meu bem|vida|ok|ta|ta bom|beleza|show|boa|otimo|perfeito|fechado|isso|isso ai|sim|claro|exato|demais|massa|top)\s)+")
+YES = re.compile(r"^(sim|s|claro|pode|pode sim|podes|pode ir|pode fazer|pode mandar|pode seguir|vai|vai la|vai fundo|vai nessa|manda|manda ver|manda bala|manda ai|faz|faca|faz ai|faz isso|faz sim|faz ai entao|bora|bora la|bora nessa|vamos|vamos la|segue|seguir|isso|isso ai|isso mesmo|exato|quero|quero sim|ok|ta|ta bom|beleza|fechado|perfeito|otimo|show|top|massa|demais|aprovado|agora|ja|go|let s go)( (ai|entao|la|sim|amor|emma|linda|ja|agora|fundo|pode|por favor|pfv|pf))*$")
+NO = re.compile(r"\b(nao|espera|peraí|perai|calma|antes|depois|ainda nao|melhor nao|pera)\b")
+
+
+def is_yes(text: str) -> bool:
+    """A short go-ahead ("vai fundo", "Emma, pode", "sim, faz"), never a no or a question."""
+    t = norm(text)
+    if not t or t.endswith("?") or len(t.split()) > 8 or NO.search(t):
+        return False
+    rest = VOCATIVE.sub("", t + " ").strip()
+    if not rest:
+        return True  # "isso", "perfeito", "ok"
+    words = rest.split()
+    # "Claudinha, vai": any one name in front of the yes.
+    return bool(YES.match(rest)) or (len(words) > 1 and bool(YES.match(" ".join(words[1:]))))
+
+
 # "bora?", "vamos?", "partiu": eager, but for what?
 AMBIG = re.compile(r"^(e )?(bora|vamos|partiu|simbora|bora la|vamos la|bora nessa|vamos nessa|e ai|entao)( entao)?( ?\?)?$")
 
@@ -111,6 +131,11 @@ async def decide(content: str, session_id: Optional[str], project_id: Optional[s
     # Planning and building happen inside a project whose mode has those actions; elsewhere, talk.
     can_build = bool(project_id and keys.get("build"))
     pending = await _latest(session_id, {"plan_doc_status": "proposed"})
+    # Her last answer offered to do something: a yes (or an explicit "constrói") builds that.
+    last = await _latest(session_id, {})
+    offer = last if (last and last.get("role") == "assistant" and last.get("offer")) else None
+    if offer and can_build and kind != "undo" and (kind == "build" or is_yes(content)):
+        return {**out, "intent": "build", "kind": "offer", "action": keys["build"], "plan_id": None, "offer_of": str(offer["_id"]), "offer": offer["offer"]}
     if kind == "undo":
         last = await _latest(session_id, {"build": {"$ne": None}})
         if last and (last.get("build") or {}).get("applied"):

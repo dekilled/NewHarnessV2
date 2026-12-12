@@ -16,6 +16,10 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 2. Chave de API limpa ao salvar (espaço, quebra de linha, caractere invisível) e recusa do provider
    explicada: 401/403 = chave recusada; 402 = chave aceita, mas a conta pede pagamento (no Venice,
    saldo de API ou limite de gasto da chave).
+3. Autonomia da Emma na conversa fluida: analisa e traz à tona um buraco por vez, no máximo 2
+   perguntas, e oferece fazer quando há material (bloco OFFER, guardado na mensagem, com botão
+   "Fazer"); "vai", "vai fundo", "Emma, pode" constroem a oferta (intent.is_yes); Autor guia sem o
+   ciclo resumo-e-espera; Emma livre aceita a própria oferta sozinha.
 
 ## Pacotes já fechados
 

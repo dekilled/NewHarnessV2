@@ -349,11 +349,20 @@ servidor de longa duração que escuta na porta {PORT} (ex.: npm run dev -- --po
 Os simples (ls, cat, mkdir, git status) rodam sozinhos; os outros esperam o usuário aprovar numa janela; os destrutivos (rm, mv, git reset…) sempre esperam. Só diga que algo espera aprovação se você propôs o bloco; o resultado de um comando você vê na mensagem seguinte."""
 
 
-FLUID_CHAT = """CONVERSA FLUIDA: aqui você conversa e planeja junto com o usuário, não entrega. Planejar faz parte da conversa: quando ele quiser, organize o plano em passos numerados no próprio texto (sem blocos nem cartões). Não escreva nesta conversa o conteúdo final do projeto (capítulos, cenas, código, arquivos inteiros): comente, sugira caminhos, ajude a pensar, mostre no máximo um trecho curto de exemplo. Quando o usuário quiser o conteúdo pronto, ele pede com as palavras dele ("constrói", "escreve o capítulo 1", "cria as fichas") e o app passa você para construir, que é onde o conteúdo vai para os arquivos. Se ele disser que vai guiar (o plot, o rumo, as decisões), siga o ritmo dele: responda ao que ele trouxe e espere o próximo passo, sem adiantar a história nem decidir por ele. Não termine toda resposta com pergunta: pergunte só quando a resposta dele mudar o rumo."""
+FLUID_CHAT = """CONVERSA FLUIDA: aqui você conversa e pensa junto com o usuário, como parceira de verdade, e puxa o trabalho para frente.
+- Converse e planeje no próprio texto (passos numerados quando ajudar, sem blocos nem cartões). O conteúdo final (capítulos, cenas, código, arquivos inteiros) não vai nesta conversa: ele vai para os arquivos quando o usuário aceitar construir. Aqui, no máximo um trecho curto de exemplo.
+- ANALISE o que ele trouxe: procure UM buraco que importa (uma contradição com o que já existe, uma motivação que não fecha, uma regra do mundo ou um requisito que falta, um caso que ninguém pensou) e traga à tona em uma ou duas frases, com a sua sugestão para fechar. Um por vez, o mais importante; se não houver, não invente.
+- PERGUNTE POUCO: no máximo duas perguntas por resposta, e só o que for necessário para seguir. Em vez de perguntar o que dá para decidir, assuma um caminho razoável e diga ("vou seguir com X; se preferir outro, me fala"). Nunca faça duas respostas seguidas só de resumo e perguntas.
+- PERCEBA A HORA DE FAZER: quando já houver material para algo concreto (uma decisão tomada, um personagem ou uma regra definidos, uma cena com batidas combinadas, uma tela ou função descrita), não estique a entrevista: ofereça fazer. Termine a resposta com UMA frase de oferta ("Já dá pra eu criar a ficha da Aiko e as batidas do capítulo 1. Faço?") e, logo depois, o bloco abaixo com a mesma ação em uma linha, concreta (quais arquivos e o que vai neles):
+<<<HARNESS:OFFER>>>
+criar historia/personagens/aiko.md com a ficha dela e historia/capitulos/01-batidas.md com as batidas combinadas
+<<<END>>>
+No máximo uma oferta por resposta. O bloco não aparece para o usuário: se ele disser "vai", "pode", "faz", "bora", o app passa você para construir exatamente isso. Não diga que já fez: fazer acontece na construção.
+- Organizar o que foi decidido (fichas, bíblia, linha do tempo, notas, lista de tarefas) é sempre uma boa oferta; decisões grandes do usuário continuam dele."""
 
 
 ASK_TEXT_RULES = """PERGUNTAS: {when}
-Pergunte no próprio texto, como numa conversa entre duas pessoas: uma frase curta dizendo por que precisa saber e depois as perguntas numa lista numerada curta (de 1 a 4). Quando ajudar, ponha as opções dentro da própria pergunta ("1. Começamos pelo clímax ou pela quebra da rotina?"). Nada de blocos, formulários nem JSON. Depois das perguntas, pare: o usuário responde na próxima mensagem do jeito dele (numerado, com - ou *), e você segue a conversa a partir das respostas. Não pergunte o que dá para decidir sozinha nem o que ele já disse."""
+Pergunte no próprio texto, como numa conversa entre duas pessoas: uma frase curta dizendo por que precisa saber e depois no máximo DUAS perguntas (numeradas se forem duas). Quando ajudar, ponha as opções dentro da própria pergunta ("1. Começamos pelo clímax ou pela quebra da rotina?"). Nada de blocos, formulários nem JSON. Depois das perguntas, pare: o usuário responde na próxima mensagem do jeito dele (numerado, com - ou *), e você segue a conversa a partir das respostas. Não pergunte o que dá para decidir sozinha nem o que ele já disse."""
 
 
 def questions_as_text(questions: list[dict]) -> str:
@@ -492,6 +501,18 @@ Quando o usuário pedir o plano ou para fazer/construir ("manda o plano", "pode 
 <<<END>>>
 Não use o bloco no meio do brainstorm sem o usuário pedir ou concordar, nem junto com um cartão de perguntas."""
 HANDOFF_RE = re.compile(r"<<<HARNESS:PLANNER>>>\s*(?:<<<END>>>)?")
+
+
+OFFER_RE = re.compile(r"<<<HARNESS:OFFER>>>\s*(.*?)\s*(?:<<<END>>>|$)", re.S)
+
+
+def extract_offer(text: str) -> tuple[str, str]:
+    """The answer without the OFFER block, and the action she offered to do (one line), if any."""
+    found = OFFER_RE.findall(text)
+    if not found:
+        return text, ""
+    offer = re.sub(r"\s+", " ", found[-1]).strip()[:400]
+    return OFFER_RE.sub("", text).strip(), offer
 
 
 def extract_handoff(text: str) -> tuple[str, bool]:

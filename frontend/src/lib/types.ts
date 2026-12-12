@@ -101,7 +101,9 @@ export interface Message {
   /** The Chat passed the turn to this action (the Planner): the page switches and asks for the plan. */
   handoff?: string | null;
   /** Sent by the app for the user (asking the plan, building it): drawn as a step marker. */
-  marker?: "plan" | "build" | "continue" | null;
+  marker?: "plan" | "build" | "continue" | "offer" | null;
+  /** Fluid conversation: the action she offered to do; "vai" (or "Fazer") builds it (backend intent.py). */
+  offer?: string;
   plan_done?: string[];
   build?: BuildInfo | null;
   questions?: AskQuestion[];

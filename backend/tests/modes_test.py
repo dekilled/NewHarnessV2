@@ -175,9 +175,10 @@ def test_fluid_conversation_asks_in_the_text(api, project):
         pytest.skip("o provider não devolveu o texto")
     assert not msg.get("questions")
     assert msg["content"] == "Preciso saber uma coisa:\n\n1. Por onde começamos? (Pelo clímax ou Pela quebra da rotina)"
-    prompt = last_system_prompt()
+    prompt = last_system_prompt("CONVERSA FLUIDA")  # the tests run in parallel: other prompts come in between
     if prompt:
-        assert "PERGUNTAS:" in prompt and "HARNESS:ASK" not in prompt
+        assert "PERGUNTAS:" in prompt and "no máximo DUAS perguntas" in prompt and "HARNESS:ASK" not in prompt
+        assert "HARNESS:OFFER" in prompt and "ANALISE" in prompt
 
 
 def test_fluid_chat_never_touches_files(api, project):
