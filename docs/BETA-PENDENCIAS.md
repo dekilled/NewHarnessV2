@@ -10,19 +10,13 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Chat livre no perfil privado: aviso de PERFIL PRIVADO antes da personalidade, regras do sistema
-   restritas a arquivos/comandos/dados/chaves, e o resumo de conversa longa nunca guarda uma recusa
-   (um já salvo é descartado e refeito).
-2. Chave de API limpa ao salvar (espaço, quebra de linha, caractere invisível) e recusa do provider
-   explicada: 401/403 = chave recusada; 402 = chave aceita, mas a conta pede pagamento (no Venice,
-   saldo de API ou limite de gasto da chave).
-3. Autonomia da Emma na conversa fluida: analisa e traz à tona um buraco por vez, no máximo 2
-   perguntas, e oferece fazer quando há material (bloco OFFER, guardado na mensagem, com botão
-   "Fazer"); "vai", "vai fundo", "Emma, pode" constroem a oferta (intent.is_yes); Autor guia sem o
-   ciclo resumo-e-espera; Emma livre aceita a própria oferta sozinha.
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-109: autonomia da Emma (aponta buracos, pergunta pouco, oferece fazer; "vai" constrói a
+  oferta; Emma livre aceita sozinha), chat livre no perfil privado (aviso de perfil e resumo que
+  nunca guarda recusa), chave de API limpa e recusa do provider explicada (401/402/403).
 - beta-108: Modo História (guia da história e rédea), janelas de projeto simplificadas, topo do
   celular enxuto (menu ⋮), Aprendizado com a Emma de sempre focada em ensinar, Ideias salvando em
   `ideias/` quando pedido.
