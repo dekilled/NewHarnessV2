@@ -181,15 +181,16 @@ def test_fluid_conversation_asks_in_the_text(api, project):
         assert "HARNESS:OFFER" in prompt and "ANALISE" in prompt
 
 
-def test_fluid_chat_never_touches_files(api, project):
-    """Fluid conversation: a Chat answer that writes a file block anyway makes no action (only a build
-    the user asked for touches the project), and the block leaves the text."""
+def test_one_conversation_writes_a_habit_block(api, project):
+    """One conversation (file_tools.py): a file block she writes out of habit, instead of the tool,
+    is written too (like a build asked for), recorded on the answer and undone with it."""
     sid = api.post(f"{API}/sessions", json={"project_id": project["id"], "mode": "chat"}).json()["id"]
     _, done = chat(api, sid, 'ECOA:Criando a ficha:\n<<<HARNESS:EDIT path="historia/aiko.md">>>\n# Aiko\n<<<END>>>\nPronto.', mode="chat", mode_id="chat", fluid=True)
     if "Criando" not in done["message"]["content"]:
         pytest.skip("o provider não devolveu o texto")
-    assert done["actions"] == [] and "HARNESS" not in done["message"]["content"]
-    assert done["message"]["content"] == "Criando a ficha:\n\nPronto."
+    a = done["actions"][0]
+    assert a["type"] == "edit" and a["status"] == "executed" and done["message"]["build"]["applied"] == ["historia/aiko.md"]
+    assert api.post(f"{API}/plans/{done['message']['id']}/undo").json()["undone"] == 1
 
 
 def test_fluid_build_writes_and_undoes(api, project):
@@ -241,7 +242,7 @@ def test_planner_card_accept_and_build(api, project, build_profile):
     _, first = chat(api, sid, "ECOA:Plano velho.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
     if not first["message"].get("plan_doc"):
         pytest.skip("o provider não devolveu o plano")
-    assert "PLANO" not in first["message"]["content"] and "CARTÃO DO PLANO" in last_system_prompt()
+    assert "PLANO" not in first["message"]["content"] and "CARTÃO DO PLANO" in last_system_prompt("CARTÃO DO PLANO")
     _, done = chat(api, sid, "ECOA:Plano ajustado.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")
     msg = done["message"]
     assert msg["content"] == "Plano ajustado." and msg["plan_doc_status"] == "proposed"
@@ -253,7 +254,7 @@ def test_planner_card_accept_and_build(api, project, build_profile):
     blocks = ('<<<HARNESS:EDIT path="cap/01.md">>>\n# Um\n<<<END>>>\n<<<HARNESS:EDIT path="notas.md">>>\nfora do plano\n<<<END>>>\n'
               '<<<HARNESS:COMMAND>>>\nnode --help\n<<<END>>>')
     _, b = chat(api, sid, "ECOA:" + blocks, mode="build", mode_id="build", approved_plan=msg["id"])
-    assert "PLANO APROVADO" in last_system_prompt()
+    assert "PLANO APROVADO" in last_system_prompt("PLANO APROVADO")
     by = {a["path"] or a["command"]: a for a in b["actions"]}
     assert by["cap/01.md"]["status"] == "executed" and by["cap/01.md"]["auto"] == "plan"
     assert by["notas.md"]["status"] == "pending" and by["node --help"]["status"] == "pending"
@@ -262,7 +263,7 @@ def test_planner_card_accept_and_build(api, project, build_profile):
 
     # "Continuar construção": only what is missing
     _, c = chat(api, sid, 'ECOA:<<<HARNESS:EDIT path="cap/02.md">>>\n# Dois\n<<<END>>>', mode="build", mode_id="build", approved_plan=msg["id"])
-    assert "Já gravados numa construção anterior: cap/01.md" in last_system_prompt()
+    assert "Já gravados numa construção anterior: cap/01.md" in last_system_prompt("Já gravados numa construção anterior: cap/01.md")
     assert c["message"]["build"]["missing"] == [] and c["message"]["plan"] is False
     assert api.get(f"{API}/projects/{pid}/file", params={"path": "cap/02.md"}).json()["content"] == "# Dois\n"
     assert api.post(f"{API}/plans/{c['message']['id']}/undo").json()["undone"] == 1  # Desfazer
@@ -312,7 +313,7 @@ def test_chat_hands_off_to_planner_and_reject(api, project):
     msg = d["message"]
     if not msg.get("handoff") and "Fechado" not in msg["content"]:
         pytest.skip("o provider não devolveu o texto")
-    assert "PASSAR PARA O PLANNER" in last_system_prompt()
+    assert "PASSAR PARA O PLANNER" in last_system_prompt("PASSAR PARA O PLANNER")
     assert msg["content"] == "" and msg["handoff"] == "plan"  # nothing said twice: the Planner explains
     # the Planner's card, rejected: back to the Chat
     _, p = chat(api, sid, "ECOA:Plano.\n<<<HARNESS:PLAN>>>\n" + json.dumps(PLAN) + "\n<<<END>>>", mode="plan", mode_id="plan")

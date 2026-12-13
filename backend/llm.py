@@ -87,13 +87,16 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
     got = False
     try:
         stream = await c.chat.completions.create(model=model, messages=messages, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
-        async for ev in stream:
-            if not ev.choices:
-                continue
-            delta = ev.choices[0].delta
-            if delta and delta.content:
-                got = True
-                yield delta.content
+        try:
+            async for ev in stream:
+                if not ev.choices:
+                    continue
+                delta = ev.choices[0].delta
+                if delta and delta.content:
+                    got = True
+                    yield delta.content
+        finally:
+            await stream.close()  # the reader may stop early (a tool call in the text): close it here, not in the GC
         if got:
             return
     except Exception:
@@ -115,25 +118,28 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
     c = client_for(p)
     stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
     slots: dict = {}
-    async for ev in stream:
-        if not ev.choices:
-            continue
-        delta = ev.choices[0].delta
-        if not delta:
-            continue
-        if delta.content:
-            yield "text", delta.content
-        for tc in delta.tool_calls or []:
-            # Some servers (Ollama) send whole calls without an index; others stream the arguments.
-            key = tc.index if tc.index is not None else len(slots)
-            s = slots.setdefault(key, {"id": "", "name": "", "args": ""})
-            if tc.id:
-                s["id"] = tc.id
-            if tc.function:
-                if tc.function.name and not s["name"]:
-                    s["name"] = tc.function.name
-                if tc.function.arguments:
-                    s["args"] += tc.function.arguments
+    try:
+        async for ev in stream:
+            if not ev.choices:
+                continue
+            delta = ev.choices[0].delta
+            if not delta:
+                continue
+            if delta.content:
+                yield "text", delta.content
+            for tc in delta.tool_calls or []:
+                # Some servers (Ollama) send whole calls without an index; others stream the arguments.
+                key = tc.index if tc.index is not None else len(slots)
+                s = slots.setdefault(key, {"id": "", "name": "", "args": ""})
+                if tc.id:
+                    s["id"] = tc.id
+                if tc.function:
+                    if tc.function.name and not s["name"]:
+                        s["name"] = tc.function.name
+                    if tc.function.arguments:
+                        s["args"] += tc.function.arguments
+    finally:
+        await stream.close()  # the reader may stop early (a tool call in the text): close it here, not in the GC
     if slots:
         yield "calls", _calls(slots)
 

@@ -15,12 +15,15 @@ import { MessageItem, type PlanHandlers } from "./MessageItem";
 import { modeIcon } from "@/lib/modeIcons";
 import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
+
+// "desfaz isso", "reverte", "volta como estava": the one thing the gate (backend intent.py) still reads.
+const UNDO_RE = /\b(desfa[zç]\w*|reverte\w*|volta (como|do jeito que) (era|estava))\b/i;
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import { FluidAsk } from "./FluidAsk";
 import { FluidApproval } from "./FluidApproval";
 import { onSeedChat, takeSeed } from "@/lib/seed";
-import { fluidOn, useFluid, usePen, type Intent, type IntentOption } from "@/lib/fluid";
+import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
@@ -343,8 +346,6 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
   const fluidPref = useFluid();
   const fluid = fluidPref && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
-  const penPref = usePen();
-  const [penArmed, setPenArmed] = useState(false);
   const autoBuild = useRef(false);
   const buildTurn = useRef(false);  // a fluid build was sent: once it's done and nothing waits, back to talking
   const [autoPlan, setAutoPlan] = useState<Message | null>(null);
@@ -397,46 +398,24 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     if (chat) goTo("chat", chat);
     return send(text, { attachments, mode: "chat", mode_id: chat });
   };
+  // One conversation (backend file_tools.py): in a project she talks and does the work with file tools
+  // in the same answer; no chat/plan/build to pick. Only "desfaz isso" is still read by the gate.
   const fluidSend = async (text: string, attachments: string[]) => {
     setAsk(null);
     if (!fluid || IMAGE_CMD.test(text)) return send(text, { attachments });
-    if (penArmed && penPref) {
-      // The pen was armed: this message builds, whatever the words.
-      setPenArmed(false);
-      return dispatch(text, attachments, { intent: "build", action: keyOf("build") });
+    if (UNDO_RE.test(text)) {
+      try {
+        const { data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id });
+        if (it.intent === "undo") return dispatch(text, attachments, it);
+      } catch {
+        /* talking is always safe */
+      }
     }
-    let it: Intent;
-    try {
-      ({ data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id }));
-    } catch (e) {
-      // The gate failed: talking is always safe, but say so (an old server without /intent answers 404).
-      toast.error(`Não consegui entender o pedido (${errMsg(e)}). Mandei como conversa.`);
-      it = { intent: "chat", action: keyOf("chat") };
-    }
-    if (it.intent === "ask") return setAsk({ text, attachments, it });
-    return dispatch(text, attachments, it);
+    const chat = keyOf("chat");
+    if (chat) goTo("chat", chat);
+    return send(text, { attachments, mode: "chat", mode_id: chat });
   };
-  // Her offer (the last answer ended with one): "Fazer", or "vai" in the box, builds it.
-  const lastMsg = messages[messages.length - 1];
-  const openOffer = fluid && !busy && lastMsg?.role === "assistant" && lastMsg.offer && !lastMsg.streaming ? lastMsg.id : null;
-  const onOffer = useCallback((m: Message) => {
-    if (busyRef.current) return void toast.message("Espere a resposta terminar");
-    dispatchRef.current("Pode fazer", [], { intent: "build", action: keyOf("build"), offer_of: m.id, offer: m.offer });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipes]);
-  const dispatchRef = useRef(dispatch);
-  dispatchRef.current = dispatch;
-  // Rédea "Emma livre": she does what she offered without waiting (the user chose that for this project).
-  const autoOffered = useRef<string | null>(null);
-  useEffect(() => {
-    if (!openOffer || activeProject?.rein !== "livre" || autoOffered.current === openOffer || !lastMsg?.offer) return;
-    autoOffered.current = openOffer;
-    goTo("build", keyOf("build"));
-    buildTurn.current = true;
-    send(lastMsg.offer, { mode: compact ? "workspace" : "build", mode_id: keyOf("build"), offer_of: openOffer, marker: "offer" });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openOffer, activeProject?.rein]);
-  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref, openOffer, onOffer }), [plan, fluid, fluidPref, openOffer, onOffer]);
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref }), [plan, fluid, fluidPref]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
   useEffect(() => {
     const waiting = takeSeed();
@@ -538,7 +517,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         <div className="max-w-3xl mx-auto">
             {!ask && !busy && waiting.length > 0 && <FluidApproval key={waiting[0].id} action={waiting[0]} index={0} total={waiting.length} onDone={onAction} />}
             {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
-            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

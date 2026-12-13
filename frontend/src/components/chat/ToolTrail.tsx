@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -11,7 +11,9 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
   light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
   read_terminal: SquareTerminal,
+  list_files: FolderTree, read_file: FileText, write_file: FilePen, delete_file: Trash2,
 };
+const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
 const host = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -27,6 +29,10 @@ const running = (t: ToolUse) => {
   if (t.name.startsWith("pc_")) return "No computador…";
   if (t.name.startsWith("light_")) return "Falando com a lâmpada…";
   if (t.name === "read_terminal") return "Lendo o terminal…";
+  if (t.name === "list_files") return "Olhando os arquivos…";
+  if (t.name === "read_file") return `Lendo ${pathOf(t)}…`;
+  if (t.name === "write_file") return `Escrevendo ${pathOf(t)}…`;
+  if (t.name === "delete_file") return `Apagando ${pathOf(t)}…`;
   return "No celular…";
 };
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");
@@ -38,6 +44,9 @@ const argsPreview = (t: ToolUse) => {
     case "open_app": return String(a.name ?? "");
     case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
     case "pc_lock": return "bloquear a tela do computador";
+    case "read_file": case "write_file": return pathOf(t);
+    case "delete_file": return `apagar ${pathOf(t)}`;
+    case "list_files": return String(a.pasta || "o projeto");
     case "pc_volume": return [a.percent != null ? `volume em ${a.percent}%` : "", a.mute === true ? "mudo" : a.mute === false ? "tirar do mudo" : ""].filter(Boolean).join(", ");
     case "pc_open": return a.url ? String(a.url) : `abrir ${a.name ?? "programa"} no computador`;
     case "pc_notify": return `"${a.text ?? ""}"`;

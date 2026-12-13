@@ -21,6 +21,7 @@ import isolated_shell
 import modes
 import nsfw_profile
 import terminal_log  # registers read_terminal
+import file_tools
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
@@ -377,6 +378,13 @@ async def chat(sid: str, body: ChatIn):
     use_rag = body.use_rag and (recipe is None or recipe.context)
     project = Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     settings = await get_settings()
+    # One conversation (file_tools.py): inside a project, with the fluid conversation on, there are no
+    # chat/plan/build modes any more: she talks and, when asked, does the work with the file tools.
+    agent = bool(body.fluid and project)
+    if agent:
+        mode = "chat"
+        if recipe and recipe.engine != "chat" and (chat_key := await modes.action_with(mode_def, "chat")):
+            recipe, mode_def = await modes.turn(chat_key, session.project_id, "chat")
     task = "rag" if (mode == "chat" and use_rag and project) else MODE_TASK[mode]
     # The screen goes along only when the message needs it: a plain command ("abre o Spotify") doesn't.
     screen, screen_image = body.screen.strip(), body.screen_image
@@ -416,7 +424,7 @@ async def chat(sid: str, body: ChatIn):
     private = await nsfw_profile.nsfw()
     nsfw_profile.apply(settings, private)
     system = build_system(settings, project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private)
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -427,7 +435,7 @@ async def chat(sid: str, body: ChatIn):
     # The Chat of a mode with a Planner passes the turn to it by itself (modes.HANDOFF_RULES).
     # (Unless the mode's "Trocar de ação sozinha" is off.)
     plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project and mode_def.auto_switch and not body.fluid else None
-    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key), body.fluid)):
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key), body.fluid, agent)):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
@@ -438,7 +446,9 @@ async def chat(sid: str, body: ChatIn):
         tpl = mode_def.template if mode_def else (await modes.mode_of(project.id)).template
         if (extra_story := story.prompt(project, tpl)):
             system += "\n\n" + extra_story
-    if body.fluid and project and mode == "chat" and recipe:
+    if agent:
+        system += "\n\n" + modes.AGENT_CHAT + "\n\n" + file_tools.RULES
+    elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     if body.offer_of and project and mode in ("build", "workspace"):
         # "vai" to her offer (intent.py): what she offered is what she builds now.
@@ -485,6 +495,10 @@ async def chat(sid: str, body: ChatIn):
     # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
+    file_done: list[dict] = []  # what the file tools changed in this answer (file_tools.make)
+    if agent:
+        tool_list = [t for t in tool_list if t.name not in file_tools.NAMES] + file_tools.make(project, sid, file_done)
+    max_rounds = 16 if agent else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -534,9 +548,10 @@ async def chat(sid: str, body: ChatIn):
             return sse({"type": "delta", "content": piece})
 
         try:
-            for rnd in range(lumna_tools.MAX_ROUNDS + 1):
-                offer = bool(tool_list) and rnd < lumna_tools.MAX_ROUNDS
-                if tool_list and rnd == lumna_tools.MAX_ROUNDS:
+            nudged = False
+            for rnd in range(max_rounds + 1):
+                offer = bool(tool_list) and rnd < max_rounds
+                if tool_list and rnd == max_rounds:
                     msgs.append({"role": "system", "content": "Limite de ferramentas desta resposta atingido. Responda agora com o que já tem."})
                 acc["round"] = ""
                 calls: list[lumna_tools.Call] = []
@@ -631,6 +646,18 @@ async def chat(sid: str, body: ChatIn):
                 trace["rounds"].append({"native": native_round, "written": written, "forced": forced, "raw": raw[:400],
                                         "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
                 if not calls:
+                    # She says she did it, but no file tool ran in this answer: once, take the claim back
+                    # and send her to the tools (what she says she did has to be what a tool answered).
+                    if agent and not nudged and offer and not any(r["name"] in ("write_file", "delete_file") and r["status"] == "ok" for r in trail) \
+                            and file_tools.claims_done(acc["round"]) and not re.search(r"<<<HARNESS:(EDIT|DELETE)", acc["text"]):
+                        nudged = True
+                        trace["rounds"][-1]["nudged"] = True
+                        if acc["round"]:
+                            acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])]
+                            yield sse({"type": "rewrite", "content": acc["text"]})
+                        msgs.append({"role": "assistant", "content": raw})
+                        msgs.append({"role": "user", "content": file_tools.NUDGE})
+                        continue
                     break
 
                 # The model's turn, then one result per call.
@@ -768,8 +795,9 @@ async def chat(sid: str, body: ChatIn):
             if questions:
                 plan_doc = None  # questions come before the plan, never with it
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
-        talk_only = body.fluid and mode not in ("build", "workspace")
-        fluid_build = bool(body.fluid and mode in ("build", "workspace") and project and not plan_msg)  # the user's words were the approval
+        talk_only = body.fluid and mode not in ("build", "workspace") and not agent
+        # (One conversation: a file block she wrote out of habit is written too, like a build asked for.)
+        fluid_build = bool(body.fluid and (mode in ("build", "workspace") or agent) and project and not plan_msg)  # the user's words were the approval
         talk_kinds = ({"command", "run"} & modes.allowed_kinds(recipe, mode_def)) if (talk_only and recipe) else set()
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
@@ -782,14 +810,25 @@ async def chat(sid: str, body: ChatIn):
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
-        if project and (talk_kinds or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
-            actions = await _create_actions(project, sid, am.id, text, talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None)
+        if project and (talk_kinds or agent or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
+            kinds = talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None
+            if agent:
+                kinds = (kinds or set()) | {"edit", "delete"}
+            actions = await _create_actions(project, sid, am.id, text, kinds)
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).
                 actions = await _auto_apply(project, actions, plan_msg, asked=fluid_build)
                 am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
+        if file_done:
+            # The file tools' changes belong to this answer: shown with it and undone with it.
+            for d in file_done:
+                await db.actions.update_one({"_id": oid(d["id"])}, {"$set": {"message_id": am.id}})
+                d["message_id"] = am.id
+            actions = file_done + actions
+            am.action_ids = [a["id"] for a in actions]
+            await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
         if plan_msg:
             am.build = await _record_build(plan_msg, actions, project.folder)
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})

@@ -46,12 +46,12 @@ REIN_RULES = {
         "acontece) e, ao escrever, não vá além delas.\n"
         "- Siga o guia da história (tom, narração, estilo, limites) acima do seu gosto."),
     "parceria": (
-        "RÉDEA: PARCERIA. Contribua com ideias próprias, sugira caminhos e ofereça fazer com frequência; confirme com o "
+        "RÉDEA: PARCERIA. Contribua com ideias próprias, sugira caminhos e proponha fazer com frequência; confirme com o "
         "usuário antes de qualquer mudança grande de rumo, e siga o guia da história."),
     "livre": (
-        "RÉDEA: EMMA LIVRE. O usuário quer iniciativa: proponha reviravoltas, personagens e caminhos, e ofereça fazer "
-        "sempre que tiver material (o app já aceita a sua oferta sozinho e você constrói em seguida, dizendo o que fez "
-        "e o que inventou). Os limites do guia da história continuam valendo."),
+        "RÉDEA: EMMA LIVRE. O usuário quer iniciativa: proponha reviravoltas, personagens e caminhos, e faça sem esperar "
+        "as tarefas de organização (fichas, bíblia, linha do tempo, notas) e o que ele já deixou em aberto para você, "
+        "dizendo o que fez e o que inventou. Os limites do guia da história continuam valendo."),
 }
 
 

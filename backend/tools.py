@@ -414,6 +414,7 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
                      "timer, bloquear a tela, volume, abrir programas e links, notificação). O usuário confirma cada uma antes; "
                      "\"abre o X\" aqui é um programa do computador.")
     example = _example(tools)
+    files = any(t.name == "write_file" for t in tools)
     if native:
         lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "
                      f"```tool_code``` (ex.: {example}) e pare de escrever: o resultado chega na mensagem seguinte.")
@@ -428,6 +429,10 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
             "Uma ferramenta por vez, com os argumentos pelo nome. Ferramentas disponíveis:",
             catalog,
         ]
+    if files:
+        # One conversation (file_tools.py): the last thing she reads.
+        from file_tools import FINAL_RULE
+        lines += ["", FINAL_RULE]
     return "\n".join(lines)
 
 

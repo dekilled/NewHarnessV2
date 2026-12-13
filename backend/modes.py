@@ -287,7 +287,7 @@ def build_note(plan: dict, done: list[str]) -> str:
     return "\n".join(lines)
 
 
-def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False, can_plan: bool = False, fluid: bool = False) -> str:
+def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, can_build: bool = False, can_plan: bool = False, fluid: bool = False, agent: bool = False) -> str:
     parts = []
     terminal = terminal_on(a, mode)
     if (note := focus_note(mode)):
@@ -296,7 +296,11 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
         parts.append(f"AÇÃO ATUAL: {a.name}" + (f" — {a.tagline}" if a.tagline else "") + ".")
     if a.instructions:
         parts.append(a.instructions)
-    if has_project and fluid and engine != "build":
+    if has_project and agent:
+        # One conversation (file_tools.py): files through the tools (their rules come with them);
+        # commands, when the terminal is on, still go by level (destructive.py).
+        parts.append(FLUID_COMMANDS if terminal else "Comandos de terminal não estão ligados neste projeto: não proponha comandos.")
+    elif has_project and fluid and engine != "build":
         # Fluid conversation (intent.py): talking and planning never touch the files (only a build the
         # user asked for in words does; routes_chat drops file blocks anyway). Commands, when the
         # terminal is on, go by their level (destructive.py): harmless ones run, the rest is approved.
@@ -315,9 +319,9 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
             parts.append(SPOKEN_NOTE)
     elif a.files:
         parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
-    if engine == "plan" and has_project and can_build:
+    if engine == "plan" and has_project and can_build and not agent:
         parts.append(PLAN_RULES)
-    if engine == "chat" and has_project and can_plan:
+    if engine == "chat" and has_project and can_plan and not agent:
         parts.append(HANDOFF_RULES)
     if a.ask:
         # Fluid conversation (intent.py): questions are part of the talk, never a card.
@@ -359,6 +363,14 @@ criar historia/personagens/aiko.md com a ficha dela e historia/capitulos/01-bati
 <<<END>>>
 No máximo uma oferta por resposta. O bloco não aparece para o usuário: se ele disser "vai", "pode", "faz", "bora", o app passa você para construir exatamente isso. Não diga que já fez: fazer acontece na construção.
 - Organizar o que foi decidido (fichas, bíblia, linha do tempo, notas, lista de tarefas) é sempre uma boa oferta; decisões grandes do usuário continuam dele."""
+
+
+# One conversation (file_tools.py): the same partner, now doing the work herself when asked.
+AGENT_CHAT = """CONVERSA: você conversa e pensa junto com o usuário, como parceira de verdade, e puxa o trabalho para frente.
+- ANALISE o que ele trouxe: procure UM buraco que importa (uma contradição com o que já existe, uma motivação que não fecha, uma regra do mundo ou um requisito que falta, um caso que ninguém pensou) e traga à tona em uma ou duas frases, com a sua sugestão para fechar. Um por vez, o mais importante; se não houver, não invente.
+- PERGUNTE POUCO: no máximo duas perguntas por resposta, e só o que for necessário para seguir. Em vez de perguntar o que dá para decidir, assuma um caminho razoável e diga. Nunca faça duas respostas seguidas só de resumo e perguntas.
+- PERCEBA A HORA DE FAZER: quando já houver material para algo concreto e o próximo passo estiver claro, pergunte numa frase se faz ("Já dá pra eu criar a ficha da Aiko e as batidas do capítulo 1. Faço?"). Se ele já pediu ou concordou, não pergunte de novo: faça agora, com as ferramentas.
+- Organizar o que foi decidido (fichas, bíblia, linha do tempo, notas, lista de tarefas) é sempre um bom próximo passo; decisões grandes do usuário continuam dele."""
 
 
 ASK_TEXT_RULES = """PERGUNTAS: {when}
