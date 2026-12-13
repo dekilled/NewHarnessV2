@@ -10,16 +10,13 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Uma conversa só (chat + build): no projeto, a Emma tem ferramentas de arquivo (list_files,
-   read_file, write_file, delete_file) em qualquer perfil e faz na mesma resposta quando há pedido ou
-   acordo; regra final no fim do prompt; até 16 rodadas; só apagar pede confirmação; "desfaz isso"
-   volta a resposta; trava anti-mentira (diz que fez sem ferramenta → refaz). Saíram a portaria
-   (fica só o desfazer), a caneta, a oferta e o "Pra quê?".
-2. Correção: o stream do modelo é fechado quando o loop para no meio (chamada de ferramenta escrita
-   em texto); antes a resposta podia ficar pendurada.
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-110: uma conversa só (chat + build): ferramentas de arquivo na mesma resposta, regra final no
+  prompt, até 16 rodadas, só apagar pede confirmação, trava anti-mentira; stream do modelo fechado
+  quando o loop para no meio (a resposta podia ficar pendurada).
 - beta-109: autonomia da Emma (aponta buracos, pergunta pouco, oferece fazer; "vai" constrói a
   oferta; Emma livre aceita sozinha), chat livre no perfil privado (aviso de perfil e resumo que
   nunca guarda recusa), chave de API limpa e recusa do provider explicada (401/402/403).
