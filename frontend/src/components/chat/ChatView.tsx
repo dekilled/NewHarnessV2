@@ -208,7 +208,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           frame = 0;
           patchTmp((x) => ({ ...x, content: ev.content }));
         }  // (a cut tool call: not re-read)
-        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
+        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], paused_at: x.content.length }));
         else if (ev.type === "tool_client") {
           // Actions that open another screen come with check: only confirmed now, run after the answer.
           const t = ev.tool;
@@ -218,7 +218,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
-          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)) }));
+          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)), paused_at: x.content.length }));
         }
         else if (ev.type === "error") {
           patchTmp((x) => ({ ...x, error: ev.error }));

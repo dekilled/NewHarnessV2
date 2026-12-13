@@ -118,6 +118,8 @@ export interface Message {
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
+  /** While streaming: how long the text was when her last tool started or ended (she is still working if it didn't grow). */
+  paused_at?: number;
   error?: string;
   tools?: ToolUse[];
   tools_offered?: string[];

@@ -22,7 +22,7 @@ const host = (url: string) => {
   }
 };
 // While a tool runs: what it is doing right now.
-const running = (t: ToolUse) => {
+export const running = (t: ToolUse) => {
   if (t.name === "web_search") return `Pesquisando "${t.args.query ?? ""}"…`;
   if (t.name === "web_fetch") return `Lendo ${host(String(t.args.url ?? ""))}…`;
   if (t.name === "open_app") return `Abrindo ${t.args.name ?? "app"}…`;
@@ -58,7 +58,7 @@ const argsPreview = (t: ToolUse) => {
 };
 
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
-const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
+export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
   const [busy, setBusy] = useState(false);
   const decide = async (allow: boolean) => {
     if (!sessionId) return;
@@ -91,7 +91,7 @@ const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null })
   );
 };
 
-const ToolRow = ({ t }: { t: ToolUse }) => {
+export const ToolRow = ({ t }: { t: ToolUse }) => {
   const [open, setOpen] = useState(false);
   const Icon = t.status === "denied" ? Ban : t.status === "error" ? AlertTriangle : TOOL_ICONS[t.name] ?? Wrench;
   const color = t.status === "error" ? "text-danger-300" : t.status === "denied" ? "text-warn-300" : "text-fg-muted";

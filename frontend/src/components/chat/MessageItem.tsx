@@ -6,7 +6,7 @@ import { Markdown } from "./Markdown";
 import { ActionCard } from "./ActionCard";
 import { PlanCard } from "./PlanCard";
 import { BuildCard, PlanDocCard } from "./PlanFlow";
-import { ActionLine, BuildLines, PlanText } from "./FluidFlow";
+import { ActionLine, PlanText, WorkBlock, WorkingLine } from "./FluidFlow";
 import { QuestionCard, type AskAnswer } from "./QuestionCard";
 import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
@@ -309,7 +309,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       </div>
       )}
       <Attachments ids={msg.attachments} />
-      <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />
+      {!plan?.quiet && <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />}
       <div className={msg.streaming && !msg.content ? "caret text-fg-subtle text-sm" : ""}>
         {parts.map((p, i) => {
           if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
@@ -322,6 +322,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           const id = msg.action_ids?.[p.index];
           const a = id ? actions[id] : undefined;
           if (a && inBuild(a)) return null;
+          if (a && plan?.fluid && (a.type === "edit" || a.type === "delete")) return null;  // in the work block at the end
           if (a && plan?.fluid) return <ActionLine key={i} a={a} />;  // the approval floats over the composer
           return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
             <div key={i} className="my-2 rounded-md border border-line px-3 py-2 text-xs text-fg-muted font-mono">
@@ -331,7 +332,8 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         })}
         {planning && <div className="my-2 inline-flex items-center gap-2 text-xs text-ok-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> montando o plano…</div>}
         {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
-        {msg.streaming && msg.content && <span className="caret" />}
+        {msg.streaming && msg.content && !(plan?.quiet && (msg.tools?.some((t) => t.status === "running") || (!!msg.tools?.length && msg.paused_at === msg.content.length))) && <span className="caret" />}
+        {plan?.quiet && <WorkingLine msg={msg} sessionId={sessionId ?? null} />}
       </div>
       {msg.offer && !msg.streaming && plan?.fluid && (
         // Her offer, said small: "vai" in the box does the same as the button.
@@ -346,6 +348,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           )}
         </div>
       )}
+      {plan?.quiet && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}
@@ -353,7 +356,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         <PlanDocCard msg={msg} canBuild={!!plan?.canBuild} onBuild={plan?.onBuild} onReject={plan?.onReject} />
       )}
       {msg.build && !msg.streaming && (
-        plan?.fluid ? <BuildLines msg={msg} actions={msgActions} /> : <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
+        plan?.fluid ? null : <BuildCard msg={msg} actions={msgActions} onAction={onAction} onContinue={plan?.onContinue} color={look.hex} />
       )}
       {msg.plan && !msg.streaming && !plan?.fluid && (!msg.build || msgActions.some((a) => !inBuild(a) && a.status === "pending" && (a.type === "edit" || a.type === "delete"))) && (
         <PlanCard messageId={msg.id} actions={msg.build ? msgActions.filter((a) => !inBuild(a)) : msgActions} onAction={onAction} outside={!!msg.build} onBuild={plan?.onRecount} />

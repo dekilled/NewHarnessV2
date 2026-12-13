@@ -541,8 +541,8 @@ async def chat(sid: str, body: ChatIn):
             """A piece of visible answer; a new round after tools starts on its own paragraph."""
             if not piece:
                 return None
-            if not acc["round"] and acc["text"] and not acc["text"].endswith("\n"):
-                piece = "\n\n" + piece
+            if not acc["round"] and acc["text"] and not acc["text"].endswith("\n\n"):
+                piece = ("\n" if acc["text"].endswith("\n") else "\n\n") + piece
             acc["round"] += piece
             acc["text"] += piece
             return sse({"type": "delta", "content": piece})

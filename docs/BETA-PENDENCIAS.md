@@ -10,7 +10,11 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-(vazio)
+1. Bloco de trabalho: o que ela fez numa resposta vira um bloco único, fechado, no fim da bolha
+   (arquivos criados/editados/apagados com +/−, outras ferramentas); enquanto trabalha, uma linha viva
+   discreta onde o texto pausou ("Escrevendo X · 3º arquivo", "pensando no próximo passo"). Saíram a
+   trilha do topo e a lista duplicada do fim. Texto antes e depois das ferramentas em parágrafos
+   separados.
 
 ## Pacotes já fechados
 
