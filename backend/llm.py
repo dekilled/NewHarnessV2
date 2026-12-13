@@ -71,6 +71,30 @@ def why_failed(e: Exception) -> str:
     return "other"
 
 
+def params_key(provider_id: str, model: str) -> str:
+    return f"{provider_id}::{model}"
+
+
+async def sampling(p: Provider, model: str) -> dict:
+    """The sampling parameters the user set for this model (Ajustes → Roteamento); unset ones are not sent."""
+    s = await get_settings()
+    cfg = s.model_params.get(params_key(p.id or "", model))
+    return {k: v for k, v in cfg.model_dump().items() if v is not None} if cfg else {}
+
+
+async def call_args(p: Provider, model: str, max_tokens: Optional[int] = None) -> dict:
+    """Everything a request to this provider/model carries besides the messages: the model's sampling,
+    the provider's own options (provider_options.py, in extra_body) and max_tokens."""
+    from provider_options import kind_of, request_extras
+    args = await sampling(p, model)
+    extra, max_tokens = request_extras(kind_of(p.preset, p.base_url), p.options or {}, p.extra_json or "", max_tokens)
+    if extra:
+        args["extra_body"] = extra
+    if max_tokens:
+        args["max_tokens"] = max_tokens
+    return args
+
+
 async def resolve(task: str) -> tuple[Provider, str]:
     s = await get_settings()
     target = s.routing.get(task) or s.routing.get("chat")
@@ -86,7 +110,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
     c = client_for(p)
     got = False
     try:
-        stream = await c.chat.completions.create(model=model, messages=messages, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
+        stream = await c.chat.completions.create(model=model, messages=messages, stream=True, **await call_args(p, model, max_tokens))
         try:
             async for ev in stream:
                 if not ev.choices:
@@ -103,7 +127,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
         if got:
             raise
     # Fallback for partially compatible endpoints without streaming
-    resp = await c.chat.completions.create(model=model, messages=messages, **({"max_tokens": max_tokens} if max_tokens else {}))
+    resp = await c.chat.completions.create(model=model, messages=messages, **await call_args(p, model, max_tokens))
     yield resp.choices[0].message.content or ""
 
 
@@ -116,7 +140,7 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
     ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
     so the caller can fall back to the text protocol (endpoints/models without tool support)."""
     c = client_for(p)
-    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True, **({"max_tokens": max_tokens} if max_tokens else {}))
+    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
     slots: dict = {}
     try:
         async for ev in stream:
@@ -145,7 +169,7 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
 
 
 async def complete(p: Provider, model: str, messages: list[dict]) -> str:
-    resp = await client_for(p).chat.completions.create(model=model, messages=messages)
+    resp = await client_for(p).chat.completions.create(model=model, messages=messages, **await call_args(p, model))
     return resp.choices[0].message.content or ""
 
 

@@ -69,6 +69,8 @@ class Provider(BaseDocument):
     base_url: str
     api_key: str = ""
     models: list[str] = []
+    options: dict = {}  # provider-specific options (provider_options.py), e.g. Venice's system prompt, Gemini's safety
+    extra_json: str = ""  # any other field to send, as a JSON object (merged into the request)
     created_at: str = Field(default_factory=now_iso)
 
     @classmethod
@@ -88,12 +90,22 @@ class Provider(BaseDocument):
         k = d.pop("api_key")
         d["api_key_masked"] = f"••••{k[-4:]}" if k else ""
         d["has_key"] = bool(k)
+        from provider_options import kind_of
+        d["kind"] = kind_of(self.preset, self.base_url)
         return d
 
 
 class RouteTarget(BaseModel):
     provider_id: str = ""
     model: str = ""
+
+
+class Sampling(BaseModel):
+    """A model's sampling parameters (Settings.model_params); None = the provider's default (not sent)."""
+    temperature: Optional[float] = Field(default=None, ge=0, le=2)
+    top_p: Optional[float] = Field(default=None, ge=0, le=1)
+    frequency_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
+    presence_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
 
 
 class EmbeddingConfig(BaseModel):
@@ -138,6 +150,8 @@ SECRET_CONFIGS = ("embedding", "image_gen", "voice")
 class Settings(BaseDocument):
     key: str = "global"
     routing: dict[str, RouteTarget] = {}
+    # Sampling per model, "provider_id::model" -> Sampling (llm.sampling): the same model behaves the same in every route.
+    model_params: dict[str, Sampling] = {}
     embedding: EmbeddingConfig = EmbeddingConfig()
     image_gen: ImageGenConfig = ImageGenConfig()
     voice: VoiceConfig = VoiceConfig()

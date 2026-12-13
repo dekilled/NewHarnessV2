@@ -5,9 +5,10 @@ import local_voice
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ValidationError
 
-from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
+from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
-from llm import PRESETS, clean_key, client_for, embed, refused
+from llm import PRESETS, call_args, clean_key, client_for, embed, refused
+import provider_options
 from workspace_runtime import PROFILES
 import tools as lumna_tools
 import nsfw_profile
@@ -21,10 +22,13 @@ class ProviderIn(BaseModel):
     base_url: str
     api_key: Optional[str] = None
     models: list[str] = []
+    options: Optional[dict] = None  # provider_options.py; None = keep what is stored
+    extra_json: Optional[str] = None
 
 
 class SettingsIn(BaseModel):
     routing: Optional[dict[str, RouteTarget]] = None
+    model_params: Optional[dict[str, Sampling]] = None
     embedding: Optional[dict] = None
     image_gen: Optional[dict] = None
     voice: Optional[dict] = None
@@ -66,6 +70,11 @@ def merged(current, patch: dict, cls):
         raise HTTPException(400, f"Configuração inválida: {err.errors()[0]['msg']}")
 
 
+@router.get("/providers/options-schema")
+async def provider_options_schema():
+    return provider_options.schema()
+
+
 @router.get("/providers/presets")
 async def presets():
     return PRESETS
@@ -80,7 +89,8 @@ async def list_providers():
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
     assert_public_url(body.base_url)
-    p = Provider(**body.model_dump(exclude={"api_key"}), api_key=clean_key(body.api_key or ""))
+    opts, extra = provider_options.clean(provider_options.kind_of(body.preset, body.base_url), body.options or {}, body.extra_json or "")
+    p = Provider(**body.model_dump(exclude={"api_key", "options", "extra_json"}), api_key=clean_key(body.api_key or ""), options=opts, extra_json=extra)
     res = await db.providers.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
     await audit("config", f"Provider criado: {p.name}")
@@ -90,7 +100,12 @@ async def create_provider(body: ProviderIn):
 @router.patch("/providers/{pid}")
 async def update_provider(pid: str, body: ProviderIn):
     assert_public_url(body.base_url)
-    upd = body.model_dump(exclude={"api_key"})
+    upd = body.model_dump(exclude={"api_key", "options", "extra_json"})
+    if body.options is not None or body.extra_json is not None:
+        cur = await _provider(pid)
+        upd["options"], upd["extra_json"] = provider_options.clean(provider_options.kind_of(body.preset, body.base_url),
+                                                                  cur.options if body.options is None else body.options,
+                                                                  cur.extra_json if body.extra_json is None else body.extra_json)
     if clean_key(body.api_key or ""):
         upd["api_key"] = enc(clean_key(body.api_key))
     await db.providers.update_one({"_id": oid(pid)}, {"$set": upd})
@@ -132,7 +147,7 @@ async def test_provider(pid: str, body: TestIn):
     report = {"model": body.model}
     t = time.monotonic()
     try:
-        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}])
+        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}], **await call_args(p, body.model))
         report.update(chat=True, latency_ms=int((time.monotonic() - t) * 1000), reply=(r.choices[0].message.content or "")[:80])
     except Exception as e:
         return {**report, "chat": False, "error": refused(e, p.name) or str(e)[:300]}
@@ -163,6 +178,9 @@ async def write_settings(body: SettingsIn):
     s = await get_settings()
     if body.routing is not None:
         s.routing = body.routing
+    if body.model_params is not None:
+        # Only what says something is kept (an all-empty entry is the provider's default anyway).
+        s.model_params = {k[:300]: v for k, v in body.model_params.items() if "::" in k and any(x is not None for x in v.model_dump().values())}
     if body.embedding is not None:
         s.embedding = merged(s.embedding, body.embedding, EmbeddingConfig)
         assert_public_url(s.embedding.base_url)

@@ -1,9 +1,45 @@
 import { useEffect, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
-import type { RouteTarget } from "@/lib/types";
+import type { RouteTarget, Sampling } from "@/lib/types";
+import { ModelCombo } from "./ModelCombo";
+
+const PARAMS: { key: keyof Sampling; label: string; min: number; max: number; step: number; hint: string }[] = [
+  { key: "temperature", label: "temperature", min: 0, max: 2, step: 0.05, hint: "criatividade; mais baixo = mais coerente" },
+  { key: "top_p", label: "top_p", min: 0, max: 1, step: 0.05, hint: "corta as palavras improváveis" },
+  { key: "frequency_penalty", label: "frequency_penalty", min: -2, max: 2, step: 0.1, hint: "evita repetir palavras" },
+  { key: "presence_penalty", label: "presence_penalty", min: -2, max: 2, step: 0.1, hint: "puxa assuntos novos" },
+];
+const SUGGESTED: Sampling = { temperature: 0.6, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 };
+const has = (v: unknown) => v !== null && v !== undefined && v !== "";
+// The button's summary: just the values, in the order of the fields ("0.6 · 0.9 · 0 · 0"; – = default).
+const summary = (s?: Sampling) => (PARAMS.some((p) => has(s?.[p.key])) ? PARAMS.map((p) => (has(s?.[p.key]) ? String(s![p.key]) : "–")).join(" · ") : "padrão");
+
+/** The four sampling knobs of one model (empty = the provider's default). */
+const ParamsPanel = ({ value, onChange }: { value: Sampling; onChange: (s: Sampling) => void }) => (
+  <div className="mt-2.5 pt-2.5 border-t border-line/70 space-y-2" data-testid="routing-params">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {PARAMS.map((p) => (
+        <label key={p.key} className="block">
+          <span className="block text-[11px] font-mono text-fg-soft">{p.label}</span>
+          <input type="number" inputMode="decimal" min={p.min} max={p.max} step={p.step} placeholder="padrão" data-testid={`routing-param-${p.key}`}
+            value={has(value[p.key]) ? String(value[p.key]) : ""}
+            onChange={(e) => onChange({ ...value, [p.key]: e.target.value === "" ? null : Number(e.target.value) })}
+            className="mt-0.5 w-full bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brand-500" />
+          <span className="block text-[10.5px] text-fg-subtle mt-0.5 leading-tight">{p.hint}</span>
+        </label>
+      ))}
+    </div>
+    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+      <button type="button" onClick={() => onChange(SUGGESTED)} className="px-2 py-1 rounded border border-line text-fg-soft hover:bg-surface-raised" data-testid="routing-params-suggested">Usar 0.6 · 0.9 · 0 · 0</button>
+      <button type="button" onClick={() => onChange({})} className="px-2 py-1 rounded text-fg-subtle hover:text-fg">Voltar ao padrão</button>
+      <span className="text-fg-subtle">Valem para este modelo em todas as rotas. Vazio = padrão do provedor.</span>
+    </div>
+  </div>
+);
 
 const TASKS = [
   { key: "chat", label: "Chat", hint: "Modo Chat livre" },
@@ -16,14 +52,19 @@ const TASKS = [
 export const RoutingSection = () => {
   const { settings, providers, refreshConfig } = useApp();
   const [routing, setRouting] = useState<Record<string, RouteTarget>>({});
+  const [params, setParams] = useState<Record<string, Sampling>>({});
+  const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => {
-    if (settings) setRouting(settings.routing);
+    if (settings) {
+      setRouting(settings.routing);
+      setParams(settings.model_params || {});
+    }
   }, [settings]);
 
   const set = (task: string, patch: Partial<RouteTarget>) => setRouting({ ...routing, [task]: { ...(routing[task] || { provider_id: "", model: "" }), ...patch } });
   const save = async () => {
     try {
-      await api.put("/settings", { routing });
+      await api.put("/settings", { routing, model_params: params });
       toast.success("Roteamento salvo");
       refreshConfig();
     } catch (e) {
@@ -36,18 +77,26 @@ export const RoutingSection = () => {
       {TASKS.map((t) => {
         const r = routing[t.key] || { provider_id: "", model: "" };
         const prov = providers.find((p) => p.id === r.provider_id);
+        const key = r.provider_id && r.model ? `${r.provider_id}::${r.model}` : "";
         return (
-          <div key={t.key} className="flex items-center gap-3 border border-line rounded-lg p-3 bg-surface/50">
-            <div className="w-36">
-              <div className="text-sm text-fg-strong font-medium">{t.label}</div>
-              <div className="text-[11px] text-fg-subtle">{t.hint}</div>
+          <div key={t.key} className="border border-line rounded-lg p-3 bg-surface/50">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+              <div className="w-36 shrink-0">
+                <div className="text-sm text-fg-strong font-medium">{t.label}</div>
+                <div className="text-[11px] text-fg-subtle">{t.hint}</div>
+              </div>
+              <select data-testid={`routing-provider-${t.key}`} value={r.provider_id} onChange={(e) => set(t.key, { provider_id: e.target.value })} className="bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs">
+                <option value="">— provider —</option>
+                {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <ModelCombo testId={`routing-model-${t.key}`} value={r.model} models={prov?.models || []} onChange={(m) => set(t.key, { model: m })} className="flex-1" />
+              <button type="button" disabled={!key} onClick={() => setOpened(opened === t.key ? null : t.key)} data-testid={`routing-params-btn-${t.key}`}
+                title="Parâmetros do modelo: temperature · top_p · frequency_penalty · presence_penalty"
+                className={`shrink-0 max-w-[11rem] inline-flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-mono disabled:opacity-40 ${opened === t.key ? "border-brand-500/60 text-brand-200" : "border-line text-fg-muted hover:text-fg"}`}>
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{summary(key ? params[key] : undefined)}</span>
+              </button>
             </div>
-            <select data-testid={`routing-provider-${t.key}`} value={r.provider_id} onChange={(e) => set(t.key, { provider_id: e.target.value })} className="bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs">
-              <option value="">— provider —</option>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <input data-testid={`routing-model-${t.key}`} list={`models-${t.key}`} value={r.model} onChange={(e) => set(t.key, { model: e.target.value })} placeholder="modelo" className="flex-1 bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brand-500" />
-            <datalist id={`models-${t.key}`}>{prov?.models.map((m) => <option key={m} value={m} />)}</datalist>
+            {opened === t.key && key && <ParamsPanel value={params[key] || {}} onChange={(v) => setParams({ ...params, [key]: v })} />}
           </div>
         );
       })}

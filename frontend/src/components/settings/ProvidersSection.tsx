@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Plus, Trash2, XCircle, Zap } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ModelCombo } from "./ModelCombo";
+import { ProviderOptions, type Opts } from "./ProviderOptions";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -18,12 +20,13 @@ const Cap = ({ ok, label }: { ok?: boolean; label: string }) => (
 const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
   const [f, setF] = useState({ name: p.name, base_url: p.base_url, api_key: "", models: p.models.join(", ") });
   const [model, setModel] = useState(p.models[0] || "");
+  const [opts, setOpts] = useState<{ options: Opts; extra: string }>({ options: p.options || {}, extra: p.extra_json || "" });
   const [report, setReport] = useState<any>(null);
   const [testing, setTesting] = useState(false);
 
   const save = async () => {
     try {
-      await api.patch(`/providers/${p.id}`, { name: f.name, preset: p.preset, base_url: f.base_url, api_key: f.api_key || undefined, models: f.models.split(",").map((s) => s.trim()).filter(Boolean) });
+      await api.patch(`/providers/${p.id}`, { name: f.name, preset: p.preset, base_url: f.base_url, api_key: f.api_key || undefined, models: f.models.split(",").map((s) => s.trim()).filter(Boolean), options: opts.options, extra_json: opts.extra });
       toast.success("Provider salvo");
       setF({ ...f, api_key: "" });
       onSaved();
@@ -67,10 +70,9 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
           <Button variant="ghost" onClick={fetchModels} data-testid={`provider-fetch-models-${p.id}`} className="text-xs text-fg-muted">/models</Button>
         </div>
       </div>
+      <ProviderOptions kind={p.kind || "custom"} options={opts.options} extraJson={opts.extra} onChange={(options, extra) => setOpts({ options, extra })} />
       <div className="flex items-center gap-2 mt-3">
-        <select data-testid={`provider-test-model-${p.id}`} value={model} onChange={(e) => setModel(e.target.value)} className="bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs font-mono">
-          {p.models.map((m) => <option key={m}>{m}</option>)}
-        </select>
+        <ModelCombo testId={`provider-test-model-${p.id}`} value={model} models={p.models} onChange={setModel} className="w-64 max-w-[55%]" />
         <Button data-testid={`provider-test-btn-${p.id}`} variant="ghost" onClick={test} disabled={testing || !model} className="text-xs text-warn-300">
           {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Zap className="w-3.5 h-3.5 mr-1" />} Testar capacidades
         </Button>

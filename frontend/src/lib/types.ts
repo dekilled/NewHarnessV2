@@ -203,6 +203,10 @@ export interface Provider {
   models: string[];
   has_key: boolean;
   api_key_masked: string;
+  /** venice, gemini, groq, openrouter, openai, claude, ollama or custom (backend provider_options.py) */
+  kind?: string;
+  options?: Record<string, string | number | boolean>;
+  extra_json?: string;
 }
 
 export interface RouteTarget {
@@ -210,8 +214,18 @@ export interface RouteTarget {
   model: string;
 }
 
+/** A model's sampling (Ajustes → Roteamento); null/absent = the provider's default. */
+export interface Sampling {
+  temperature?: number | null;
+  top_p?: number | null;
+  frequency_penalty?: number | null;
+  presence_penalty?: number | null;
+}
+
 export interface Settings {
   routing: Record<string, RouteTarget>;
+  /** "provider_id::model" -> Sampling */
+  model_params?: Record<string, Sampling>;
   embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
   image_gen: { enabled: boolean; base_url: string; model: string; size: string; has_key: boolean; api_key_masked: string };
   voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string;
