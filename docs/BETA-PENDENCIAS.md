@@ -10,14 +10,12 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Bloco de trabalho: o que ela fez numa resposta vira um bloco único, fechado, no fim da bolha
-   (arquivos criados/editados/apagados com +/−, outras ferramentas); enquanto trabalha, uma linha viva
-   discreta onde o texto pausou ("Escrevendo X · 3º arquivo", "pensando no próximo passo"). Saíram a
-   trilha do topo e a lista duplicada do fim. Texto antes e depois das ferramentas em parágrafos
-   separados.
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-111: bloco de trabalho fechado no fim da bolha (arquivos com +/−, outras ferramentas) e linha
+  viva discreta enquanto ela trabalha; texto antes e depois das ferramentas em parágrafos separados.
 - beta-110: uma conversa só (chat + build): ferramentas de arquivo na mesma resposta, regra final no
   prompt, até 16 rodadas, só apagar pede confirmação, trava anti-mentira; stream do modelo fechado
   quando o loop para no meio (a resposta podia ficar pendurada).
