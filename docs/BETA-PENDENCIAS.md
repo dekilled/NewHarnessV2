@@ -10,16 +10,12 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Parâmetros por modelo (temperature, top_p, frequency/presence penalty) no Roteamento, enviados em
-   toda chamada do modelo; vazio = padrão do provedor.
-2. Seletor de modelo que mostra a lista inteira (parecidos no topo ao digitar), no Roteamento e no
-   "Testar" do provedor.
-3. Configurações do provedor (provider_options.py): Venice (system prompt deles, raciocínio, web,
-   personagem, top_k/min_p/repetition_penalty), Gemini (raciocínio, filtros de segurança), Groq,
-   OpenRouter, OpenAI, Claude (orçamento de raciocínio), Ollama, e JSON extra para qualquer um.
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-112: parâmetros por modelo no Roteamento, seletor de modelo com a lista inteira, configurações
+  de cada provedor (Venice, Gemini, Groq, OpenRouter, OpenAI, Claude, Ollama) e JSON extra.
 - beta-111: bloco de trabalho fechado no fim da bolha (arquivos com +/−, outras ferramentas) e linha
   viva discreta enquanto ela trabalha; texto antes e depois das ferramentas em parágrafos separados.
 - beta-110: uma conversa só (chat + build): ferramentas de arquivo na mesma resposta, regra final no
