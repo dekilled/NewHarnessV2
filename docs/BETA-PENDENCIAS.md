@@ -13,13 +13,12 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Erro 400 (Venice / Claude): chamadas antigas no histórico nativo iam com o JSON cortado (arquivo
-   grande); agora os textos longos são encurtados e o JSON fica válido. Um 400 na rodada nativa cai
-   para o protocolo de texto nessa resposta (a não ser que "nativas" tenha sido escolhido no ⚙), e o
-   erro mostra o que o provedor disse.
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-114: erro 400 com Claude via Venice (histórico nativo com JSON válido, queda para texto num
+  400 sem explicação, erro com o motivo do provedor).
 - beta-113: ferramentas do jeito de cada modelo (detecção pela lista de modelos, pelo Testar ou por
   falha; modo por modelo no ⚙; Claude em XML no modo texto; histórico com chamadas de verdade) e
   leitura do formato de chamada do Claude.
