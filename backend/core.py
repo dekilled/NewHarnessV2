@@ -106,6 +106,8 @@ class Sampling(BaseModel):
     top_p: Optional[float] = Field(default=None, ge=0, le=1)
     frequency_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
     presence_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
+    # How this model uses tools (tool_modes.py): None/"auto" = what was detected, "native" or "text".
+    tools_mode: Optional[str] = Field(default=None, pattern=r"^(auto|native|text)$")
 
 
 class EmbeddingConfig(BaseModel):
@@ -152,6 +154,8 @@ class Settings(BaseDocument):
     routing: dict[str, RouteTarget] = {}
     # Sampling per model, "provider_id::model" -> Sampling (llm.sampling): the same model behaves the same in every route.
     model_params: dict[str, Sampling] = {}
+    # What each model was found to support, "provider_id::model" -> {"native_tools": bool, "source": str, "at": iso}
+    model_caps: dict[str, dict] = {}
     embedding: EmbeddingConfig = EmbeddingConfig()
     image_gen: ImageGenConfig = ImageGenConfig()
     voice: VoiceConfig = VoiceConfig()

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
-import type { RouteTarget, Sampling } from "@/lib/types";
+import type { ModelCaps, RouteTarget, Sampling } from "@/lib/types";
 import { ModelCombo } from "./ModelCombo";
 
 const PARAMS: { key: keyof Sampling; label: string; min: number; max: number; step: number; hint: string }[] = [
@@ -14,13 +14,29 @@ const PARAMS: { key: keyof Sampling; label: string; min: number; max: number; st
   { key: "presence_penalty", label: "presence_penalty", min: -2, max: 2, step: 0.1, hint: "puxa assuntos novos" },
 ];
 const SUGGESTED: Sampling = { temperature: 0.6, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 };
+const TOOL_MODES = [
+  { v: "", label: "automático" },
+  { v: "native", label: "nativas (function calling)" },
+  { v: "text", label: "escritas no texto" },
+];
+const detected = (c?: ModelCaps) =>
+  !c ? "ainda não detectado: use /models ou \u201cTestar capacidades\u201d em Providers"
+    : `detectado: ${c.native_tools ? "nativas \u2713" : "s\u00f3 no texto"} (${c.source})`;
 const has = (v: unknown) => v !== null && v !== undefined && v !== "";
 // The button's summary: just the values, in the order of the fields ("0.6 · 0.9 · 0 · 0"; – = default).
 const summary = (s?: Sampling) => (PARAMS.some((p) => has(s?.[p.key])) ? PARAMS.map((p) => (has(s?.[p.key]) ? String(s![p.key]) : "–")).join(" · ") : "padrão");
 
 /** The four sampling knobs of one model (empty = the provider's default). */
-const ParamsPanel = ({ value, onChange }: { value: Sampling; onChange: (s: Sampling) => void }) => (
+const ParamsPanel = ({ value, onChange, caps }: { value: Sampling; onChange: (s: Sampling) => void; caps?: ModelCaps }) => (
   <div className="mt-2.5 pt-2.5 border-t border-line/70 space-y-2" data-testid="routing-params">
+    <label className="flex flex-wrap items-center gap-2">
+      <span className="text-[11px] font-mono text-fg-soft w-28">ferramentas</span>
+      <select value={value.tools_mode || ""} onChange={(e) => onChange({ ...value, tools_mode: (e.target.value || null) as Sampling["tools_mode"] })}
+        className="bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs" data-testid="routing-param-tools_mode">
+        {TOOL_MODES.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+      </select>
+      <span className={`text-[10.5px] ${caps ? (caps.native_tools ? "text-ok-300" : "text-warn-300") : "text-fg-subtle"}`} data-testid="routing-tools-detected">{detected(caps)}</span>
+    </label>
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       {PARAMS.map((p) => (
         <label key={p.key} className="block">
@@ -96,7 +112,7 @@ export const RoutingSection = () => {
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{summary(key ? params[key] : undefined)}</span>
               </button>
             </div>
-            {opened === t.key && key && <ParamsPanel value={params[key] || {}} onChange={(v) => setParams({ ...params, [key]: v })} />}
+            {opened === t.key && key && <ParamsPanel value={params[key] || {}} caps={settings?.model_caps?.[key]} onChange={(v) => setParams({ ...params, [key]: v })} />}
           </div>
         );
       })}

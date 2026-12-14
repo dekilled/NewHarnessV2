@@ -10,7 +10,12 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-(vazio)
+1. Chamadas no formato do Claude (function_calls/invoke) são lidas; texto vazio com tool_calls vai
+   como null.
+2. Modo de ferramentas por modelo (tool_modes.py): detectado pela lista de modelos (Venice
+   supportsFunctionCalling, OpenRouter supported_parameters), pelo "Testar capacidades" (ping) ou por
+   uma falha na conversa; escolha no ⚙ (automático/nativas/texto); no texto, cada família na sua
+   língua (Claude em XML); histórico com as ferramentas como chamadas de verdade, sem "→ Leu X".
 
 ## Pacotes já fechados
 

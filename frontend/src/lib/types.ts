@@ -220,12 +220,23 @@ export interface Sampling {
   top_p?: number | null;
   frequency_penalty?: number | null;
   presence_penalty?: number | null;
+  /** How this model uses tools (backend tool_modes.py): auto (what was detected), native or text. */
+  tools_mode?: "auto" | "native" | "text" | null;
+}
+
+/** What was found about a model (backend Settings.model_caps). */
+export interface ModelCaps {
+  native_tools: boolean;
+  source: string;
+  at: string;
 }
 
 export interface Settings {
   routing: Record<string, RouteTarget>;
   /** "provider_id::model" -> Sampling */
   model_params?: Record<string, Sampling>;
+  /** "provider_id::model" -> what was detected */
+  model_caps?: Record<string, ModelCaps>;
   embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
   image_gen: { enabled: boolean; base_url: string; model: string; size: string; has_key: boolean; api_key_masked: string };
   voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string;

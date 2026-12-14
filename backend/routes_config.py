@@ -7,7 +7,8 @@ from pydantic import BaseModel, ValidationError
 
 from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
-from llm import PRESETS, call_args, clean_key, client_for, embed, refused
+from llm import PRESETS, call_args, clean_key, client_for, embed, refused, why_failed
+import tool_modes
 import provider_options
 from workspace_runtime import PROFILES
 import tools as lumna_tools
@@ -131,6 +132,8 @@ async def provider_models(pid: str):
     p = await _provider(pid)
     try:
         res = await client_for(p).models.list()
+        # Venice and OpenRouter say which models take native tools: remembered for each (tool_modes.py).
+        await tool_modes.remember(p.id or "", {m.id: tool_modes.from_listing(m) for m in res.data}, "lista de modelos")
         return {"ok": True, "models": sorted(m.id for m in res.data)}
     except Exception as e:
         return {"ok": False, "models": p.models, "error": refused(e, p.name) or str(e)[:300]}
@@ -163,6 +166,14 @@ async def test_provider(pid: str, body: TestIn):
         report["json_mode"] = "ok" in (r.choices[0].message.content or "")
     except Exception:
         report["json_mode"] = False
+    # Native tools: ask it to call "ping" and see whether a real call comes back (tool_modes.py).
+    try:
+        r = await c.chat.completions.create(model=body.model, tools=[tool_modes.PING], **await call_args(p, body.model),
+                                            messages=[{"role": "user", "content": "Chame a ferramenta ping agora, sem escrever nada."}])
+        report["tools"] = bool(r.choices[0].message.tool_calls)
+    except Exception as e:
+        report["tools"] = False if why_failed(e) in ("unsupported", "bad_call") else None  # another error says nothing about tools
+    await tool_modes.remember(p.id or "", {body.model: report["tools"]}, "teste")
     return report
 
 

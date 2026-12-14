@@ -378,7 +378,7 @@ TOOL_RE = re.compile(r'<<<HARNESS:TOOL\s+name="([A-Za-z_][\w-]*)"\s*>>>\s*(.*?)\
 TOOL_TAG = "<<<HARNESS:TOOL"
 
 
-def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
+def system_prompt(tools: list[Tool], native: bool, now: str = "", family: str = "code") -> str:
     names = ", ".join(t.name for t in tools)
     lines = [
         f"MODO FULL — FERRAMENTAS ATIVAS NESTA CONVERSA: {names}.",
@@ -416,8 +416,22 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
     example = _example(tools)
     files = any(t.name == "write_file" for t in tools)
     if native:
-        lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "
-                     f"```tool_code``` (ex.: {example}) e pare de escrever: o resultado chega na mensagem seguinte.")
+        if family == "claude":
+            lines.append("- Chame as ferramentas pelo mecanismo de funções (tool use). Nunca escreva no texto que leu, olhou, "
+                         "criou ou fez algo: isso não executa nada; só a chamada de verdade executa.")
+        else:
+            lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "
+                         f"```tool_code``` (ex.: {example}) e pare de escrever: o resultado chega na mensagem seguinte.")
+    elif family == "claude":
+        catalog = "\n".join(f"- {_signature(t)}: {t.description}" for t in tools)
+        lines += [
+            "",
+            "Para usar uma ferramenta, escreva SÓ este bloco e PARE de escrever (o app executa e o resultado chega na próxima mensagem):",
+            call_text(*_example_call(tools), family="claude"),
+            "Uma ferramenta por vez. Escrever no texto que leu, olhou ou criou algo NÃO executa nada: só este bloco executa. "
+            "Ferramentas disponíveis:",
+            catalog,
+        ]
     else:
         catalog = "\n".join(f"- {_signature(t)}: {t.description}" for t in tools)
         lines += [
@@ -443,10 +457,28 @@ def _signature(t: Tool) -> str:
     return f"{t.name}({args})"
 
 
-def _example(tools: list[Tool]) -> str:
-    samples = {"open_app": 'open_app(name="Spotify")', "web_search": 'web_search(query="previsão do tempo amanhã")', "flashlight": "flashlight(on=True)"}
+SAMPLE_CALLS = [("read_file", {"caminho": "historia/guia.md"}), ("open_app", {"name": "Spotify"}),
+                ("web_search", {"query": "previsão do tempo amanhã"}), ("flashlight", {"on": True})]
+
+
+def _example_call(tools: list[Tool]) -> tuple[str, dict]:
     offered = {t.name for t in tools}
-    return next((s for name, s in samples.items() if name in offered), f"{tools[0].name}()")
+    return next(((n, a) for n, a in SAMPLE_CALLS if n in offered), (tools[0].name, {}))
+
+
+def call_text(name: str, args: dict, family: str = "code") -> str:
+    """A call written the way a model of this family writes it (the text protocol, and the history)."""
+    if family == "claude":
+        params = "".join(f'<parameter name="{k}">{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}</parameter>\n'
+                         for k, v in args.items())
+        return f'<function_calls>\n<invoke name="{name}">\n{params}</invoke>\n</function_calls>'
+    py = ", ".join(f"{k}={v!r}" for k, v in args.items())
+    return f"```tool_code\n{name}({py})\n```"
+
+
+def _example(tools: list[Tool]) -> str:
+    name, args = _example_call(tools)
+    return f"{name}(" + ", ".join(f"{k}={v!r}" if not isinstance(v, str) else f'{k}="{v}"' for k, v in args.items()) + ")"
 
 
 def parse_args(raw: str) -> tuple[dict, str]:

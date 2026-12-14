@@ -22,6 +22,7 @@ import modes
 import nsfw_profile
 import terminal_log  # registers read_terminal
 import file_tools
+import tool_modes
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
@@ -272,14 +273,44 @@ async def _wait(fut: asyncio.Future, timeout: int):
             yield ": aguardando\n\n"
 
 
-def _tool_note(m: dict) -> str:
-    """Earlier tool use in the history, written as the calls themselves (```tool_code) plus their short
-    result. A loose note ("[ferramentas usadas…]") taught the model that writing a note was acting."""
+def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
+    """An earlier answer with its tool use, the way the model itself works: natively, the calls and
+    their results as real tool messages; in text, each call written in the model's language followed by
+    the app's result. Never a loose "→ Leu X" line: a model reads that as "writing it is acting"."""
+    done = [t for t in m.get("tools") or [] if t.get("status") in ("ok", "error", "denied")]
+    if m["role"] != "assistant" or not done:
+        return [item]
+    out: list[dict] = []
+    if native:
+        calls = [{"id": f"h{t['id']}", "type": "function", "function": {"name": t["name"], "arguments": json.dumps(t.get("args") or {}, ensure_ascii=False)[:4000]}}
+                 for t in done]
+        out.append({"role": "assistant", "content": None, "tool_calls": calls})
+        out += [{"role": "tool", "tool_call_id": f"h{t['id']}", "content": f"{t['status']}: {t.get('summary') or ''}"} for t in done]
+    else:
+        for t in done:
+            args = {k: (v[:200] + "…" if isinstance(v, str) and len(v) > 200 else v) for k, v in (t.get("args") or {}).items()}
+            out.append({"role": "assistant", "content": lumna_tools.call_text(t["name"], args, family)})
+            out.append({"role": "user", "content": f'<<<RESULTADO name="{t["name"]}">>>\n{t["status"]}: {t.get("summary") or ""}\n<<<FIM>>>\n'
+                                                   "(Resultado da ferramenta, executada pelo app; não é mensagem do usuário.)"})
+    return out + ([item] if (item.get("content") or "").strip() else [])
+
+
+def _as_text(msgs: list[dict], family: str) -> list[dict]:
+    """The history rewritten for the text protocol (native calls became unavailable mid-answer)."""
     out = []
-    for t in m.get("tools") or []:
-        args = ", ".join(f"{k}={v!r}" for k, v in (t.get("args") or {}).items())
-        out.append(f"```tool_code\n{t['name']}({args[:200]})\n```\n→ {t.get('summary') or t.get('status', '')}")
-    return "\n".join(out)
+    for mm in msgs:
+        if mm.get("tool_calls"):
+            for c in mm["tool_calls"]:
+                try:
+                    args = json.loads(c["function"]["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                out.append({"role": "assistant", "content": lumna_tools.call_text(c["function"]["name"], args, family)})
+        elif mm.get("role") == "tool":
+            out.append({"role": "user", "content": f"<<<RESULTADO>>>\n{mm['content']}\n<<<FIM>>>\n(Resultado da ferramenta, executada pelo app.)"})
+        else:
+            out.append(mm)
+    return out
 
 
 async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict], asked: bool = False) -> list[dict]:
@@ -465,7 +496,7 @@ async def chat(sid: str, body: ChatIn):
     if screen:
         system += "\n\n" + SCREEN_CONTEXT.format(url=f"página/app: {body.screen_url[:300]}" if body.screen_url else "app aberto", text=screen.replace("</tela>", ""))
     # Only this turn's images go to the model; earlier ones are mentioned, not resent.
-    past = [{"role": m["role"], "content": ((_tool_note(m) + "\n\n" if m.get("tools") else "") + m["content"]).strip()} for m in history]
+    past = [{"role": m["role"], "content": m["content"]} for m in history]  # earlier tool use: added in _with_tools
     ids = [a for m in history for a in m.get("attachments") or []]
     if ids:
         kinds = {d["_id"]: d for d in await db.attachments.find({"_id": {"$in": ids}}).to_list(500)}
@@ -503,11 +534,13 @@ async def chat(sid: str, body: ChatIn):
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
     direct = quick.match(body.content, names, last_tools) if names and not attach_ids else None
-    proto = settings.tools.protocol
+    # How this model uses tools (tool_modes.py): natively, or writing the call in its own "language".
+    proto = await tool_modes.mode_for(provider, model)
+    family = tool_modes.family(model)
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
     if tool_list:
-        system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now)
+        system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now, family)
     base_system = system.split("\n\nMODO FULL")[0]
     trace = {"at": now_iso(), "text": body.content[:80], "profile": settings.sandbox_profile, "client_tools": body.client_tools,
              "offered": sorted(names), "protocol": proto, "native": state["native"], "direct": direct[0] if direct else None,
@@ -522,7 +555,9 @@ async def chat(sid: str, body: ChatIn):
         session.summary = ""
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
-    msgs += past + [{"role": "user", "content": current}]
+    for item, m in zip(past, history):
+        msgs += _with_tools(item, m, state["native"], family)
+    msgs.append({"role": "user", "content": current})
 
     upd = {"mode": mode, "mode_id": recipe.key if recipe else None, "updated_at": now_iso()}
     if session.assist_log and any(m["role"] == "user" for m in history):
@@ -620,11 +655,13 @@ async def chat(sid: str, body: ChatIn):
                                 # The endpoint/model refused native tools: use the text protocol from now on.
                                 logging.getLogger("tools").info("%s/%s sem tools nativas (%s); usando protocolo de texto", provider.name, model, str(e)[:200])
                                 _text_only.add(route_key)
+                                await tool_modes.remember(provider.id or "", {model: False}, "falhou numa conversa")
                             else:
                                 # The server couldn't read the call the model wrote: written calls, this answer only.
                                 logging.getLogger("tools").info("%s/%s: chamada ilegível no servidor; protocolo de texto nesta resposta", provider.name, model)
                             state["native"] = False
-                            msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now)
+                            msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now, family)
+                            msgs[:] = msgs[:1] + _as_text(msgs[1:], family)
                             break
                 if not native_round and not forced:
                     async with aclosing(stream_chat(provider, model, msgs, max_tokens)) as it:

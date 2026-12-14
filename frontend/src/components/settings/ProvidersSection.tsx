@@ -40,13 +40,17 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
     try {
       const { data } = await api.post(`/providers/${p.id}/test`, { model });
       setReport(data);
+      onSaved();  // what was detected (native tools) shows in Roteamento
     } finally {
       setTesting(false);
     }
   };
   const fetchModels = async () => {
     const { data } = await api.get(`/providers/${p.id}/models`);
-    if (data.ok) setF({ ...f, models: data.models.join(", ") });
+    if (data.ok) {
+      setF({ ...f, models: data.models.join(", ") });
+      onSaved();  // the list may say which models take native tools (Venice, OpenRouter)
+    }
     else toast.error(data.error || "Endpoint não suporta /models");
   };
   const remove = async () => {
@@ -83,6 +87,7 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
           <Cap ok={report.chat} label="chat" />
           <Cap ok={report.streaming} label="streaming" />
           <Cap ok={report.json_mode} label="JSON mode" />
+          {report.tools !== undefined && report.tools !== null && <Cap ok={report.tools} label={report.tools ? "ferramentas nativas" : "ferramentas só no texto"} />}
           {report.latency_ms && <span className="font-mono text-fg-subtle">{report.latency_ms}ms</span>}
           {report.error && <span className="text-danger-300 w-full">{report.error}</span>}
           {report.chat && !report.json_mode && <span className="text-warn-300 w-full text-[11px]">Compatibilidade parcial: o LUMNA usa blocos de texto (não tool calling), então Build continua funcionando.</span>}

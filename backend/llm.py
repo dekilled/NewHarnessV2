@@ -79,7 +79,7 @@ async def sampling(p: Provider, model: str) -> dict:
     """The sampling parameters the user set for this model (Ajustes → Roteamento); unset ones are not sent."""
     s = await get_settings()
     cfg = s.model_params.get(params_key(p.id or "", model))
-    return {k: v for k, v in cfg.model_dump().items() if v is not None} if cfg else {}
+    return {k: v for k, v in cfg.model_dump(exclude={"tools_mode"}).items() if v is not None} if cfg else {}
 
 
 async def call_args(p: Provider, model: str, max_tokens: Optional[int] = None) -> dict:
