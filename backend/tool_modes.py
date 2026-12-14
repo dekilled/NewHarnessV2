@@ -24,6 +24,13 @@ def family(model: str) -> str:
     return "code"
 
 
+async def chosen(p: Provider, model: str) -> Optional[str]:
+    """What the user chose for this model in the ⚙ ('native' / 'text'), if anything."""
+    s = await get_settings()
+    cfg = s.model_params.get(params_key(p.id or "", model))
+    return cfg.tools_mode if cfg and cfg.tools_mode in ("native", "text") else None
+
+
 async def mode_for(p: Provider, model: str) -> str:
     """'native', 'text' or 'auto' (try native, fall back to text if the endpoint refuses)."""
     s = await get_settings()

@@ -32,6 +32,28 @@ def client_for(p: Provider) -> AsyncOpenAI:
     return AsyncOpenAI(base_url=p.base_url.strip(), api_key=clean_key(p.api_key) or "none", timeout=180, max_retries=2)
 
 
+def error_detail(e: Exception) -> str:
+    """'400: what the provider said' (its message from the body or the raw text), when it said something."""
+    status = getattr(e, "status_code", None)
+    body = getattr(e, "body", None)
+    said = ""
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        said = (err.get("message") or err.get("detail") or "") if isinstance(err, dict) else str(err)
+        said = said or str(body.get("message") or body.get("detail") or "")
+    elif isinstance(body, str):
+        said = body
+    if not said and (resp := getattr(e, "response", None)) is not None:
+        try:
+            said = resp.text
+        except Exception:
+            said = ""
+    said = " ".join(str(said).split())[:300]
+    if not status:
+        return said
+    return f"{status}: {said}" if said else f"{status} (o provedor não disse o motivo)"
+
+
 def refused(e: Exception, name: str) -> Optional[str]:
     """401/402/403 in plain words. A wrong or empty key is a 401 (or 403); a 402 means the key was
     taken and the account must pay (Venice: no API balance, or the key's spending limit)."""

@@ -102,3 +102,45 @@ def test_the_mode_chosen_for_a_model_shapes_the_prompt(api):
     finally:
         api.put(f"{API}/settings", json={"model_params": before.get("model_params") or {}})
         api.delete(f"{API}/projects/{proj['id']}")
+
+
+def test_a_long_past_call_stays_valid_json():
+    """A file written earlier goes back shortened, never with the JSON cut (that made the provider answer 400)."""
+    import json as _json
+    m = {"role": "assistant", "content": "Criei.", "tools": [
+        {"id": "w1", "name": "write_file", "args": {"caminho": "a.md", "conteudo": "x" * 9000}, "status": "ok", "summary": "Criou a.md"}]}
+    out = _with_tools({"role": "assistant", "content": "Criei."}, m, True, "claude")
+    args = _json.loads(out[0]["tool_calls"][0]["function"]["arguments"])
+    assert args["caminho"] == "a.md" and args["conteudo"].endswith("[9000 caracteres]") and len(args["conteudo"]) < 400
+
+
+def test_error_detail_says_what_the_provider_said():
+    import httpx
+    from openai import APIStatusError
+    from llm import error_detail
+    req = httpx.Request("POST", "https://api.venice.ai/api/v1/chat/completions")
+    e = APIStatusError("x", response=httpx.Response(400, request=req), body={"error": {"message": "tools are not supported"}})
+    assert error_detail(e) == "400: tools are not supported"
+    assert error_detail(APIStatusError("x", response=httpx.Response(400, request=req), body=None)) == "400 (o provedor não disse o motivo)"
+
+
+def test_a_400_on_native_tools_falls_back_to_text(api):
+    """The provider refuses the native round with a bare 400: the answer still comes, by the text protocol.
+    A fresh provider (nothing detected yet), so the native round is really tried first."""
+    import uuid
+    proj = api.post(f"{API}/projects", json={"name": "Falha 400", "folder": f"f400-{uuid.uuid4().hex[:6]}"}).json()
+    prov = api.post(f"{API}/providers", json={"name": "Falha 400", "preset": "custom", "base_url": f"{FAKE}/v1", "models": ["fake"]}).json()
+    before = api.get(f"{API}/settings").json()
+    try:
+        route = {"provider_id": prov["id"], "model": "fake"}
+        api.put(f"{API}/settings", json={"routing": {**before["routing"], "chat": route, "rag": route}, "tools": {"protocol": "auto"}})
+        sid = api.post(f"{API}/sessions", json={"project_id": proj["id"], "mode": "chat"}).json()["id"]
+        r = api.post(f"{API}/sessions/{sid}/chat", json={"content": "FALHA400 oi", "use_rag": False, "fluid": True, "mode": "chat"}, stream=True, timeout=60)
+        events = [line for line in r.iter_lines(decode_unicode=True) if line and line.startswith("data:")]
+        assert not any('"type": "error"' in e for e in events) and any('"type": "done"' in e for e in events)
+        mine = [rec["body"] for rec in requests.get(f"{FAKE}/__last").json() if "FALHA400 oi" in str(rec["body"]["messages"][-1].get("content"))]
+        assert any("tools" in b for b in mine) and any("tools" not in b for b in mine)  # tried native, then text
+    finally:
+        api.put(f"{API}/settings", json={"routing": before["routing"], "tools": {"protocol": before["tools"].get("protocol", "auto")}})
+        api.delete(f"{API}/providers/{prov['id']}")
+        api.delete(f"{API}/projects/{proj['id']}")

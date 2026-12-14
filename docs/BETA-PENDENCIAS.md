@@ -5,12 +5,18 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Para trabalhar depois
 
+- **Testes ao vivo travam às vezes em paralelo** (1 em ~6 rodadas da suíte completa): a requisição
+  do teste nem chega ao backend (sem log nem tarefa aberta). Investigar o cliente de teste
+  (requests + keep-alive) e o uvicorn; não aparece rodando os arquivos em grupos menores.
 - **Guia da história com campos demais?** O usuário achou muitos campos; ver no uso se vale enxugar
   (ex.: juntar Permitido/Proibido em "Limites", esconder os menos usados).
 
 ## Pacote atual (antes do próximo APK)
 
-(vazio)
+1. Erro 400 (Venice / Claude): chamadas antigas no histórico nativo iam com o JSON cortado (arquivo
+   grande); agora os textos longos são encurtados e o JSON fica válido. Um 400 na rodada nativa cai
+   para o protocolo de texto nessa resposta (a não ser que "nativas" tenha sido escolhido no ⚙), e o
+   erro mostra o que o provedor disse.
 
 ## Pacotes já fechados
 

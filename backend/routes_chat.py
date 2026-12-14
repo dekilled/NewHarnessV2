@@ -26,7 +26,7 @@ import tool_modes
 import tools as lumna_tools
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
-from llm import refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
+from llm import error_detail, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 import story
 from destructive import command_level
@@ -282,7 +282,7 @@ def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
         return [item]
     out: list[dict] = []
     if native:
-        calls = [{"id": f"h{t['id']}", "type": "function", "function": {"name": t["name"], "arguments": json.dumps(t.get("args") or {}, ensure_ascii=False)[:4000]}}
+        calls = [{"id": f"h{t['id']}", "type": "function", "function": {"name": t["name"], "arguments": json.dumps(_short_args(t.get("args") or {}), ensure_ascii=False)}}
                  for t in done]
         out.append({"role": "assistant", "content": None, "tool_calls": calls})
         out += [{"role": "tool", "tool_call_id": f"h{t['id']}", "content": f"{t['status']}: {t.get('summary') or ''}"} for t in done]
@@ -293,6 +293,12 @@ def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
             out.append({"role": "user", "content": f'<<<RESULTADO name="{t["name"]}">>>\n{t["status"]}: {t.get("summary") or ""}\n<<<FIM>>>\n'
                                                    "(Resultado da ferramenta, executada pelo app; não é mensagem do usuário.)"})
     return out + ([item] if (item.get("content") or "").strip() else [])
+
+
+def _short_args(args: dict) -> dict:
+    """A past call's arguments, long texts shortened (a whole file written earlier) but still valid JSON:
+    cutting the JSON itself made the provider refuse the whole request (400)."""
+    return {k: (f"{v[:300]}… [{len(v)} caracteres]" if isinstance(v, str) and len(v) > 600 else v) for k, v in args.items()}
 
 
 def _as_text(msgs: list[dict], family: str) -> list[dict]:
@@ -536,6 +542,7 @@ async def chat(sid: str, body: ChatIn):
     direct = quick.match(body.content, names, last_tools) if names and not attach_ids else None
     # How this model uses tools (tool_modes.py): natively, or writing the call in its own "language".
     proto = await tool_modes.mode_for(provider, model)
+    insist = await tool_modes.chosen(provider, model) == "native" or settings.tools.protocol == "native"  # never fall back to text
     family = tool_modes.family(model)
     route_key = (provider.id, model)
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
@@ -640,6 +647,10 @@ async def chat(sid: str, body: ChatIn):
                             raise
                         except Exception as e:
                             why = why_failed(e)
+                            if why == "other" and getattr(e, "status_code", None) == 400:
+                                # A 400 on the native round (some proxies refuse tools or the tool history without
+                                # saying why): this answer goes by the text protocol; if that fails too, it is shown.
+                                why = "bad_call"
                             trace.setdefault("retries", []).append(f"rodada {rnd}: {why} — {str(e)[:120]}")
                             if st["raw"]:
                                 raise  # part of the answer is already on screen
@@ -649,7 +660,7 @@ async def chat(sid: str, body: ChatIn):
                                 logging.getLogger("tools").info("%s/%s: falha passageira (%s); tentando de novo", provider.name, model, str(e)[:160])
                                 await asyncio.sleep(1.5)
                                 continue
-                            if why not in ("unsupported", "bad_call") or proto == "native":
+                            if why not in ("unsupported", "bad_call") or insist:
                                 raise
                             if why == "unsupported":
                                 # The endpoint/model refused native tools: use the text protocol from now on.
@@ -806,7 +817,7 @@ async def chat(sid: str, body: ChatIn):
             elif (why := refused(e, provider.name)):
                 msg = f"{why} ({model})"
             else:
-                msg = f"Erro do provider ({provider.name} / {model}): {err}"
+                msg = f"Erro do provider ({provider.name} / {model}): {error_detail(e) or err}"
             yield sse({"type": "error", "error": msg})
             if not text and not trail:
                 return
