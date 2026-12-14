@@ -10,15 +10,13 @@ O ritmo combinado: juntar 3 ou 4 mudanças antes de fechar um APK, a não ser qu
 
 ## Pacote atual (antes do próximo APK)
 
-1. Chamadas no formato do Claude (function_calls/invoke) são lidas; texto vazio com tool_calls vai
-   como null.
-2. Modo de ferramentas por modelo (tool_modes.py): detectado pela lista de modelos (Venice
-   supportsFunctionCalling, OpenRouter supported_parameters), pelo "Testar capacidades" (ping) ou por
-   uma falha na conversa; escolha no ⚙ (automático/nativas/texto); no texto, cada família na sua
-   língua (Claude em XML); histórico com as ferramentas como chamadas de verdade, sem "→ Leu X".
+(vazio)
 
 ## Pacotes já fechados
 
+- beta-113: ferramentas do jeito de cada modelo (detecção pela lista de modelos, pelo Testar ou por
+  falha; modo por modelo no ⚙; Claude em XML no modo texto; histórico com chamadas de verdade) e
+  leitura do formato de chamada do Claude.
 - beta-112: parâmetros por modelo no Roteamento, seletor de modelo com a lista inteira, configurações
   de cada provedor (Venice, Gemini, Groq, OpenRouter, OpenAI, Claude, Ollama) e JSON extra.
 - beta-111: bloco de trabalho fechado no fim da bolha (arquivos com +/−, outras ferramentas) e linha
