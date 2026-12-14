@@ -470,7 +470,24 @@ JSON_LINE_RE = re.compile(r'(?m)^[ \t]*(\{[^\n]*"(?:name|tool|tool_name|function
 PY_LINE_RE = re.compile(r"(?m)^[ \t]*((?:print\()?[A-Za-z_][\w.]*\(.*\)\)?)[ \t]*$")
 CALL_FENCES = {"tool_code", "tool_call", "tool", "python", "py", "json", ""}
 HOLD_FENCES = {"tool_code", "tool_call", "tool", "json"}
-STARTS = (TOOL_TAG, "<|tool_call>")
+# Claude's own way of writing a call when it isn't using the native mechanism: a <function_calls>
+# block with <invoke name="..."> and <parameter name="..."> inside (sometimes with a namespace
+# prefix on the tags). Without this the call stays plain text and nothing runs.
+INVOKE_RE = re.compile(r'(?:<(?:[\w-]+:)?function_calls>\s*)?<(?:[\w-]+:)?invoke\s+name="([A-Za-z_][\w.-]*)"\s*>(.*?)</(?:[\w-]+:)?invoke>(?:\s*</(?:[\w-]+:)?function_calls>)?', re.S)
+PARAM_RE = re.compile(r'<(?:[\w-]+:)?parameter\s+name="([^"]+)"\s*>(.*?)</(?:[\w-]+:)?parameter>', re.S)
+STARTS = (TOOL_TAG, "<|tool_call>", "<function_calls>", "<invoke ")
+
+
+def _invoke_args(body: str) -> dict:
+    """The parameters of an invoke: JSON values when they parse (numbers, booleans, lists), else the text."""
+    out = {}
+    for k, v in PARAM_RE.findall(body):
+        v = v.strip("\n")
+        try:
+            out[k] = json.loads(v) if v.strip()[:1] in "[{0123456789-" or v.strip() in ("true", "false", "null") else v
+        except json.JSONDecodeError:
+            out[k] = v
+    return out
 
 
 def _gemma_args(raw: str) -> dict:
@@ -537,6 +554,8 @@ def find_call(text: str, names: set[str], start: int = 0) -> Optional[tuple[str,
     if (m := TOOL_RE.search(text, start)) and m.group(1) in names:
         args, bad = parse_args(m.group(2))
         found.append((m.start(), m.end(), m.group(1), args, bad))
+    if (m := INVOKE_RE.search(text, start)) and m.group(1).split(".")[-1] in names:
+        found.append((m.start(), m.end(), m.group(1).split(".")[-1], _invoke_args(m.group(2)), ""))
     if (m := GEMMA_RE.search(text, start)) and m.group(1).split(".")[-1] in names:
         try:
             found.append((m.start(), m.end(), m.group(1).split(".")[-1], _gemma_args(m.group(2)), ""))

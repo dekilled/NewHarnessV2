@@ -662,7 +662,7 @@ async def chat(sid: str, body: ChatIn):
 
                 # The model's turn, then one result per call.
                 if native_round and not written:
-                    msgs.append({"role": "assistant", "content": raw, "tool_calls": [
+                    msgs.append({"role": "assistant", "content": raw or None, "tool_calls": [  # empty text: null (Claude refuses empty text blocks)
                         {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}} for c in calls]})
                 elif not forced:
                     msgs.append({"role": "assistant", "content": raw})
