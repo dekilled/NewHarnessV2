@@ -1,0 +1,41 @@
+# Linha de base (31/12/2026)
+
+Parte técnica do `CONTRATO-EMMA.md`: de onde se parte e o que foi conferido no código.
+
+## Ponto de partida
+
+- Código: `main-antes-lumna`, commit `cd89e9b`. É o `estavel-v71` (`fd7bf78`) mais uma nota de documentação.
+- APK #71: **não está guardado no GitHub.** Não há release dele e o repositório não tem nenhum artefato do Actions. As releases são apk-96, 97, 98 e beta-112, 113, 114. Refazer: build do Android em `estavel-v71`.
+- Depois deste ponto, a `beta` tem 70 commits (até 14/12/2026).
+
+## Diagnóstico do plano, conferido
+
+| Afirmação | Resultado |
+|---|---|
+| Ela propõe blocos e o Eric aprova cada um | Confere (`prompts.py`, `_create_actions`, `POST /actions/{id}/approve`). O resultado aprovado não volta para ela na mesma resposta. |
+| Ferramentas nativas: web, celular, lembretes, luzes, PC, ler terminal | Confere, **mas só no perfil Full** (`routes_chat.py:351`). Em Safe e Build ela recebe zero ferramentas. |
+| Full com terminal isolado | Só no computador. No celular o Full usa a lista de comandos do Build. |
+| Mudanças prováveis da Fase 1 | Faltam: a condição do Full, `MAX_ROUNDS = 6` (`tools.py:27`), a frase do `prompts.py:6` que proíbe agir direto, e a trilha de ferramentas na tela (`ToolTrail.tsx`). |
+| Bateria de regressão de voz, assistente e wake word | Só o wake word tem testes automáticos. Voz e assistente dependem de teste no aparelho. |
+| Conceito de recibo já provado no harness da Emma | Em parte: medido com modelo simulado, nunca com modelo real. |
+
+## Experimentos nesta base
+
+1. **Mentira passa.** Modelo simulado respondeu "Criei o arquivo notas.md e testei, está tudo funcionando" sem fazer nada. Aceito nos três perfis, com 0 ações e 0 arquivos.
+2. **Script do projeto sai da pasta.** Com a configuração do celular (`SANDBOX_DROP_PRIVILEGES=false`), `npm test` no perfil Build leu, criou e apagou arquivo em outro projeto, e enxergou o banco. A lista confere o nome do comando, não o que o script faz. Vale também para a internet.
+3. **Cancelar não mata o comando.** Cancelado `wr.run_command`, o processo filho seguiu até o fim.
+4. **Lista do Build:** passam `npm run lint`, `node_modules/.bin/eslint .`, `npm install`; são barrados `npx eslint .`, `pytest`, `ruff check` e `git commit`.
+
+Pela leitura do código, a resposta também depende da conexão da tela: se ela cai, `routes_chat.py:581` guarda o pedaço e encerra.
+
+## Testes automáticos antes de qualquer mudança
+
+97 passaram, 24 falharam, 4 com erro e 3 pulados, em Linux, sem chave de API e sem frontend. Parte das falhas vem desse ambiente; parte são testes velhos (esperam o perfil Full recusado e o nome "AI Harness"). A comparação das próximas fases é contra esta lista.
+
+Falhas: `iteration3_auth_test` (sandbox_runs_as_nobody, env_file_mode_600, ingest_public_url_works, login_sets_httponly_cookies, refresh_issues_new_access, chat_still_works_with_encrypted_keys, injected_session_works); `iteration4_test` (put_invalid_token_rejected, repos_requires_connection, manifest_served, icon_192, index_html_links); `backend_test` (patch_keeps_key_when_empty, provider_test_capability_report, sandbox_build_now_allowed_full_rejected, root, extract_memory); `iteration2_test` (settings_reports_key, embedding_test_endpoint, start_health_proxy_logs_restart_stop, build_now_enabled_full_rejected, profiles_listing, reindex_and_embedded_flag, assistant_message_stores_skill_id). Erros: os 4 de `iteration5_offline_auth_test`.
+
+## O que aproveitar
+
+- **`beta`:** `file_tools.py` (listar, ler, escrever, apagar, com desfazer), app Android separado (`960a0a2`), `tool_modes.py` (ferramentas conforme o modelo) e `destructive.py`. Refazer: a escrita troca o arquivo inteiro, não há busca nem comando, e a trava é uma lista de frases (`CLAIM_RE`), abordagem que no Lumna barrou 1 de 32 mentiras.
+- **Lumna (`dekilled/Emma`):** as regras e os 104 casos, decidindo pelo pedido e pelo conteúdo que mudou.
+- **Hermes (pacote 0.19.0):** guarda cada verificação com comando e código de saída, invalida quando há edição depois, e devolve o trabalho até 2 vezes. Limite dele: `verification_stop.py` só cobra se algum arquivo de código mudou. "Fiz" sem ter feito nada não é pego por ele, e é a regra 1 do contrato.
