@@ -18,7 +18,7 @@ export const CitationSheet = ({ c, index, onClose }: { c: Citation; index: numbe
             <ShieldAlert className="w-4 h-4" /> Possível prompt injection — tratado apenas como dado.
           </div>
         )}
-        <pre className="mt-4 whitespace-pre-wrap font-mono text-[12px] text-fg-soft bg-surface-sunken rounded-lg p-3" data-testid="citation-sheet-text">{c.snippet || c.text}</pre>
+        <div className="plain-text mt-4 !text-[15px] bg-surface-sunken rounded-2xl p-3.5" data-testid="citation-sheet-text">{c.snippet || c.text}</div>
       </SheetContent>
     </Sheet>
   );

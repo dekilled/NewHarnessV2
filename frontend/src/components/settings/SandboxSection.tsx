@@ -32,13 +32,13 @@ export const SandboxSection = () => {
         const active = settings?.sandbox_profile === p.key;
         return (
           <div key={p.key} onClick={() => p.enabled && !active && choose(p.key)} className={`border rounded-lg p-4 transition-colors ${p.enabled && !active ? "cursor-pointer hover:border-line-bold" : ""} ${active ? "border-ok-500/50 bg-ok-500/5" : "border-line bg-surface/40"} ${p.enabled ? "" : "opacity-60"}`} data-testid={`sandbox-profile-${p.key}`}>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2">
               {p.enabled ? <ShieldCheck className="w-4 h-4 text-ok-400" /> : <Lock className="w-4 h-4 text-fg-subtle" />}
               <span className="font-display font-bold text-fg-strong">{p.label}</span>
               {active && <span className="text-[10px] uppercase tracking-wider text-ok-300">ativo</span>}
               {!p.enabled && <span className="text-[10px] uppercase tracking-wider text-fg-subtle">em breve</span>}
               {p.enabled && !active && <span className="text-[10px] uppercase tracking-wider text-brand-300" data-testid={`sandbox-activate-${p.key}`}>clique para ativar</span>}
-              <span className="ml-auto text-[11px] font-mono text-fg-subtle">rede: {p.network ? "liberada" : "não usada"} · timeout {p.timeout}s</span>
+              <span className="basis-full sm:basis-auto sm:ml-auto text-[11px] font-mono text-fg-subtle">rede: {p.network ? "liberada" : "não usada"} · timeout {p.timeout}s</span>
             </div>
             <p className="text-xs text-fg-muted mt-1.5">{p.description}</p>
             {p.shell && (
@@ -157,7 +157,7 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
                 <span className="text-[11px] text-fg-subtle">{list.length}</span>
               </button>
               {/* The whole block at once */}
-              <div className="flex rounded-md border border-line-strong overflow-hidden shrink-0 ml-6 sm:ml-0" title="Aplicar a todas deste bloco">
+              <div className="cfg-seg flex rounded-md border border-line-strong overflow-hidden shrink-0 ml-6 sm:ml-0" title="Aplicar a todas deste bloco">
                 {PERMS.map(([k, label]) => (
                   <button key={k} data-testid={`tools-group-${g.key}-${k}`}
                     onClick={() => all !== k && save({ permissions: { ...cfg.permissions, ...Object.fromEntries(list.map((t) => [t.name, k])) } })}
@@ -181,7 +181,7 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
                           <div className="text-[11px] text-fg-subtle leading-snug">{t.description}</div>
                         </div>
                       </div>
-                      <div className="flex rounded-md border border-line-strong overflow-hidden shrink-0 self-start sm:self-center">
+                      <div className="cfg-seg flex rounded-md border border-line-strong overflow-hidden shrink-0 self-start sm:self-center">
                         {PERMS.map(([k, label]) => (
                           <button key={k} data-testid={`tool-perm-${t.name}-${k}`} onClick={() => value !== k && save({ permissions: { ...cfg.permissions, [t.name]: k } })}
                             className={`px-2.5 h-8 text-xs transition-colors ${value === k ? (k === "off" ? "bg-surface-hover text-fg-strong" : "bg-brand-500 text-white") : "text-fg-muted hover:bg-surface-raised"}`}>

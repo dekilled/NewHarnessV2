@@ -3,6 +3,7 @@ import { CalendarClock, Lightbulb, LightbulbOff, Loader2, Pencil, Radar, Trash2,
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { Bar } from "@/components/common/Bar";
 import { api, errMsg } from "@/lib/api";
 
 // Configurações → Dispositivos: the Yeelight lamps the Lumna controls (backend yeelight.py).
@@ -146,10 +147,10 @@ export const DevicesSection = () => {
                 <div className="pl-8 space-y-2" data-testid="device-controls">
                   <label className="flex items-center gap-3 text-xs text-fg-muted">
                     Brilho
-                    <input type="range" min={1} max={100} defaultValue={l.bright ?? 50} key={`${l.id}-${l.bright}`} disabled={busy === l.id}
+                    <Bar min={1} max={100} defaultValue={l.bright ?? 50} key={`${l.id}-${l.bright}`} disabled={busy === l.id}
                       onPointerUp={(e) => adjust(l, { brightness: Number((e.target as HTMLInputElement).value) })}
                       onKeyUp={(e) => adjust(l, { brightness: Number((e.target as HTMLInputElement).value) })}
-                      className="flex-1 accent-warn-300" data-testid="device-bright" />
+                      className="flex-1" testId="device-bright" />
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {l.colors !== false && SWATCHES.map(([name, hex]) => (

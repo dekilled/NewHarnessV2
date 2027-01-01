@@ -6,7 +6,7 @@ import { api, errMsg } from "@/lib/api";
 import { FileTree } from "@/components/workspace/FileTree";
 import { PreviewPane } from "@/components/workspace/PreviewPane";
 import { DiffDialog } from "@/components/common/DiffDialog";
-import { Reading, isMarkdown } from "@/components/common/Reading";
+import { Reading, isProse } from "@/components/common/Reading";
 import { IMAGE_FILE, ImageFileView } from "@/components/workspace/ImageFileView";
 
 // Loaded only when a file is opened on mobile (keeps CodeMirror out of the main bundle).
@@ -50,7 +50,7 @@ const MobileFileView = () => {
     }
   };
 
-  const reading = !!file && !editing && isMarkdown(file.path);
+  const reading = !!file && !editing && isProse(file.path);
   const dirty = !!file && draft !== file.content;
   return (
     <div className="h-full flex flex-col" data-testid="mobile-file-view">
@@ -76,7 +76,7 @@ const MobileFileView = () => {
       ) : file.binary || file.too_large ? (
         <div className="p-4 text-xs text-fg-muted">Arquivo {file.binary ? "binário" : "grande demais"} — não exibido.</div>
       ) : reading ? (
-        <div className="flex-1 min-h-0"><Reading content={file.content} /></div>
+        <div className="flex-1 min-h-0"><Reading content={file.content} path={file.path} /></div>
       ) : (
         <Suspense fallback={<div className="grid place-items-center flex-1"><Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /></div>}>
           <CodeEditor path={file.path} value={editing ? draft : file.content} onChange={editing ? setDraft : undefined} readOnly={!editing} wrap={wrap} />

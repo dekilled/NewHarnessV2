@@ -4,6 +4,7 @@ import { Check, Copy, Download, FileText, FolderInput, Loader2, X } from "lucide
 import { toast } from "@/components/ui/sonner";
 import { api, downloadAttachment, errMsg, fmtSize } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
+import { Reading, isProse } from "./Reading";
 
 type Doc = { id: string; name: string; size: number; type: string; text: string };
 
@@ -45,7 +46,7 @@ export const FileViewer = ({ id, onClose }: { id: string; onClose: () => void })
     <div className="fixed inset-0 z-[100] bg-black/95 flex flex-col" data-testid="file-viewer">
       <div className="flex items-center gap-2 p-3 shrink-0">
         <FileText className="w-4 h-4 text-fg-muted shrink-0" />
-        <span className="text-xs text-fg-soft truncate flex-1">{doc ? `${doc.name} · ${fmtSize(doc.size)}${doc.type === "pdf" ? " · texto extraído do PDF" : ""}` : ""}</span>
+        <span className="text-xs text-fg-soft truncate flex-1">{doc ? `${doc.name} · ${fmtSize(doc.size)}${doc.type === "pdf" ? " · texto extraído do PDF" : doc.type === "audio" ? " · o que foi dito no áudio" : ""}` : ""}</span>
         <button className={btn} onClick={copy} disabled={!doc} aria-label="Copiar texto" data-testid="file-viewer-copy">{copied ? <Check className="w-4 h-4 text-ok-400" /> : <Copy className="w-4 h-4" />}</button>
         {activeProject && (
           <button className={btn} onClick={save} disabled={saving} data-testid="file-viewer-save" aria-label="Salvar no projeto">
@@ -56,7 +57,9 @@ export const FileViewer = ({ id, onClose }: { id: string; onClose: () => void })
         <button className={btn} onClick={onClose} aria-label="Fechar" data-testid="file-viewer-close"><X className="w-4 h-4" /></button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto px-3 pb-6">
-        {doc ? (
+        {doc && (doc.type !== "text" || isProse(doc.name)) ? (
+          <div className="h-full" data-testid="file-viewer-text"><Reading content={doc.text} path={doc.type === "text" ? doc.name : "texto.txt"} /></div>
+        ) : doc ? (
           <pre className="whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-fg" data-testid="file-viewer-text">{doc.text}</pre>
         ) : (
           <div className="grid place-items-center h-full"><Loader2 className="w-6 h-6 animate-spin text-fg-muted" /></div>

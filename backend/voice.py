@@ -86,6 +86,26 @@ async def tts(body: TtsIn):
     return Response(await synthesize(cfg, text), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
+async def transcribe(data: bytes, filename: str, mime: str) -> str:
+    """What was said in an audio, by the engine he chose in Configurações → Voz."""
+    voice = (await get_settings()).voice
+    if local_voice.engine_ready(voice.stt_engine, "stt"):
+        return await local_voice.transcribe(data, filename, voice.whisper_model, voice.language)
+    cfg = await _cfg()
+    form = {"ignore_timestamps": "true"}
+    if cfg.language.strip():
+        form["language"] = cfg.language.strip()
+    try:
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.post(f"{FISH_BASE}/v1/asr", data=form, files={"audio": (filename or "audio.webm", data, mime or "application/octet-stream")},
+                             headers=_headers(cfg, cfg.asr_model))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Falha ao falar com o Fish Audio: {e}")
+    if r.status_code != 200:
+        _fail(r, "transcrição")
+    return (r.json().get("text") or "").strip()
+
+
 @router.post("/stt")
 async def stt(audio: UploadFile = File(...)):
     data = await audio.read(MAX_AUDIO_BYTES + 1)
@@ -93,20 +113,4 @@ async def stt(audio: UploadFile = File(...)):
         raise HTTPException(413, "Áudio longo demais")
     if not data:
         raise HTTPException(400, "Áudio vazio")
-    voice = (await get_settings()).voice
-    if local_voice.engine_ready(voice.stt_engine, "stt"):
-        return {"text": await local_voice.transcribe(data, audio.filename or "", voice.whisper_model, voice.language)}
-    cfg = await _cfg()
-    form = {"ignore_timestamps": "true"}
-    if cfg.language.strip():
-        form["language"] = cfg.language.strip()
-    try:
-        async with httpx.AsyncClient(timeout=120) as c:
-            r = await c.post(f"{FISH_BASE}/v1/asr", data=form, files={"audio": (audio.filename or "audio.webm", data, audio.content_type or "application/octet-stream")},
-                             headers=_headers(cfg, cfg.asr_model))
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"Falha ao falar com o Fish Audio: {e}")
-    if r.status_code != 200:
-        _fail(r, "transcrição")
-    return {"text": (r.json().get("text") or "").strip()}
-
+    return {"text": await transcribe(data, audio.filename or "", audio.content_type or "")}

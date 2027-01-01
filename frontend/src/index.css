@@ -115,6 +115,19 @@
 .reading .md hr { border: 0; border-top: 1px solid rgb(var(--slate-800)); margin: 2em 0; }
 .reading .md table { display: block; overflow-x: auto; font-size: 0.9rem; }
 
+/* Bar.tsx: the track, the fill (never shorter than its round end) and the real range, invisible, on top. */
+.bar { --h: 30px; position: relative; display: block; width: 100%; height: var(--h); border-radius: 999px; background: var(--lm-sw); }
+.bar i { position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc((var(--h) - 6px) + (100% - var(--h)) * var(--at)); border-radius: 999px; background: var(--lm-vio2); pointer-events: none; }
+.bar input[type="range"] { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+.bar input[type="range"]::-webkit-slider-runnable-track { height: 100%; }
+.bar input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--h); height: var(--h); }
+.bar input[type="range"]::-moz-range-thumb { width: var(--h); height: var(--h); border: 0; }
+.bar:has(:focus-visible) { outline: 2px solid var(--lm-vio); outline-offset: 2px; }
+.bar:has(:disabled) { opacity: .55; }
+
+/* Text files in the font he picked for the app (code keeps the code font). */
+.plain-text { font-family: inherit; font-size: 1rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: rgb(var(--slate-200)); }
+
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 

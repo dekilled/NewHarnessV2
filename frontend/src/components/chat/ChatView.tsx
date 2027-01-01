@@ -413,12 +413,6 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   // composer ready; "Continuar construção" asks for what is still missing.
   const sendRef = useRef(send);
   sendRef.current = send;
-  useEffect(() => {  // an idea of the empty conversation (the phone)
-    if (!slim) return;
-    const say = (e: Event) => { sendRef.current((e as CustomEvent<string>).detail); };
-    window.addEventListener("lumna:say", say);
-    return () => window.removeEventListener("lumna:say", say);
-  }, [slim]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const goTo = useCallback((m: Mode, key: string | null | undefined) => {

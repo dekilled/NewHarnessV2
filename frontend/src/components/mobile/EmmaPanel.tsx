@@ -6,7 +6,7 @@ import { useApp } from "@/context/AppContext";
 import { ArtifactTile, ArtifactViewer, keyOf } from "@/components/common/ArtifactCard";
 import { EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
 import { Folha } from "@/components/common/Folha";
-import { Reading, isMarkdown } from "@/components/common/Reading";
+import { Reading, isProse } from "@/components/common/Reading";
 import { AskAction, AskTool, SeeChange } from "@/components/chat/AskCard";
 import { askedFor } from "@/components/chat/ToolTrail";
 import { api, errMsg, startDownload } from "@/lib/api";
@@ -83,10 +83,12 @@ const Approvals = ({ project, again, filter, where }: Ctx) => {
 
 const FileSheet = ({ pid, node, onClose, onEdit }: { pid: string; node: Node | null; onClose: () => void; onEdit: (path: string) => void }) => {
   const [text, setText] = useState<string | null>(null);
+  const [note, setNote] = useState("");  // why there is no text to show
   const path = node?.path;
   useEffect(() => {
     setText(null);
-    if (path) api.get(`/projects/${pid}/file`, { params: { path } }).then(({ data }) => setText(data.binary ? "Arquivo que não é texto." : data.too_large ? "Grande demais para mostrar aqui. Dá para baixar." : data.content || "Este arquivo ainda está vazio."), (e) => setText(errMsg(e)));
+    setNote("");
+    if (path) api.get(`/projects/${pid}/file`, { params: { path } }).then(({ data }) => (data.content && !data.binary && !data.too_large ? setText(data.content) : setNote(data.binary ? "Arquivo que não é texto." : data.too_large ? "Grande demais para mostrar aqui. Dá para baixar." : "Este arquivo ainda está vazio.")), (e) => setNote(errMsg(e)));
   }, [pid, path]);
   const save = async () => {
     try {
@@ -98,7 +100,7 @@ const FileSheet = ({ pid, node, onClose, onEdit }: { pid: string; node: Node | n
   };
   return (
     <Folha open={!!node} onClose={onClose} title={node?.name ?? ""} testId="file-sheet">
-      {text === null ? <p className="lm-hint">Abrindo…</p> : path && isMarkdown(path) ? <div className="max-h-[56dvh] overflow-y-auto -mx-2"><Reading content={text} /></div> : <pre className="lm-pre max-h-[56dvh] overflow-y-auto">{text.slice(0, 60000)}</pre>}
+      {note || text === null ? <p className="lm-hint">{note || "Abrindo…"}</p> : path && isProse(path) ? <div className="max-h-[56dvh] overflow-y-auto -mx-2"><Reading content={text} path={path} /></div> : <pre className="lm-pre max-h-[56dvh] overflow-y-auto">{text.slice(0, 60000)}</pre>}
       <div className="lm-two mt-3.5">
         <button className="lm-bt p" onClick={() => onEdit(path!)} data-testid="file-edit"><Ic n="lapis" />Editar</button>
         <button className="lm-bt g" onClick={save}><Ic n="baixa" />Baixar</button>

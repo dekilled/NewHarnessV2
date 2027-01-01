@@ -388,12 +388,12 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 @media(max-width:767px){#harness-bg{background-image:${mobile ? `url("${mobile}")` : "none"};}}
 #harness-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,${t.bg.overlay / 100});}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
-[data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};height:calc(100dvh / ${t.font.scale})!important;}
+[data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"].lm{zoom:${t.font.scale};height:calc(100dvh / ${t.font.scale})!important;}
 [data-testid="chat-messages"] .md{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
 [data-testid="mobile-shell"] [data-testid="chat-messages"] .md{font-size:calc(16px * ${t.font.chat ?? 1})!important;}
-[data-testid="mobile-shell"].lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
+[data-testid="mobile-shell"].lm,[data-testid="settings-page"].lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
 ${hasImg ? `[data-testid="emma-panel"]{background:linear-gradient(rgba(0,0,0,${t.bg.overlay / 100}),rgba(0,0,0,${t.bg.overlay / 100})),url("${mobile}") center/cover!important;}
-[data-testid="mobile-shell"].lm,[data-testid="emma-panel"]{--lm-faint:var(--lm-mut);}
+[data-testid="mobile-shell"].lm,[data-testid="settings-page"].lm,[data-testid="emma-panel"]{--lm-faint:var(--lm-mut);}
 .lm-nav{background:color-mix(in srgb,var(--lm-nav) 72%,transparent)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}` : ""}
 .lm-sh{zoom:${t.font.scale};max-height:calc(82dvh / ${t.font.scale})!important;}
 [data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}

@@ -18,6 +18,7 @@ import refusals
 from netguard import assert_public_url
 from llm import base_url, clean_key
 import nsfw_profile
+import voice
 
 router = APIRouter(prefix="/api")
 
@@ -39,6 +40,28 @@ def sniff_image(data: bytes) -> Optional[str]:
         return "image/gif"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    return None
+
+
+def sniff_audio(data: bytes, name: str = "") -> Optional[str]:
+    """MIME type of a voice message or recording, by its first bytes (webm and mp4 also hold video: the name tells)."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if data[:4] == b"OggS":
+        return "audio/ogg"
+    if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE6 == 0xE2):
+        return "audio/mpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio/wav"
+    if data[:4] == b"fLaC":
+        return "audio/flac"
+    if data[:5] == b"#!AMR":
+        return "audio/amr"
+    if data[:1] == b"\xff" and ext == "aac":
+        return "audio/aac"
+    if data[4:8] == b"ftyp" and (data[8:11] == b"M4A" or ext in ("m4a", "aac")):
+        return "audio/mp4"
+    if data[:4] == b"\x1aE\xdf\xa3" and ext in ("webm", "weba"):
+        return "audio/webm"
     return None
 
 
@@ -92,15 +115,21 @@ def pdf_text(data: bytes) -> str:
 
 
 async def store_file(data: bytes, name: str) -> dict:
-    """Any chat attachment: images (for vision), PDFs and text/code files (their text goes to the model)."""
+    """Any chat attachment: images (for vision), PDFs, text/code files and audio (their text goes to the model)."""
     if sniff_image(data):
         return await store_image(data, name)
-    if data.startswith(b"%PDF-"):
+    audio = sniff_audio(data, name)
+    if audio:
+        said = await voice.transcribe(data, name, audio)
+        if not said:
+            raise HTTPException(422, "Não entendi nada nesse áudio")
+        typ, mime, text = "audio", audio, said[:MAX_EXTRACT_CHARS]
+    elif data.startswith(b"%PDF-"):
         typ, mime, text = "pdf", "application/pdf", pdf_text(data)
     else:
         text = as_text(data)
         if text is None:
-            raise HTTPException(415, "Tipo não suportado: envie imagens, PDFs ou arquivos de texto/código")
+            raise HTTPException(415, "Tipo não suportado: envie imagens, áudios, PDFs ou arquivos de texto/código")
         if len(data) > MAX_TEXT_BYTES:
             raise HTTPException(413, f"Arquivo de texto maior que {MAX_TEXT_BYTES >> 20} MB")
         typ, mime = "text", "text/plain; charset=utf-8"

@@ -175,7 +175,8 @@ def file_blocks(files: list[dict]) -> str:
         text = attachment_text(d["_id"])
         cut = text[:max(left, 0)]
         note = "" if len(cut) == len(text) else f"\n[... cortado: {len(text) - len(cut)} caracteres não enviados]"
-        out.append(f'\n\n<<<ARQUIVO nome="{name}">>>\n{cut}{note}\n<<<FIM>>>')
+        heard = " transcricao-de-audio" if d.get("type") == "audio" else ""
+        out.append(f'\n\n<<<ARQUIVO nome="{name}"{heard}>>>\n{cut}{note}\n<<<FIM>>>')
         left -= len(cut)
     return "".join(out)
 

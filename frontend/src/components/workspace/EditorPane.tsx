@@ -8,7 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg, langOf } from "@/lib/api";
 import { setEditing } from "@/lib/editing";
 import { DiffDialog } from "@/components/common/DiffDialog";
-import { Reading, isMarkdown } from "@/components/common/Reading";
+import { Reading, isProse } from "@/components/common/Reading";
 import { IMAGE_FILE, ImageFileView } from "./ImageFileView";
 
 type FileData = { path: string; content: string; hash: string; binary: boolean; too_large: boolean; size: number };
@@ -189,7 +189,7 @@ export const EditorPane = () => {
     if (!entry || !file) return <div className="h-full grid place-items-center"><Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /></div>;
     if (file.binary && IMAGE_FILE.test(file.path) && pid) return <div className="h-full flex flex-col"><ImageFileView projectId={pid} path={file.path} /></div>;
     if (file.binary || file.too_large) return <div className="p-4 text-xs text-fg-muted" data-testid="editor-unsupported">{file.binary ? "Arquivo binário" : "Arquivo grande demais"} ({file.size} bytes) — não editável aqui.</div>;
-    const reading = isMarkdown(file.path) && !raw[file.path] && !dirty;
+    const reading = isProse(file.path) && !raw[file.path] && !dirty;
     return (
       <div className="h-full flex flex-col" data-testid="editor-pane">
         <div className="h-9 flex items-center gap-2 px-3 border-b border-line shrink-0 text-xs [container-type:inline-size]">
@@ -202,7 +202,7 @@ export const EditorPane = () => {
             </button>
           )}
           <div className="ml-auto flex gap-1.5 shrink-0">
-            {isMarkdown(file.path) && !dirty && (
+            {isProse(file.path) && !dirty && (
               <button data-testid="editor-read-toggle" onClick={() => setRaw((r) => ({ ...r, [file.path]: reading }))} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-line-strong text-fg-soft hover:bg-surface-raised">
                 {reading ? <><Pencil className="w-3 h-3" /> Editar</> : <><BookOpen className="w-3 h-3" /> Ler</>}
               </button>
@@ -216,7 +216,7 @@ export const EditorPane = () => {
           </div>
         </div>
         <div className="flex-1 min-h-0" onKeyDownCapture={onSaveKey}>
-          {reading ? <Reading content={file.content} /> : <Editor
+          {reading ? <Reading content={file.content} path={file.path} /> : <Editor
             theme="vs-dark"
             path={file.path}
             language={langOf(file.path)}

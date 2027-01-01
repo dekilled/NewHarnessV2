@@ -101,13 +101,6 @@
 .lm-talk { font-size: 13px; line-height: 1.2; color: var(--lm-faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lm-by { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 13px; color: var(--lm-faint); }
 .lm-by button { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 4px; color: #34d399; }
-.lm-ideas { margin-top: 10px; }
-.lm-caps { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--lm-dim); }
-.lm-caps span { text-decoration: line-through; }
-.lm-caps .ok { text-decoration: none; color: var(--lm-vio); }
-.lm-ideas button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; font-size: 15px; color: var(--lm-soft); border-bottom: 1px solid var(--lm-line0); padding: 6px 2px; }
-.lm-ideas button:last-child { border-bottom: 0; }
-.lm-ideas button svg { margin-left: auto; width: 16px; height: 16px; color: var(--lm-dim); }
 .lm-see { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--lm-vio); }
 .lm-see span { font-weight: 400; color: var(--lm-mut); }
 .lm-keep { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 8px; font-size: 14px; color: #cdbb92; }
@@ -187,3 +180,7 @@
 .lm-bar .lm-bt { flex: none; }
 .lm button:focus-visible, .lm-sh button:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .lm *, .lm-sh, .lm-ov { animation: none !important; transition: none !important; } }
+.lm-add { display: grid; gap: 8px; margin: 12px 0 10px; }
+.lm-add button { display: flex; flex-direction: column; align-items: center; gap: 7px; min-height: 92px; padding: 4px 0; font-size: 14px; color: var(--lm-soft); }
+.lm-add span { width: 58px; height: 58px; border-radius: 20px; display: grid; place-items: center; background: var(--lm-card2); color: var(--lm-vio); }
+.lm-add svg { width: 25px; height: 25px; }

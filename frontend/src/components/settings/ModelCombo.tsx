@@ -64,7 +64,7 @@ export const ModelCombo = ({ value, models, onChange, placeholder = "modelo", te
 
   return (
     <div ref={box} className={`relative min-w-0 scroll-mt-20 ${className}`}>
-      <div className="flex items-center bg-surface-sunken border border-line rounded focus-within:border-brand-500">
+      <div className="cfg-combo flex items-center bg-surface-sunken border border-line rounded focus-within:border-brand-500">
         <input data-testid={testId} value={query ?? value} placeholder={placeholder} autoComplete="off" spellCheck={false}
           onFocus={show}
           onChange={(e) => {

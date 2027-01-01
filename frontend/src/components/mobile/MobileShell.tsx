@@ -25,7 +25,6 @@ import { useNsfw } from "@/lib/profile";
 import { onSeedChat } from "@/lib/seed";
 import { useFluid } from "@/lib/fluid";
 import { MODES } from "@/lib/modes";
-import { useLook } from "@/lib/modeLook";
 import { EmmaPanel, type PanelTab } from "./EmmaPanel";
 import { GitDepsPanel } from "./GitDepsPanel";
 import { Ic, type IcName } from "./Ic";
@@ -89,18 +88,10 @@ const More = ({ open }: { open: (s: Sub) => void }) => {
 
 /** What a new conversation shows: in the Chat, three ways to start. */
 const ChatHome = ({ home, onTalk, onVoice, onStart }: { home: Home | null; onTalk: (pid: string | null, sid: string) => void; onVoice: () => void; onStart: () => void }) => {
-  const look = useLook();
-  // What this mode does and its ideas to start, as before the new layout.
-  const ideas = (
-    <div className="lm-ideas" data-testid="mode-ideas">
-      <p className="lm-caps">{look.caps.map((c) => <span key={c.label} className={c.ok ? "ok" : ""}>{c.label}</span>)}</p>
-      {look.suggestions.map((s, i) => <button key={s} onClick={() => window.dispatchEvent(new CustomEvent("lumna:say", { detail: s }))} data-testid={`mode-suggestion-${i}`}>{s}<Ic n="vai" /></button>)}
-    </div>
-  );
   const { user } = useAuth() as { user: { name?: string } | null };
   const { projects, activeProject } = useApp();
   const last = home?.last;
-  if (activeProject) return <div className="lm-hello" data-testid="project-hello"><h1>{activeProject.name}</h1><p>Conversa nova deste projeto.</p>{ideas}</div>;
+  if (activeProject) return <div className="lm-hello" data-testid="project-hello"><h1>{activeProject.name}</h1><p>Conversa nova deste projeto.</p></div>;
   const name = user?.name?.trim().split(/\s+/)[0];
   const where = last?.project_id && projects.find((p) => p.id === last.project_id)?.name;
   return (
@@ -110,7 +101,6 @@ const ChatHome = ({ home, onTalk, onVoice, onStart }: { home: Home | null; onTal
       <button className="lm-sg" onClick={onStart} data-testid="start-app"><Ic n="art" /><span>Criar um app<small>Você conta a ideia, e a conversa vira projeto</small></span></button>
       {last && <button className="lm-sg" onClick={() => onTalk(last.project_id, last.id)} data-testid="start-last"><Ic n="arq" /><span className="min-w-0"><span className="block truncate">Continuar {last.title}</span><small>{[where || "Chat", ago(last.updated_at)].join(", ")}</small></span></button>}
       <button className="lm-sg" onClick={onVoice} data-testid="start-voice"><Ic n="voz" /><span>Conversar por voz<small>A moldura acompanha quem está falando</small></span></button>
-      {ideas}
     </div>
   );
 };

@@ -1,5 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, PenLine, Plus, Sparkles, Square, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { AddSheet } from "@/components/mobile/AddSheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -22,7 +24,7 @@ import { ComposerInput, ComposerInputHandle, TOUCH } from "./ComposerInput";
 // An attachment being uploaded: images show a preview, documents a chip.
 type Pending = { key: string; preview?: string; name: string; size: number; type?: string; id?: string; failed?: boolean };
 const MAX_IMAGES = 6;
-const DOC_ACCEPT = "image/*,.pdf,.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.yml,.yaml,.toml,.ini,.env,.sh,.sql,.py,.js,.jsx,.ts,.tsx,.html,.css,.scss,.java,.kt,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.swift,.dart,.lua,text/*";
+const DOC_ACCEPT = "image/*,audio/*,.pdf,.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.yml,.yaml,.toml,.ini,.env,.sh,.sql,.py,.js,.jsx,.ts,.tsx,.html,.css,.scss,.java,.kt,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.swift,.dart,.lua,text/*";
 // Pasting more than this becomes a "colado-N.txt" attachment instead of flooding the composer.
 const BIG_PASTE_CHARS = 4000;
 const BIG_PASTE_LINES = 80;
@@ -135,6 +137,14 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
   }, [seed]);
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const photos = useRef<HTMLInputElement>(null);
+  const audio = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
+  // An audio file goes along as what was said in it, so something has to be able to hear it.
+  const pickAudio = () =>
+    settings?.voice.server_stt ? audio.current?.click()
+      : toast.message("Para eu ouvir arquivos de áudio, falta a transcrição", { description: "É a chave do Fish Audio, em Configurações → Voz.", action: { label: "Abrir", onClick: () => navigate("/config?tab=voice") } });
   const [images, setImages] = useState<Pending[]>([]);
   const uploading = images.some((i) => !i.id && !i.failed);
 
@@ -146,7 +156,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
     files.slice(0, Math.max(0, room)).forEach((file) => {
       const key = `${Date.now()}-${Math.random()}`;
       const isImage = file.type.startsWith("image/");
-      setImages((prev) => [...prev, { key, preview: isImage ? URL.createObjectURL(file) : undefined, name: file.name, size: file.size, type: isImage ? "image" : file.name.toLowerCase().endsWith(".pdf") ? "pdf" : "text" }]);
+      setImages((prev) => [...prev, { key, preview: isImage ? URL.createObjectURL(file) : undefined, name: file.name, size: file.size, type: isImage ? "image" : file.type.startsWith("audio/") ? "audio" : file.name.toLowerCase().endsWith(".pdf") ? "pdf" : "text" }]);
       uploadAttachment(file).then(
         (a) => setImages((prev) => prev.map((i) => (i.key === key ? { ...i, id: a.id, type: a.type } : i))),
         (e) => {
@@ -235,6 +245,10 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
             onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <input ref={photos} type="file" accept="image/*" multiple className="hidden" data-testid="composer-photo-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <input ref={audio} type="file" accept="audio/*" multiple className="hidden" data-testid="composer-audio-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
     </>
   );
   const skillSheets = (
@@ -261,7 +275,6 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
     const mic = canTalk && (rec.state !== "idle" || (!text.trim() && !images.length && !imageMode));
     // With words already in the box the round button sends, and the microphone (to go on by voice) stands beside it.
     const micToo = canTalk && !mic && !imageMode;
-    const item = "gap-3 min-h-[46px] text-[15px] focus:bg-surface-raised";
     return (
       <>
       <NavGrip />
@@ -271,16 +284,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
         {imageMode && canGenerate && <div className="px-3 pt-2 flex items-center gap-2 text-[13px]" style={{ color: "var(--lm-ter)" }}><ImagePlus className="w-4 h-4" /> Gerar imagem <button onClick={() => setImageMode(false)} className="w-9 h-9 grid place-items-center" aria-label="Sair de gerar imagem"><X className="w-4 h-4" /></button></div>}
         {pickers}
         <div className="row">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><button className="k" aria-label="Adicionar" data-testid="composer-plus-btn"><Ic n="plus" /></button></DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" sideOffset={10} className="w-60 rounded-2xl bg-tone-panel border-line text-fg p-1.5" data-testid="composer-plus-menu">
-              {TOUCH && <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className={item}><Camera className="w-5 h-5" /> Câmera</DropdownMenuItem>}
-              <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className={item}><Paperclip className="w-5 h-5" /> Foto ou arquivo</DropdownMenuItem>
-              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className={item}><Sparkles className="w-5 h-5" style={{ color: "var(--lm-ter)" }} /> Skills</DropdownMenuItem>
-              {canGenerate && <DropdownMenuItem data-testid="composer-image-mode-btn" onSelect={() => setImageMode(true)} className={item}><ImagePlus className="w-5 h-5" style={{ color: "var(--lm-ter)" }} /> Gerar imagem</DropdownMenuItem>}
-              {activeProject && <DropdownMenuItem data-testid="composer-rag-toggle" onSelect={() => setUseRag(!useRag)} className={item}><Database className="w-5 h-5" /> Busca no projeto: {useRag ? "ligada" : "desligada"}</DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button className="k" aria-label="Adicionar" aria-haspopup="dialog" onClick={() => setAdding(true)} data-testid="composer-plus-btn"><Ic n="plus" /></button>
           <div className="in">
             <ComposerInput inputRef={input} value={text} onChange={setText} onSubmit={submit} onPaste={onPaste} placeholder={imageMode && canGenerate ? "Descreva a imagem…" : pen?.armed ? "O que eu construo?" : activeProject ? "Fale do projeto…" : "Mensagem pra Emma…"} />
           </div>
@@ -298,6 +302,10 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
         </div>
         {skillSheets}
       </div>
+      <AddSheet open={adding} onClose={() => setAdding(false)} inProject={!!activeProject} onCamera={TOUCH ? () => camera.current?.click() : undefined}
+        onPhotos={() => photos.current?.click()} onFiles={() => picker.current?.click()} onAudio={pickAudio} onSkills={() => setSheet(true)}
+        onImage={canGenerate ? () => setImageMode(true) : undefined} rag={activeProject ? { on: useRag, set: setUseRag } : undefined}
+        onOrder={(t) => { setText((prev) => (prev.trim() ? `${t.trimEnd()} ${prev.trim()}` : t)); setTimeout(() => input.current?.focus(), 350); }} />
       </>
     );
   }

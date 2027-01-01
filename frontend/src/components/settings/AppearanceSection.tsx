@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ImageUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Bar } from "@/components/common/Bar";
 import { useTheme } from "@/context/ThemeContext";
 import { Switch } from "@/components/ui/switch";
 import { setNavWay, setStartHidden, useNavWay, useStartHidden, type NavWay } from "@/lib/navBar";
@@ -83,8 +84,7 @@ const Range = ({ label, value, min, max, step, unit, onChange, testid }: { label
       <span>{label}</span>
       <span className="font-mono text-fg-muted">{unit === "%" ? Math.round(value * (max <= 1 ? 100 : 1)) : value}{unit}</span>
     </div>
-    <input data-testid={testid} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))}
-      className="w-full accent-brand-500 cursor-pointer" />
+    <Bar testId={testid} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
   </label>
 );
 
@@ -258,7 +258,7 @@ export const AppearanceSection = () => {
               <div className="flex items-center gap-1.5">
                 {t.id === activeId && <Check className="w-3.5 h-3.5 text-brand-400 shrink-0" />}
                 <span className="text-[13px] text-fg truncate">{t.name}</span>
-                {t.builtin && <span className="ml-auto text-[9px] uppercase tracking-wide text-fg-subtle">preset</span>}
+                {t.builtin && <span className="ml-auto shrink-0 whitespace-nowrap text-[9px] uppercase tracking-wide text-fg-subtle">preset</span>}
               </div>
               {!t.builtin && (
                 <button data-testid={`theme-delete-${t.id}`} onClick={(e) => { e.stopPropagation(); deleteTheme(t.id); toast.message("Tema excluído"); }}

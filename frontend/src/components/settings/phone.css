@@ -1,0 +1,73 @@
+/* The settings on the phone, drawn like the chat (components/mobile/lm.css). The sections are the same ones the
+   computer shows; here their cards, fields and buttons take the chat's shapes, sizes and colors. */
+.lm-cfg { color-scheme: dark; font-size: 16px; line-height: 1.45; padding-top: 10px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); overflow-wrap: anywhere; }
+.lm-cfg > div { max-width: none; }
+.lm-cfg .font-display, .lm-cfg .font-mono:not(code, pre, textarea) { font-family: inherit !important; }
+.lm-cfg > div > div > h2:first-child { display: none; } /* the header already says it */
+
+/* words: nothing smaller than what the chat uses */
+.lm-cfg .text-sm { font-size: 16px; line-height: 1.45; }
+.lm-cfg .text-xs, .lm-cfg [class*="text-[12"], .lm-cfg [class*="text-[13"] { font-size: 14px; line-height: 1.45; }
+.lm-cfg [class*="text-[9"], .lm-cfg [class*="text-[10"], .lm-cfg [class*="text-[11"] { font-size: 13px; line-height: 1.35; }
+.lm-cfg .uppercase { text-transform: none; letter-spacing: 0; }
+.lm-cfg .text-fg-muted, .lm-cfg .text-fg-subtle, .lm-cfg .text-fg-faint { color: var(--lm-mut); }
+.lm-cfg .text-fg, .lm-cfg .text-fg-soft { color: var(--lm-text); }
+.lm-cfg .text-fg-strong { color: var(--lm-ink); }
+.lm-cfg .text-brand-300 { color: var(--lm-vio); }
+.lm-cfg h2 { font-size: 20px; font-weight: 600; }
+.lm-cfg h3 { font-size: 17px; font-weight: 600; color: var(--lm-title, var(--lm-ink)); line-height: 1.3; }
+
+/* cards */
+.lm-cfg .border-line, .lm-cfg .border-line-strong, .lm-cfg .border-line-bold, .lm-cfg [class*="border-line/"] { border-color: var(--lm-line); }
+.lm-cfg .border.rounded-xl, .lm-cfg .border.rounded-lg { border-radius: 18px; }
+.lm-cfg :is(div, section, label).border:is(.rounded-xl, .rounded-lg):is(.border-line, .border-line-strong) { background-color: var(--lm-card); }
+.lm-cfg :is(.rounded-xl, .rounded-lg).border :is(.rounded-xl, .rounded-lg).border { border-radius: 16px; }
+.lm-cfg :is(div, section, label).border:is(.rounded-xl, .rounded-lg):is(.border-line, .border-line-strong) :is(div, label).border:is(.rounded-xl, .rounded-lg):is(.border-line, .border-line-strong) { background-color: var(--lm-sunk); }
+.lm-cfg .border-brand-500, .lm-cfg [class*="border-brand-500/"] { border-color: var(--lm-vio); }
+.lm-cfg [class*="bg-brand-500/"] { background-color: color-mix(in srgb, var(--lm-vio) 13%, transparent); }
+
+/* fields */
+.lm-cfg :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  min-height: 48px; border: 1px solid var(--lm-line2); border-radius: 16px; background-color: var(--lm-sunk); color: var(--lm-ink); font-family: inherit; font-size: 16px; padding: 10px 14px; box-shadow: none; }
+.lm-cfg :is(input, select, textarea)::placeholder { color: var(--lm-faint); }
+.lm-cfg :is(input, select, textarea):focus { outline: 2px solid var(--lm-vio); outline-offset: -1px; }
+.lm-cfg select { appearance: none; padding-right: 40px; text-overflow: ellipsis; background-repeat: no-repeat; background-position: right 14px center; background-size: 18px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b9bb8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+.lm-cfg textarea { resize: none; line-height: 1.5; }
+.lm-cfg input[type="number"] { padding-inline: 10px; }
+.lm-cfg input.w-20 { width: 88px; }
+.lm-cfg :is(input[type="checkbox"], input[type="radio"]) { width: 22px; height: 22px; accent-color: var(--lm-vio2); flex: none; }
+
+/* buttons */
+.lm-cfg button:is(.inline-flex, .bg-brand-500, .border):not([role="switch"], [role="radio"], .rounded-full, .absolute) { min-height: 46px; border-radius: 23px; padding-inline: 17px; font-size: 15px; font-weight: 600; }
+.lm-cfg button.border:not([role="radio"]), .lm-cfg label.inline-flex.border { border-color: var(--lm-line2); color: var(--lm-icon); }
+.lm-cfg label.inline-flex.border { border-radius: 23px; min-height: 46px; background: none; }
+.lm-cfg button.bg-brand-500, .lm-cfg button.bg-primary { background: var(--lm-vio2); color: var(--lm-on-vio2); border: 0; }
+.lm-cfg button[role="radio"]:not(.absolute) { min-height: 48px; border-radius: 24px; font-size: 15px; }
+.lm-cfg button[role="radio"][aria-checked="true"]:not(.absolute) { background: var(--lm-vio2); color: var(--lm-on-vio2); border-color: transparent; font-weight: 600; }
+.lm-cfg button:is(.w-6, .w-7, .w-8, .w-9) { min-width: 44px; min-height: 44px; }
+.lm-cfg button[role="switch"] { width: 50px; height: 30px; min-height: 30px !important; border: 0; border-radius: 15px; padding: 3px; background: var(--lm-sw); flex: none; }
+.lm-cfg button[role="switch"][data-state="checked"] { background: var(--lm-vio2); }
+.lm-cfg button[role="switch"] > span { width: 24px; height: 24px; background: #fff; box-shadow: none; }
+.lm-cfg button[role="switch"][data-state="checked"] > span { transform: translateX(20px); }
+.lm-cfg button:has(> svg:only-child):not([role], .absolute) { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.lm-cfg button[class*="hover:bg-accent"]:not(.border) { border: 1px solid var(--lm-line2); color: var(--lm-icon); background: none; }
+.lm-cfg :is(.grid-cols-2, .grid-cols-3):has(> label) { grid-template-columns: minmax(0, 1fr); }
+
+/* one of a few choices, and the model field with its list */
+.lm-cfg .cfg-seg { width: 100%; align-self: stretch; margin-left: 0; border: 0; border-radius: 24px; padding: 4px; background: var(--lm-seg); }
+.lm-cfg .cfg-seg button { flex: 1; min-height: 42px !important; border-radius: 20px; padding-inline: 4px; font-size: 14px; font-weight: 500; }
+.lm-cfg .cfg-seg button.bg-surface-hover { background: var(--lm-seg-on); color: #fff; }
+.lm-cfg .cfg-seg button[class*="bg-brand-500"] { background: var(--lm-vio2); color: var(--lm-on-vio2); font-weight: 600; }
+.lm-cfg .cfg-combo { border-radius: 16px; border-color: var(--lm-line2); background: var(--lm-sunk); overflow: hidden; }
+.lm-cfg .cfg-combo input { border: 0; background: none; outline: 0 !important; }
+.lm-cfg .cfg-combo:focus-within { border-color: var(--lm-vio); }
+.lm-cfg .cfg-combo + ul { border-radius: 16px; background: var(--lm-sheet); font-family: inherit; }
+.lm-cfg .cfg-combo + ul button { min-height: 44px; font-size: 15px; }
+.lm-cfg .border.rounded, .lm-cfg .border.rounded-md { border-radius: 14px; }
+.lm-cfg code.rounded { border-radius: 8px; }
+
+/* the areas, as the tabs of Emma's panel: one line that slides sideways */
+.lm-seg.slides { overflow-x: auto; scrollbar-width: none; margin: 4px 14px 6px; scroll-padding-inline: 90px; }
+.lm-seg.slides::-webkit-scrollbar { display: none; }
+.lm-seg.slides button { flex: 0 0 64px; }
