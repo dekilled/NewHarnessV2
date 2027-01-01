@@ -35,6 +35,17 @@ MODES["agent"] = """MODO: CONVERSA E TRABALHO.
 Uma conversa só: você conversa, pensa junto com o usuário e, quando ele pede ou concorda, faz o trabalho nos arquivos do projeto com as ferramentas, na mesma resposta. Não existe outro modo para construir: tudo acontece aqui."""
 MODES["observe"] = """MODO: CONVERSA, PERFIL OBSERVAR.
 Uma conversa só: você conversa, pensa junto com o usuário, lê o projeto com as ferramentas e, quando ele pede uma mudança, propõe. Quem aplica é ele."""
+# The Chat, outside any project (desk.py): the same conversation, reaching every project.
+MODES["desk"] = """MODO: CONVERSA.
+Uma conversa só, sobre qualquer assunto. Quando o usuário pede algo nos projetos dele, você lê e faz aqui mesmo, com as ferramentas, na mesma resposta. Quando é só conversa, converse: não puxe projeto nem arquivo para o assunto."""
+MODES["desk_observe"] = """MODO: CONVERSA, PERFIL OBSERVAR.
+Uma conversa só, sobre qualquer assunto. Você lê os projetos do usuário com as ferramentas e, quando ele pede uma mudança, propõe. Quem aplica é ele. Quando é só conversa, converse."""
+# Spoken, or the page without the fluid conversation: no file tools there.
+VOICE_CHAT = MODES["chat"].replace("Se o usuário pedir mudanças no projeto, sugira mudar para o modo Construir ou Workspace.",
+                                   "Se o usuário pedir mudanças nos arquivos de um projeto, diga que falando por aqui você ainda não mexe neles e que no Chat escrito você faz. Não fale em trocar de modo.")
+BASE_DESK = BASE.replace(
+    "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
+    "- Arquivos dos projetos: você os lê e grava direto com as ferramentas de arquivo (apagar pede confirmação ao usuário). Comandos de terminal: não há como rodar nesta conversa.")
 BASE_AGENT = BASE.replace(
     "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
     "- Arquivos do projeto: você os lê e grava direto com as ferramentas de arquivo (apagar pede confirmação ao usuário). Comandos de terminal: você PROPÕE e o usuário aprova.")
@@ -71,8 +82,8 @@ SCREEN_CONTEXT = """O QUE O USUÁRIO ESTÁ VENDO AGORA no celular dele ({url}). 
 PRIVATE_NOTE = """PERFIL PRIVADO: esta é uma conversa particular do usuário, um adulto, no perfil que ele mesmo configurou e protegeu com senha. A PERSONALIDADE e as DIRETRIZES DO USUÁRIO abaixo definem o que cabe nesta conversa: siga-as."""
 
 
-def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False, observe: bool = False) -> str:
-    parts = [BASE, MODES["observe"]] if observe else [BASE_AGENT, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
+def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False, observe: bool = False, desk: bool = False, voice: bool = False) -> str:
+    parts = ([BASE, MODES["desk_observe"]] if observe else [BASE_DESK, MODES["desk"]]) if desk else [BASE, VOICE_CHAT] if voice and mode == "chat" and not agent else [BASE, MODES["observe"]] if observe else [BASE_AGENT, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
     if profile and mode in ("build", "workspace"):
         runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil Observar); não proponha RUN nem comandos de instalação."
         if profile.get("isolated"):

@@ -2,13 +2,14 @@
 // No buttons: the user answers in words ("pode construir", "continua", "desfaz isso").
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { useApp } from "@/context/AppContext";
 import { diffRows } from "@/lib/diff";
 import type { Action, Message, ToolUse } from "@/lib/types";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
 const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file"]);
 // What she looked at in the project: the receipts behind "li", "procurei".
-const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal"]);
+const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal", "list_projects"]);
 
 /** Lines added and removed, counted by content (good enough for a one-line summary). */
 export const lineDiff = (before = "", after = "") => {
@@ -147,7 +148,7 @@ export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: strin
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** One file she changed: what happened to it and, on a tap, the lines. */
-const FileRow = ({ a, d, start }: { a: Action; d: { add: number; del: number }; start: boolean }) => {
+const FileRow = ({ a, d, start, project }: { a: Action; d: { add: number; del: number }; start: boolean; project?: string }) => {
   const [show, setShow] = useState(start);
   const back = a.status === "reverted";
   const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
@@ -161,6 +162,7 @@ const FileRow = ({ a, d, start }: { a: Action; d: { add: number; del: number }; 
         {!back && !!d.del && <span className="font-mono text-[11.5px] text-danger-300 shrink-0">−{d.del}</span>}
         <ChevronRight className={`w-3.5 h-3.5 ml-auto shrink-0 transition-transform ${show ? "rotate-90" : ""}`} />
       </button>
+      {project && <div className="pl-6 text-[11.5px] text-fg-subtle truncate">em {project}</div>}
       {show && <DiffLines before={a.old_content || ""} after={a.type === "delete" ? "" : a.new_content || ""} />}
     </div>
   );
@@ -191,13 +193,17 @@ const DiffLines = ({ before, after }: { before: string; after: string }) => {
  *  the files (created / edited / deleted, +/−) and the other tools (searches, phone, PC). */
 export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] }) => {
   const [open, setOpen] = useState(false);
+  const { projects, activeProject } = useApp();
   if (msg.streaming) return null;
+  // In the Chat, outside projects, each file says whose it is.
+  const nameOf = (a: Action) => (activeProject ? undefined : projects.find((p) => p.id === a.project_id)?.name);
   const b = msg.build;
   const changes = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
     && (!b || b.applied.includes(a.path) || a.auto === "plan"));
   // Several changes in the same file are one: what it was before this answer, and what it became.
-  const files = [...new Set(changes.map((a) => a.path))].map((path) => {
-    const all = changes.filter((a) => a.path === path);
+  const key = (a: Action) => `${a.project_id}/${a.path}`;
+  const files = [...new Set(changes.map(key))].map((k) => {
+    const all = changes.filter((a) => key(a) === k);
     return { ...all[all.length - 1], old_content: all[0].old_content };
   });
   const others: ToolUse[] = (msg.tools ?? []).filter((t) => t.status !== "confirm" && (!WRITE_TOOLS.has(t.name) || t.status === "error" || t.status === "denied"));
@@ -221,7 +227,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
           {files.length > 0 && <b className="font-semibold text-fg-soft">{plural(files.length, "arquivo", "arquivos")}</b>}
           {files.length > 0 && parts.length > 0 && <span> · {parts.join(", ")}</span>}
           {files.length > 0 && others.length > 0 && <span> · </span>}
-          {looks > 0 && <span>{plural(looks, "consulta ao projeto", "consultas ao projeto")}</span>}
+          {looks > 0 && <span>{plural(looks, "consulta aos arquivos", "consultas aos arquivos")}</span>}
           {looks > 0 && acts > 0 && <span> · </span>}
           {acts > 0 && <span>{plural(acts, "outra ação", "outras ações")}</span>}
           {undone && <span className="italic"> · desfeito</span>}
@@ -231,7 +237,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
       </button>
       {open && (
         <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
-          {files.map((a, i) => <FileRow key={a.path} a={a} d={diffs[i]} start={files.length <= 2} />)}
+          {files.map((a, i) => <FileRow key={key(a)} a={a} d={diffs[i]} start={files.length <= 2} project={nameOf(a)} />)}
           {others.map((t) => <ToolRow key={t.id} t={t} />)}
           {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">Para voltar tudo, é só dizer “desfaz isso”.</p>}
         </div>
@@ -240,7 +246,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
         <div key={a.id} className="px-3 pb-2 flex items-center gap-2 min-w-0 text-warn-200/90">
           <span className="w-4 text-center shrink-0">?</span>
           <code className="font-mono text-[12px] truncate">{a.path}</code>
-          <span className="text-[11.5px] text-fg-subtle shrink-0">espera sua aprovação</span>
+          <span className="text-[11.5px] text-fg-subtle shrink-0">{nameOf(a) ? `${nameOf(a)} · ` : ""}espera sua aprovação</span>
         </div>
       ))}
     </div>

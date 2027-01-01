@@ -1,10 +1,12 @@
 import { Check, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { useFluid } from "@/lib/fluid";
 import { useLook } from "@/lib/modeLook";
 
 export const ModeBanner = ({ onPick }: { onPick: (t: string) => void }) => {
   const { mode, activeProject } = useApp();
   const m = useLook();
+  const fluid = useFluid();
   const Icon = m.icon;
   return (
     <div className="max-w-2xl rise" data-testid={`mode-empty-state-${mode}`}>
@@ -16,7 +18,7 @@ export const ModeBanner = ({ onPick }: { onPick: (t: string) => void }) => {
         <span style={{ color: m.hex }}>.</span>
       </h1>
       <p className="text-sm text-fg-muted mt-3 max-w-lg leading-relaxed">
-        {activeProject ? <>Projeto <span className="text-fg">{activeProject.name}</span> — memória e RAG ativos.</> : "Sem projeto: conversa livre, sem acesso a arquivos."}
+        {activeProject ? <>Projeto <span className="text-fg">{activeProject.name}</span> — memória e RAG ativos.</> : fluid ? "Conversa livre. Ela lê qualquer projeto seu daqui, e o que mudar fica na pasta do projeto." : "Sem projeto: conversa livre, sem acesso a arquivos."}
       </p>
       <div className="flex flex-wrap gap-2 mt-5">
         {m.caps.map((c) => (

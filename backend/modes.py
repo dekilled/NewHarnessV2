@@ -317,7 +317,7 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
             parts.append(PLAN_NOTE)
         if a.files:
             parts.append(SPOKEN_NOTE)
-    elif a.files:
+    elif a.files and not agent:
         parts.append("Sem um projeto aberto não há arquivos: se o usuário quiser guardar algo, sugira criar ou abrir um projeto.")
     if engine == "plan" and has_project and can_build and not agent:
         parts.append(PLAN_RULES)
@@ -939,10 +939,16 @@ async def reject_plan(mid: str):
 async def undo_plan(mid: str):
     """Puts back what the plan changed (from the content each action saved before writing). A file
     that changed again since then is left as it is, and said so."""
-    msg, p, acts = await _plan(mid)
+    msg, first, acts = await _plan(mid)
     undone, kept = 0, []
+    # An answer given in the Chat may have changed more than one project: each file goes back in its own.
+    owners = {pid: Project.from_mongo(await db.projects.find_one({"_id": oid(pid)})) for pid in {a.project_id for a in acts}}
     for a in reversed(acts):
         if a.status != "executed" or a.type not in ("edit", "delete"):
+            continue
+        p = owners[a.project_id]
+        if not p:  # the project itself is gone
+            kept.append(a.path)
             continue
         try:
             if a.type == "edit":
@@ -965,7 +971,7 @@ async def undo_plan(mid: str):
         a.status, a.result = "reverted", "Desfeito com o plano"
         undone += 1
     await db.messages.update_one({"_id": oid(mid)}, {"$set": {"plan_status": "undone"}})
-    await audit("action", f"Plano desfeito: {undone} arquivos" + (f" ({len(kept)} mudaram depois e ficaram)" if kept else ""), p.id, message_id=mid)
+    await audit("action", f"Plano desfeito: {undone} arquivos" + (f" ({len(kept)} mudaram depois e ficaram)" if kept else ""), first.id, message_id=mid)
     return {"actions": [a.out() for a in acts], "undone": undone, "kept": kept}
 
 

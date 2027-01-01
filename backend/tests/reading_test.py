@@ -47,7 +47,7 @@ class Model(BaseHTTPRequestHandler):
 
 @pytest.fixture(scope="module")
 def client():
-    os.makedirs(ROOT)
+    os.makedirs(ROOT, exist_ok=True)
     env = {**os.environ, "SQLITE_PATH": f"{TMP}/h.db", "WORKSPACE_ROOT": ROOT, "JWT_SECRET": "a" * 64, "SECRETS_KEY": "b" * 64, "ADMIN_EMAIL": "t@t.app", "ADMIN_PASSWORD": "teste-123",
            "CORS_ORIGINS": BASE_URL, "ALLOW_PRIVATE_URLS": "true", "SANDBOX_DROP_PRIVILEGES": "false", "HARNESS_PORT": str(PORT)}
     with open(f"{TMP}/log", "w") as log:

@@ -22,6 +22,7 @@ import modes
 import nsfw_profile
 import terminal_log  # registers read_terminal
 import file_tools
+from desk import NAMES as DESK_NAMES, Desk
 import tool_modes
 import project_tools  # registers the project's reading tools
 import intent
@@ -39,6 +40,7 @@ from rag import retrieve
 
 router = APIRouter(prefix="/api")
 MODES = ("chat", "plan", "build", "workspace")
+DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
 
 
 # ---- Sessions ----
@@ -130,6 +132,7 @@ class ChatIn(BaseModel):
     lumna_tools: list[LumnaToolDef] = Field(default=[], max_length=120)  # the LUMNA OS shell's actions (it runs them)
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
+    editing_project: Optional[str] = Field(default=None, max_length=40)  # the project of those files, when the chat is outside it
     editing: list[str] = Field(default=[], max_length=50)  # files open in the editor with changes not saved yet: she leaves them alone
     fluid: bool = False  # fluid conversation (intent.py): the page picks the action from the user's words; she never hands off by herself
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
@@ -323,15 +326,17 @@ def _as_text(msgs: list[dict], family: str) -> list[dict]:
     return out
 
 
-def _lines_around(folder: str):
+def _lines_around(*folders: str):
     """For truth.py: the lines around "arquivo:linha", or None when there is no such place."""
     def around(path: str, n: int) -> Optional[list[str]]:
-        try:
-            # She may cite only the file's name, which more than one file can have.
-            found = [path] if wr.safe_path(folder, path).is_file() else [rel for rel, _ in project_tools._files(folder) if rel.endswith("/" + path)][:5]
-            texts = [wr.read_file(folder, rel)["content"].splitlines() for rel in found]
-        except (HTTPException, OSError):
-            return None
+        texts = []
+        for folder in folders:
+            try:
+                # She may cite only the file's name, which more than one file can have.
+                found = [path] if wr.safe_path(folder, path).is_file() else [rel for rel, _ in project_tools._files(folder) if rel.endswith("/" + path)][:5]
+                texts += [wr.read_file(folder, rel)["content"].splitlines() for rel in found]
+            except (HTTPException, OSError):
+                continue
         near = [ln for lines in texts if 1 <= n <= len(lines) for ln in lines[max(0, n - 4):n + 3]]
         return near or None
     return around
@@ -437,7 +442,13 @@ async def chat(sid: str, body: ChatIn):
     settings = await get_settings()
     # One conversation (file_tools.py): inside a project, with the fluid conversation on, there are no
     # chat/plan/build modes any more: she talks and, when asked, does the work with the file tools.
+    # Outside a project it is the same conversation: her tools reach every project (desk.py).
     agent = bool(body.fluid and project)
+    desk = await Desk.open(session, body.content, file_done := [], body.editing, body.editing_project) if body.fluid and not project else None
+    if desk:
+        mode = "chat"
+        if recipe and recipe.engine != "chat":
+            recipe = mode_def = None
     if agent:
         mode = "chat"
         if recipe and recipe.engine != "chat" and (chat_key := await modes.action_with(mode_def, "chat")):
@@ -476,13 +487,13 @@ async def chat(sid: str, body: ChatIn):
                 active = wr.read_file(project.folder, body.active_file)
             except HTTPException:
                 active = None
-    observe = agent and settings.sandbox_profile == "safe"  # Observar: she reads and suggests; the user applies
+    observe = bool(agent or desk) and settings.sandbox_profile == "safe"  # Observar: she reads and suggests; the user applies
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
     private = await nsfw_profile.nsfw()
     nsfw_profile.apply(settings, private)
     system = build_system(settings, project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe)
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -493,7 +504,7 @@ async def chat(sid: str, body: ChatIn):
     # The Chat of a mode with a Planner passes the turn to it by itself (modes.HANDOFF_RULES).
     # (Unless the mode's "Trocar de ação sozinha" is off.)
     plan_key = await modes.action_with(mode_def, "plan") if recipe and mode == "chat" and project and mode_def.auto_switch and not body.fluid else None
-    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key), body.fluid, agent)):
+    if recipe and (extra := modes.prompt_extra(recipe, mode_def, mode, bool(project), can_build, bool(plan_key), body.fluid, agent or bool(desk))):
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
@@ -506,6 +517,8 @@ async def chat(sid: str, body: ChatIn):
             system += "\n\n" + extra_story
     if agent:
         system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
+    elif desk:
+        system += "\n\n" + desk.prompt(not observe)
     elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     if body.offer_of and project and mode in ("build", "workspace"):
@@ -555,10 +568,13 @@ async def chat(sid: str, body: ChatIn):
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
     seen: dict = {}  # the files she read in this answer (project_tools.SEEN)
-    file_done: list[dict] = []  # what the file tools changed in this answer (file_tools.make)
+    if not desk:
+        file_done = []  # what the file tools changed in this answer (file_tools.make)
+    if desk:
+        tool_list = tool_list + desk.tools(settings.tools, not observe)
     if agent and not observe:
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing)
-    max_rounds = settings.tools.max_steps if project else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
+    max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -595,17 +611,21 @@ async def chat(sid: str, body: ChatIn):
     asked_before = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
     agreed = bool(body.offer_of or plan_msg) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
         before.get("offer") or truth.offers(before.get("content", "")[-600:]) or truth.needs_hands(asked_before)))
-    past_writes = bool(project and await db.actions.find_one({"project_id": project.id, "status": "executed"}))
-    can_propose = bool(project and (agent or mode in ("build", "workspace")))
+    past_writes = bool(await db.actions.find_one({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}) if project or desk else False)
+    # In the Chat a request is work on files when it says so, or when that is what they were doing.
+    at_work = bool(desk and (desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
+    agreed = agreed or bool(desk and desk.named and truth.orders_in(body.content))
+    can_propose = bool(desk and observe) or bool(project and (agent or mode in ("build", "workspace")))
     shown = [c["source"] for c in citations] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
     risks = {t.name: t.risk for t in tool_list}
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
-        return truth.Facts(body.content, text, last, project=bool(project), agreed=agreed, can_propose=can_propose, can_write=agent and not observe, disk=file_tools.changed(project.folder, file_done) if project else [], shown=shown, past_writes=past_writes,
+        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe,
+                           disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes,
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
                            proposals=sum(k in ("edit", "delete") for k in blocks), commands=sum(k in ("command", "run") for k in blocks),
-                           line=_lines_around(project.folder) if project else None, tools=[{**t, "risk": risks.get(t["name"], "")} for t in trail])
+                           line=_lines_around(project.folder) if project else _lines_around(*desk.folders()) if desk and desk.folders() else None, tools=[{**t, "risk": risks.get(t["name"], "")} for t in trail])
 
     upd = {"mode": mode, "mode_id": recipe.key if recipe else None, "updated_at": now_iso()}
     if session.assist_log and any(m["role"] == "user" for m in history):
@@ -786,7 +806,7 @@ async def chat(sid: str, body: ChatIn):
                     else:
                         allowed = True
                         key = f"{sid}:{rec['id']}"
-                        risky = outside if c.name in file_tools.NAMES else tainted
+                        risky = outside if c.name in file_tools.NAMES or c.name in DESK_NAMES else tainted
                         if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and risky):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
@@ -938,6 +958,12 @@ async def chat(sid: str, body: ChatIn):
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
             text = ACTION_RE.sub(lambda m: m.group(0) if m.group(1).lower() in talk_kinds else "", text).strip()
+        target = project
+        if desk and (blocks := ACTION_RE.findall(text)):
+            # Observar: what she proposes goes to the project at the start of the path, or the one in use.
+            target = desk.by_path(next((p for k, p, _ in blocks if p), "")) or desk.focus
+            if not target or not observe:
+                text = ACTION_RE.sub("", text).strip()
         am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=sorted(names), check=checks,
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
@@ -946,6 +972,13 @@ async def chat(sid: str, body: ChatIn):
         r = await db.messages.insert_one(am.to_mongo())
         am.id = str(r.inserted_id)
         actions = []
+        if desk and observe and target:
+            for p in {x.id: x for k, path, _ in ACTION_RE.findall(text) if (x := desk.by_path(path) or target)}.values():
+                mine = "".join(m.group(0) for m in ACTION_RE.finditer(text) if (desk.by_path(m.group(2)) or target).id == p.id)
+                actions += await _create_actions(p, sid, am.id, mine, {"edit", "delete"})
+            if actions:
+                am.action_ids = [a["id"] for a in actions]
+                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
         if project and (talk_kinds or agent or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
             kinds = talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None
             if agent:
@@ -973,7 +1006,7 @@ async def chat(sid: str, body: ChatIn):
         if plan_msg:
             am.build = await _record_build(plan_msg, actions, project.folder)
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
-        elif fluid_build and any(a["type"] in ("edit", "delete") for a in actions):
+        elif (fluid_build or file_done) and any(a["type"] in ("edit", "delete") for a in actions):
             # A build asked for in words, no plan: what it wrote, undone with this message ("desfaz isso").
             am.build = {"plan_id": am.id, "title": "", "applied": list(dict.fromkeys(a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed")),
                         "outside": [], "missing": []}

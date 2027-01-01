@@ -9,7 +9,8 @@ import { api, errMsg } from "@/lib/api";
 import type { Action } from "@/lib/types";
 
 export const FluidApproval = ({ action, index, total, onDone }: { action: Action; index: number; total: number; onDone: (a: Action) => void }) => {
-  const { bumpActions } = useApp();
+  const { bumpActions, projects, activeProject } = useApp();
+  const project = activeProject ? undefined : projects.find((p) => p.id === action.project_id)?.name;
   const [busy, setBusy] = useState<"" | "approve" | "always" | "reject">("");
   const a = action;
   const danger = a.level === "danger";
@@ -34,6 +35,7 @@ export const FluidApproval = ({ action, index, total, onDone }: { action: Action
       <div className="flex items-center gap-2">
         {danger ? <AlertTriangle className="w-4 h-4 text-danger-300 shrink-0" /> : <Terminal className="w-4 h-4 text-warn-300 shrink-0" />}
         <span className="text-[13.5px] font-semibold text-fg-strong">{title}</span>
+        {project && <span className="min-w-0 truncate text-[12px] text-fg-subtle">{project}</span>}
         {total > 1 && <span className="ml-auto text-[11px] text-fg-subtle">{index + 1} de {total}</span>}
       </div>
       {danger && <p className="mt-1 text-[12px] text-danger-300" data-testid="fluid-approval-danger">Atenção: {a.danger || "pode estragar algo que não volta"}.</p>}

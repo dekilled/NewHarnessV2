@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -12,6 +12,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
   read_terminal: SquareTerminal,
   list_files: FolderTree, read_file: FileText, write_file: FilePen, edit_file: FilePen, delete_file: Trash2,
+  list_projects: FolderTree, create_project: FolderPlus,
   search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
 };
 const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
@@ -30,6 +31,8 @@ export const running = (t: ToolUse) => {
   if (t.name.startsWith("pc_")) return "No computador…";
   if (t.name.startsWith("light_")) return "Falando com a lâmpada…";
   if (t.name === "read_terminal") return "Lendo o terminal…";
+  if (t.name === "list_projects") return "Olhando os projetos…";
+  if (t.name === "create_project") return `Criando o projeto ${t.args.nome ?? ""}…`;
   if (t.name === "list_files") return "Olhando os arquivos…";
   if (t.name === "read_file") return `Lendo ${pathOf(t)}…`;
   if (t.name === "edit_file") return `Editando ${pathOf(t)}…`;
@@ -49,7 +52,9 @@ const argsPreview = (t: ToolUse) => {
     case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
     case "pc_lock": return "bloquear a tela do computador";
     case "read_file": case "write_file": case "edit_file": return pathOf(t);
-    case "delete_file": return `apagar ${pathOf(t)}`;
+    case "delete_file": return `apagar ${pathOf(t)}${a.projeto ? ` do projeto ${a.projeto}` : ""}`;
+    case "create_project": return `criar o projeto ${a.nome ?? ""}`;
+    case "list_projects": return "os projetos";
     case "list_files": return String(a.pasta || "o projeto");
     case "pc_volume": return [a.percent != null ? `volume em ${a.percent}%` : "", a.mute === true ? "mudo" : a.mute === false ? "tirar do mudo" : ""].filter(Boolean).join(", ");
     case "pc_open": return a.url ? String(a.url) : `abrir ${a.name ?? "programa"} no computador`;

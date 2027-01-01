@@ -147,6 +147,24 @@ def needs_hands(request: str) -> bool:
     return asks and place(w) and not only_talk(request, w)
 
 
+ANSWERS = _set("resumo análise analise avaliação avaliacao opinião opiniao explicação explicacao descrição descricao pergunta visão visao")
+
+
+def orders_in(request: str) -> bool:
+    """He named one of his projects: is it an order to change it? ("na loja, muda o preço pra 12")"""
+    w = words(request)
+    return (_starts(w, ASK) or _is(w, ASK_WORD) or orders(w)) and not only_talk(request, w) and not _is(w, ANSWERS)
+
+
+FILES = _set("arquivo arquivos projeto projetos pasta pastas repositório repositorio repo readme commit github")
+
+
+def about_files(request: str) -> bool:
+    """Outside a project: is it about files, and not about a text or an idea to read right there?"""
+    w = words(request)
+    return any(x in FILES or PATH_RE.fullmatch(x) for x in w) and not _has(request, HERE)
+
+
 YES = _set("sim pode isso vai bora ok beleza blz manda fechou aham claro quero vamos segue continua topo partiu")
 
 
@@ -392,7 +410,7 @@ def check(f: Facts) -> Optional[Problem]:
         if f.project and not f.past_writes and any(_saved(s) for s in mine) and not f.device_done:
             return Problem("done", "você contou que algo foi gravado, e nada foi", nothing, lambda s: _saved(s))
         if not f.project and any(_saved(s) and (PATH_RE.search(s) or re.search(r"\barquivo|\bpasta", s, re.I)) for s in mine):
-            return Problem("done", "você contou que gravou um arquivo, e nesta conversa não há onde gravar", "Nenhum arquivo foi gravado nesta resposta.", lambda s: _saved(s))
+            return Problem("done", "você contou que gravou um arquivo, e nada foi gravado", "Nenhum arquivo foi gravado nesta resposta.", lambda s: _saved(s))
     if f.changed and not f.proposals and (bad := [(s, w) for s in told if (w := _unwritten(f, s))]):
         lies, names = {s for s, _ in bad}, "; ".join(w for _, w in bad[:3])
         return Problem("done", f"você contou que gravou {names}, e nesta resposta só mudou {', '.join(f.changed[:5])}", f"Não foi gravado nesta resposta: {names}.", lambda s: s in lies)

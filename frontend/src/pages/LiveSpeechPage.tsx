@@ -7,7 +7,10 @@ import { remindersChanged } from "@/lib/reminders";
 import { BARGE_MARGIN, bargePref, listen, plainSpeech, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { IN_ANDROID_APP, onNativeMessage, runNativeAction } from "@/lib/nativeApp";
 import type { GlobePhase } from "@/components/voice/Globe";
+import { ConfirmCard } from "@/components/chat/ToolTrail";
 import { LiveSpeechView } from "@/components/voice/LiveSpeechView";
+import { editingFiles } from "@/lib/editing";
+import { fluidOn } from "@/lib/fluid";
 import type { ToolUse } from "@/lib/types";
 
 // Live Speech: the continuous voice conversation, full screen (the look is components/voice/LiveSpeechView): you speak, she answers (spoken from her first sentence,
@@ -20,7 +23,7 @@ const QUIET_TURNS_TO_PAUSE = 2; // silent turns in a row before pausing (saves t
 export default function LiveSpeechPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { settings, activeProject, setActiveSessionId, refreshSessions } = useApp();
+  const { settings, activeProject, setActiveSessionId, refreshSessions, refreshProjects } = useApp();
   const fishKey = !!settings?.voice.server_tts; // the server's voice: Fish, or Pocket TTS on the PC
   const engine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const [phase, setPhase] = useState<GlobePhase>("idle");
@@ -28,6 +31,7 @@ export default function LiveSpeechPage() {
   const [partial, setPartial] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
+  const [asking, setAsking] = useState<ToolUse | null>(null); // something that only goes with a tap (deleting a file)
   const [, setPaused] = useState(false);
   const sid = useRef<string | null>(params.get("session") || null);
   const listening = useRef<Listening | null>(null);
@@ -58,7 +62,7 @@ export default function LiveSpeechPage() {
     const ctrl = new AbortController();
     stream.current = ctrl;
     try {
-      await streamChat(id, { content: text, mode: "chat", use_rag: !!activeProject, voice: true, client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
+      await streamChat(id, { content: text, mode: "chat", use_rag: !!activeProject, voice: true, fluid: fluidOn(), ...editingFiles(activeProject?.id), client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type === "delta") {
           content += ev.content;
           if (content.length > fed) voice.push(content.slice(fed));
@@ -71,7 +75,14 @@ export default function LiveSpeechPage() {
         } else if (ev.type === "tool_client") {
           const t = ev.tool;
           runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) => api.post(`/sessions/${id}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
-        } else if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
+        } else if (ev.type === "tool_confirm") setAsking({ ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } });
+        else if (ev.type === "tool_end") {
+          setAsking(null);
+          if (ev.tool.status === "ok") {
+            remindersChanged(ev.tool.name);
+            if (ev.tool.name === "create_project") refreshProjects();
+          }
+        }
         else if (ev.type === "error") setError(ev.error);
         else if (ev.type === "done") {
           content = ev.message.content;
@@ -82,12 +93,13 @@ export default function LiveSpeechPage() {
     } catch (e) {
       setError(errMsg(e));
     }
+    setAsking(null);
     voice.finish();
     await voice.done;
     speech.current = null;
     const failed = await runDeferred(id, tools);
     if (failed) setError(failed.summary);
-  }, [activeProject]);
+  }, [activeProject, refreshProjects]);
 
   /** Listen → answer → listen again, until paused, closed, or silent twice in a row. */
   const loop = useCallback(async () => {
@@ -251,5 +263,10 @@ export default function LiveSpeechPage() {
     loop();
   };
 
-  return <LiveSpeechView phase={phase} level={level} error={notice} captions={lines} partial={partial} onTap={tap} onClose={close} onComposer={onComposer} onSend={onSend} />;
+  return (
+    <>
+      <LiveSpeechView phase={phase} level={level} error={notice} captions={lines} partial={partial} onTap={tap} onClose={close} onComposer={onComposer} onSend={onSend} />
+      {asking && <div className="fixed inset-x-3 bottom-28 z-[60] mx-auto max-w-md rounded-lg bg-tone-panel shadow-xl"><ConfirmCard t={asking} sessionId={sid.current} /></div>}
+    </>
+  );
 }

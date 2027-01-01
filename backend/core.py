@@ -219,6 +219,7 @@ class Session(BaseDocument):
     # From the assistant panel (AIO) and still a single exchange: shown in the command log, not in the
     # sidebar. A second message from the user (a real conversation) clears it (see commands.py).
     assist_log: bool = False
+    work_project: str = ""  # a conversation outside projects: the one she is working on (desk.py)
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 

@@ -31,6 +31,8 @@ OBSERVE_RULES = """ARQUIVOS DO PROJETO (perfil OBSERVAR): você lê e procura so
 <<<END>>>
 Para apagar: <<<HARNESS:DELETE path="caminho/relativo.ext">>> e, na linha seguinte, <<<END>>>.
 Diga que está proposto, nunca que está feito. Se ele quiser que você grave sozinha, é o perfil Dupla, em Ajustes → Sandbox."""
+# The same work from the Chat, outside a project (desk.py says which project each call is for).
+HOW = RULES[RULES.index("- Quando for só conversa"):].replace("- Caminhos relativos à raiz do projeto, sem o nome da pasta do projeto.\n", "")
 FINAL_RULE = ("REGRA FINAL: pedido ou acordo para fazer algo = use as ferramentas na mesma resposta. Nunca diga que criou, "
               "salvou, escreveu ou atualizou algo sem a ferramenta ter respondido OK nesta resposta.")
 

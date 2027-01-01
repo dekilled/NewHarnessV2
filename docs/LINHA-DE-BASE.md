@@ -91,3 +91,19 @@ O Eric não conseguiu testar a 115: ficou preso em Ajustes. Corrigido antes do A
 - **Voz com Claude 5 em diante:** o raciocínio conta no limite da resposta, e o limite curto podia deixar a resposta vazia; agora há folga.
 
 Conferido em `first_use_test.py` (provedor simulado que recusa como os reais) e num passeio do app vazio em 412 px: chave, modelo nas cinco rotas, salvar e primeira mensagem. Não testado: chave e modelo reais.
+
+## O Chat sem barreira (01/01/2027)
+
+Fora de um projeto a Emma não recebia nenhuma ferramenta de arquivo (`agent = fluid and project`), e o texto do modo Chat mandava trocar para Construir ou Workspace. Adiantado do "chat só":
+
+- **`desk.py`:** no Chat ela tem as mesmas ferramentas do projeto, cada chamada dizendo de qual é. Lê qualquer um; o que grava fica dentro da pasta de um projeto.
+- **Qual projeto:** o que ele nomeou, o começo do caminho, o que já está em uso na conversa, ou o único que existe. Sem isso, a ferramenta devolve a lista e ela pergunta.
+- **Nenhum serve:** para algo novo que fica guardado, ela cria o projeto (`create_project`) e grava lá. Texto só para ler é respondido na conversa.
+- **Igual ao projeto:** perfis, conferência da verdade, apagar pede, arquivo aberto no editor é respeitado, diff com o nome do projeto, e "desfaz isso" volta os arquivos de todos os projetos da resposta.
+- **Conversa por voz em tela cheia:** mesma coisa, com o cartão de confirmação na tela.
+
+Conferido: `desk_test.py` com modelo simulado, os 89 testes de modos, a suíte inteira sem falha nova contra a beta, e a tela do celular simulada (editar dois projetos, negar um apagar, desfazer). Não testado: modelo real, aparelho, e a tela de voz (só tipos e build).
+
+Ainda não: o painel do "Oi Emma" não mexe em arquivos, e no Chat não há terminal (Fase 3) nem as memórias e a busca por conteúdo do projeto em uso.
+
+**O LUMNA como projeto:** clonar pelo app vira um projeto comum, que ela lê e edita sem tocar no app instalado. Com uma cópia local do repositório, procurar, ler, editar e ver o Git funcionou. Commit e push esperam aprovação e vão para o ramo em que o clone está. Falta: rodar testes e build (Fase 3) e ela criar o próprio ramo. Mudança lá só chega ao celular num APK novo.

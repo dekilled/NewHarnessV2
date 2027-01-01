@@ -28,7 +28,7 @@ import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, refreshProjects, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -190,7 +190,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(), editing: editingFiles(activeProject?.id),
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(), ...editingFiles(activeProject?.id),
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
@@ -217,7 +217,10 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
             api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
         }
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
-          if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
+          if (ev.type === "tool_end" && ev.tool.status === "ok") {
+            remindersChanged(ev.tool.name);
+            if (ev.tool.name === "create_project") refreshProjects();
+          }
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
           patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)), paused_at: x.content.length }));
         }
@@ -344,9 +347,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   }), [canBuild, compact, goTo]);
 
   // ---------- fluid conversation (lib/fluid.ts, backend/intent.py) ----------
-  // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
+  // One chat, in a project or outside any (backend/desk.py): she reads and changes the files in the same answer.
   const fluidPref = useFluid();
-  const fluid = fluidPref && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
+  const fluid = fluidPref;
   const autoBuild = useRef(false);
   const buildTurn = useRef(false);  // a fluid build was sent: once it's done and nothing waits, back to talking
   const [autoPlan, setAutoPlan] = useState<Message | null>(null);
@@ -389,7 +392,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         const kept: string[] = data.kept || [];
         const chat = keyOf("chat");
         setMessages((prev) => [...prev, { id: `tmp-u-${n}`, role: "user", content: text, mode: "chat", mode_id: chat },
-          { id: `tmp-a-${n}`, role: "assistant", mode: "chat", mode_id: chat, content: kept.length ? `Desfeito, amor, menos ${kept.join(", ")}, que mudou depois.` : "Desfeito, amor: os arquivos voltaram a como estavam antes da construção." }]);
+          { id: `tmp-a-${n}`, role: "assistant", mode: "chat", mode_id: chat, content: kept.length ? `Desfeito, amor, menos ${kept.join(", ")}, que mudou depois.` : "Desfeito, amor: os arquivos voltaram a como estavam." }]);
       } catch (e) {
         toast.error(errMsg(e));
       }
