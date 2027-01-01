@@ -32,12 +32,13 @@ import intent
 import tools as lumna_tools
 import truth
 import workspace_runtime as wr
-from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
+from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_project, get_settings, now_iso, oid
 from llm import error_detail, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 import story
 from destructive import command_level
 import app_tools
+import artifacts
 import processes
 import spend
 from app_tools import missing_deps
@@ -57,11 +58,18 @@ class SessionIn(BaseModel):
     assist_log: bool = False  # created by the assistant panel (see commands.py)
 
 
+def _title(said: str) -> str:
+    """The conversation's name, from his first message: whole words."""
+    said = re.sub(r"\s+", " ", said).strip()
+    return said if len(said) <= 60 else (said[:59].rpartition(" ")[0] or said[:59]).rstrip(",.;:") + "…"
+
+
 class SessionPatch(BaseModel):
     title: Optional[str] = None
     pinned: Optional[bool] = None
     mode: Optional[str] = None
     system_prompt: Optional[str] = None
+    project_id: Optional[str] = None  # "Continuar no projeto": the conversation goes to live there
 
 
 async def _session(sid: str) -> Session:
@@ -92,6 +100,10 @@ async def create_session(body: SessionIn):
 async def patch_session(sid: str, body: SessionPatch):
     await _session(sid)
     upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    if body.project_id:
+        await get_project(body.project_id)
+        if _working(sid):
+            raise HTTPException(409, "Espere ela terminar para mudar a conversa de lugar.")
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
     return (await _session(sid)).out()
 
@@ -243,6 +255,7 @@ CONFIRM_TIMEOUT = 300
 KEEP_CONFIRM = 6 * 3600  # the work goes on with the screen off: a question waits for him to come back
 CLIENT_TIMEOUT = 45
 LUMNA_TIMEOUT = 600  # the shell may install a program or wait for the user's password
+ASKING: dict[str, dict] = {}  # what each call waiting for his OK shows ("sid:call id" -> {tool}): the panel's Aprovações
 _pending: dict[str, tuple[asyncio.Future, type]] = {}  # "sid:call id" -> (future, bool for the user's decision | dict for the phone's result)
 _text_only: set = set()
 _always: set = set()  # calls he allowed for good
@@ -677,7 +690,7 @@ async def chat(sid: str, body: ChatIn):
     if session.assist_log and any(m["role"] == "user" for m in history):
         upd["assist_log"] = False  # a reply in the assistant panel: a real conversation, to the sidebar
     if session.title == "Nova sessão":
-        upd["title"] = re.sub(r"\s+", " ", body.content)[:60] or (docs[0].get("name") if docs else "") or "Anexo"
+        upd["title"] = _title(body.content) or (docs[0].get("name") if docs else "") or "Anexo"
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
@@ -695,6 +708,7 @@ async def chat(sid: str, body: ChatIn):
         sent_back, failed, filled = 0, {}, 0
         lead = ""  # what she said before starting to work: he reads it while she works
         effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"
+        moved: dict = {}  # this conversation became a project's (desk.py)
         running: dict = {}  # the command running now
         meter = spend.Meter()  # what this answer costs
         spend.METER.set(meter)
@@ -928,8 +942,10 @@ async def chat(sid: str, body: ChatIn):
                             reason = (verdict.reason if verdict else "conteúdo de fora entrou na conversa" if tool.risk == "act" and risky
                                       else "o LUMNA pede confirmação para esta ação (dá para mudar no painel da Emma → ⚙)" if tool.where == "lumna"
                                       else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)")
-                            yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason,
-                                       **({"always": verdict.always, "danger": verdict.danger, "shown": verdict.shown} if verdict else {})})
+                            how = {"label": tool.label, "reason": reason, **({"always": verdict.always, "danger": verdict.danger, "shown": verdict.shown} if verdict else {})}
+                            rec["asked"] = {"shown": how.get("shown") or "", "label": tool.label}  # he answered this one himself: it stays in the record
+                            ASKING[key] = {"tool": {**rec, "status": "confirm", "confirm": how}}
+                            yield sse({"type": "tool_confirm", "tool": rec, **how})
                             try:
                                 async for ping in _wait(fut, KEEP_CONFIRM if body.keep else CONFIRM_TIMEOUT):
                                     yield ping
@@ -938,6 +954,7 @@ async def chat(sid: str, body: ChatIn):
                                     await tool.allowed(c.args, key in _always)
                             finally:
                                 _pending.pop(key, None)
+                                ASKING.pop(key, None)
                                 _always.discard(key)
                         deferred = allowed and body.defer_launch and c.name in lumna_tools.LAUNCHERS
                         if allowed and tool.where in ("android", "lumna"):
@@ -1013,6 +1030,9 @@ async def chat(sid: str, body: ChatIn):
                         failed[same] = failed.get(same, 0) + 1
                     trace["rounds"][-1]["results"].append(f"{c.name}: {o.status} — {o.summary}")
                     yield sse({"type": "tool_end", "tool": rec})
+                    if desk and desk.moved and c.name == "create_project" and o.status == "ok":
+                        moved.update(project_id=desk.moved.id, name=desk.moved.name, after=acc["text"].rstrip()[-80:])
+                        yield sse({"type": "moved", **moved})
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
                     if forced:
                         args = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in c.args.items())
@@ -1055,7 +1075,7 @@ async def chat(sid: str, body: ChatIn):
             # generator cannot await, so the save runs as its own task.
             text = lead if hold["on"] else acc["text"]  # what the app was still checking was never shown
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
-                           skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
+                           skill_id=body.skill_id, interrupted=True, moved=moved or None, tools=trail, tools_offered=[x.name for x in tool_list])
 
             stopped = running.get("task")
             if stopped:
@@ -1127,7 +1147,7 @@ async def chat(sid: str, body: ChatIn):
             target = desk.by_path(next((p for k, p, _ in blocks if p), "")) or desk.focus
             if not target or not observe:
                 text = ACTION_RE.sub("", text).strip()
-        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=sorted(names), check=checks,
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", moved=moved or None, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=sorted(names), check=checks,
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
             for old in await db.messages.find({"session_id": sid, "plan_doc_status": "proposed"}).to_list(50):
@@ -1166,6 +1186,10 @@ async def chat(sid: str, body: ChatIn):
             actions = file_done + actions
             am.action_ids = [a["id"] for a in actions]
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
+        folders = {p.id: p.folder for p in ([project] if project else desk.projects if desk else [])}
+        am.artifacts = (desk.screens if desk else []) + artifacts.of_answer(file_done, folders)
+        if am.artifacts:
+            await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"artifacts": am.artifacts}})
         if trail or caught or checks:
             # The proofs screen: what she said, the receipt of each thing, what stayed open.
             book = truth.ledger(facts(text, "", trail))

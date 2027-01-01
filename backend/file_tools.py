@@ -27,6 +27,7 @@ RULES = """ARQUIVOS DO PROJETO: você trabalha direto nos arquivos com as ferram
 - Para mudar um arquivo que já existe: leia o trecho (read_file) e troque só ele com edit_file, copiando o texto exato sem os números de linha. Use write_file num arquivo que já existe só quando for reescrever tudo.
 - Caminhos relativos à raiz do projeto, sem o nome da pasta do projeto.
 - Depois de fazer, diga em poucas frases o que mudou (sem repetir o conteúdo dos arquivos). Se uma ferramenta der erro, diga qual e tente corrigir.
+- Tela, protótipo ou layout é HTML de verdade, que abre e funciona no celular (a miniatura aparece para ele com Abrir e Baixar). Nunca desenhe tela com riscos e caracteres.
 - Não use mais blocos <<<HARNESS:EDIT>>> ou <<<HARNESS:DELETE>>>: arquivos só pelas ferramentas."""
 # The Observar profile (contract): she reads by herself and only suggests changes.
 OBSERVE_RULES = """ARQUIVOS DO PROJETO (perfil OBSERVAR): você lê e procura sozinha com list_files, read_file e search_code, mas NÃO grava. Ao ser pedida uma mudança, PROPONHA na mesma resposta, e o usuário aprova com um toque. Uma proposta por arquivo, neste formato exato:

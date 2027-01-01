@@ -24,7 +24,7 @@ export const AppButton = ({ app }: { app: NonNullable<Message["app"]> }) => {
   );
 };
 
-const AppScreen = ({ app, onClose }: { app: NonNullable<Message["app"]>; onClose: () => void }) => {
+export const AppScreen = ({ app, onClose }: { app: NonNullable<Message["app"]>; onClose: () => void }) => {
   const { setQueuedPrompt, refreshProcesses } = useApp();
   const [proc, setProc] = useState<AppProcess | null>(null);
   const [token, setToken] = useState("");

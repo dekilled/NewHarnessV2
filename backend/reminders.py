@@ -15,6 +15,7 @@ from typing import Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from core import db, now_iso, oid
 from tools import REGISTRY, Outcome, Tool
@@ -143,6 +144,22 @@ async def get_reminders():
     month_ago = (now - timedelta(days=30)).isoformat()
     past = sorted((i for i in items if i["status"] != "pending" and i["at"] >= month_ago), key=lambda i: i["at"], reverse=True)
     return {"items": pending + past[:50], "now": now.isoformat()}
+
+
+class SwitchIn(BaseModel):
+    on: bool
+
+
+@router.put("/reminders/{rid}")
+async def switch_reminder(rid: str, body: SwitchIn):
+    """The switch of the Lembretes screen: off doesn't ring, and it can come back while its time hasn't passed."""
+    d = await db.reminders.find_one({"_id": oid(rid)})
+    if not d:
+        raise HTTPException(404, "Lembrete não encontrado")
+    if body.on and datetime.fromisoformat(d["at"]) <= datetime.now(timezone.utc):
+        raise HTTPException(400, "Esse horário já passou. Peça outro para a Emma.")
+    await db.reminders.update_one({"_id": ObjectId(rid)}, {"$set": {"status": "pending" if body.on else "cancelled"}})
+    return {"ok": True}
 
 
 @router.delete("/reminders/{rid}")

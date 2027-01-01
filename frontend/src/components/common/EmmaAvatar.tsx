@@ -7,7 +7,7 @@ export type EmmaState = "ready" | "thinking" | "working" | "writing" | "listenin
 
 export const EMMA_LABEL: Record<EmmaState, string> = {
   ready: "pronta", thinking: "pensando", working: "trabalhando", writing: "escrevendo", listening: "ouvindo", speaking: "falando",
-  waiting: "esperando você permitir", done: "concluiu", error: "deu erro",
+  waiting: "esperando você", done: "concluiu", error: "deu erro",
 };
 
 // Nothing moves while nobody can see it (screen off, app in the background): index.css pauses the frames.
@@ -44,7 +44,7 @@ export const EmmaAvatar = ({ state = "ready", size = 32, level = 0, className = 
   const photo = useEmmaPhoto();
   return (
     <span className={`emma-avatar ${className}`} data-state={state} data-testid="emma-avatar" role="img" aria-label={`Emma, ${EMMA_LABEL[state]}`}
-      style={{ width: size, height: size, "--ring": `${Math.max(2, Math.round(size / 18))}px`, "--level": Math.min(1, Math.max(0, level)) } as React.CSSProperties}>
+      style={{ width: size, height: size, "--ring": `${Math.max(2, Math.round(size / 20))}px`, "--level": Math.min(1, Math.max(0, level)) } as React.CSSProperties}>
       <i className="emma-halo" />
       <i className="emma-ring" />
       <img src={photo} alt="" draggable={false} />

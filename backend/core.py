@@ -246,6 +246,8 @@ class Message(BaseDocument):
     proofs: Optional[dict] = None  # what she claimed and the receipt of each (truth.ledger): {claims, open, caught, spent}
     apk: Optional[dict] = None  # the APK a GitHub build of hers made: the button "Instalar" ({repo, name, size_mb, asset_id | artifact_id, url})
     app: Optional[dict] = None  # the app she opened and that works: the button "Abrir o app" ({id, project_id, command, folder})
+    artifacts: list[dict] = []  # the screens of this answer (artifacts.py): {title, about, kind, project_id + path | attachment_id}
+    moved: Optional[dict] = None  # the conversation became this project's in this answer: {project_id, name, after: the end of what she had written}
     check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)

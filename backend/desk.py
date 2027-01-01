@@ -18,6 +18,7 @@ from typing import Optional
 from fastapi import BackgroundTasks, HTTPException
 
 import app_tools
+import artifacts
 import file_tools
 import git_tools
 import modes
@@ -28,7 +29,7 @@ from core import Project, db, oid
 from terminal_log import CURRENT_PROJECT
 from tools import REGISTRY, Ask, Outcome, Tool
 
-NAMES = ("list_projects", "create_project")
+NAMES = ("list_projects", "create_project", "show_screen")
 COMMANDS = (*shell_tools.NAMES, *app_tools.NAMES, *git_tools.NAMES)  # only where the project has the terminal
 MAX_NAMED = 40  # projects named in the system prompt; list_projects has them all
 
@@ -61,6 +62,8 @@ class Desk:
         self.settled = False          # she has written in this answer: where the work is no longer moves
         self.named = False            # the message itself says which project
         self.created: list[str] = []  # projects made in this answer
+        self.moved: Optional[Project] = None  # the conversation went to live in this one (it was made here)
+        self.screens: list[dict] = []  # shown in the conversation, without a project (artifacts.py)
         self.seen: dict[str, dict] = {}  # project id -> what she read there (project_tools.SEEN)
         self.used: list[Project] = []
 
@@ -148,7 +151,7 @@ class Desk:
 
     def changed(self) -> list[str]:
         """What is different on the disk, in every project touched in this answer (a new project counts)."""
-        out = list(self.created)
+        out = self.created + [f"{x['title']}.html" for x in self.screens]
         for p in self.projects:
             out += file_tools.changed(p.folder, [d for d in self.done if d["project_id"] == p.id])
         return out
@@ -162,6 +165,9 @@ class Desk:
         base = [REGISTRY[n] for n in project_tools.READ_TOOLS if permission(cfg, n) != "off"]
         out = [self._tool(t) for t in base]
         out.append(Tool("list_projects", "Ver os projetos", "Lista todos os projetos do usuário, com a pasta e a descrição de cada um.", {"type": "object", "properties": {}}, self._list))
+        out.append(Tool("show_screen", "Mostrar tela", "Mostra na conversa uma tela de verdade, que o usuário abre, usa e baixa: protótipo, layout, ideia visual, página, calculadora, joguinho. Para algo que não é de um projeto (num projeto, grave o .html nele).",
+                        {"type": "object", "properties": {"titulo": {"type": "string", "description": "Nome curto"}, "descricao": {"type": "string", "description": "O que é, em poucas palavras"},
+                                                          "html": {"type": "string", "description": "A página completa, com estilo e código dentro, bonita e funcionando na largura de um celular"}}, "required": ["titulo", "html"]}, self._screen))
         if writes:
             shape = Project(name="", folder="x")  # only for the names and parameters; each call makes its own
             out += [self._tool(t) for t in file_tools.make(shape, self.sid, [], {}, other=self.find)]
@@ -245,7 +251,21 @@ class Desk:
         self.created.append(p.folder)
         self.settled = False  # the new one is where the work is now
         await self.use(p, True, True)
+        # The conversation became a project: it leaves the Chat and goes on there, with everything she does from here.
+        await db.sessions.update_one({"_id": oid(self.sid)}, {"$set": {"project_id": p.id}})
+        self.moved = p
         return Outcome(f"OK: projeto {p.name} criado, na pasta {p.folder}, vazia. Agora grave os arquivos nele.", f"Criou o projeto {p.name}")
+
+    async def _screen(self, args: dict) -> Outcome:
+        title = " ".join(str(args.get("titulo") or "").split())[:80]
+        page = str(args.get("html") or "").strip()
+        if not title or not re.search(r"<(?:html|body|div|main|canvas|svg|section)\b", page, re.I):
+            return Outcome("Erro: mande titulo e html, com a página completa.", "Tela sem conteúdo", status="error")
+        if len(page) > artifacts.MAX_PAGE:
+            return Outcome("Erro: a página passou do tamanho.", "Tela grande demais", status="error")
+        self.screens = [x for x in self.screens if x["title"] != title]  # the same one again: corrected
+        self.screens.append(await artifacts.keep_screen(title, " ".join(str(args.get("descricao") or "").split())[:160], page))
+        return Outcome("OK: a tela vai junto com a sua resposta, com a miniatura e os botões Abrir e Baixar. Não repita o código. Você ainda não a viu aberta: não diga que testou.", f"Desenhou: {title}")
 
     def prompt(self, writes: bool) -> str:
         shown = [p for p in self.projects if p is not self.focus][-MAX_NAMED:]

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import app_tools
+import artifacts
 import preview_tap
 import processes as pm
 import terminal_log
@@ -296,6 +297,9 @@ async def download(token: str, bg: BackgroundTasks):
         return FileResponse(ATTACH_DIR / t["att"], media_type="application/octet-stream", filename=name, headers=SANDBOX_HEADERS)
     p = await get_project(t["pid"])
     target = wr._entry(p.folder, t["path"]) if t["path"] else wr.project_root(p.folder)
+    if t.get("one") and (page := artifacts.alone(p.folder, t["path"])) is not None:
+        name = artifacts.slug((artifacts.of_file(p.folder, t["path"]) or {}).get("title", ""))
+        return Response(page, media_type="application/octet-stream", headers={**SANDBOX_HEADERS, "Content-Disposition": f'attachment; filename="{name}.html"'})
     if target.is_dir():
         import tempfile
         from pathlib import Path
@@ -313,6 +317,28 @@ async def get_preview_token(pid: str):
     return {"token": preview_token(pid)}
 
 
+@router.get("/projects/{pid}/artifact-token")
+async def artifact_token(pid: str, path: str):
+    """Baixar: a page leaves as one file with everything inside; when it can't, its folder goes zipped."""
+    p = await get_project(pid)
+    a = artifacts.of_file(p.folder, path)
+    if not a:
+        raise HTTPException(404, "Arquivo não encontrado")
+    folder, name = path.rpartition("/")[0], path.rpartition("/")[2]
+    if a["kind"] != "page":
+        return {"url": f"/api/dl/{download_token({'pid': pid, 'path': path})}", "name": name}
+    if artifacts.alone(p.folder, path) is None:
+        return {"url": f"/api/dl/{download_token({'pid': pid, 'path': folder})}", "name": f"{artifacts.slug(a['title'])}.zip"}
+    return {"url": f"/api/dl/{download_token({'pid': pid, 'path': path, 'one': True})}", "name": f"{artifacts.slug(a['title'])}.html"}
+
+
+@router.get("/attachments/{aid}/preview-token")
+async def attachment_preview_token(aid: str):
+    from media import load_attachment
+    await load_attachment(aid)
+    return {"token": preview_token(f"att:{aid}")}
+
+
 def _pid_from(token: str) -> str:
     pid = verify_preview(token)
     if not pid:
@@ -322,7 +348,14 @@ def _pid_from(token: str) -> str:
 
 @router.get("/pv/{token}/{path:path}")
 async def preview_tokenized(token: str, path: str = ""):
-    return await preview(_pid_from(token), path)
+    pid = _pid_from(token)
+    if pid.startswith("att:"):
+        from media import ATTACH_DIR, load_attachment
+        doc = await load_attachment(pid[4:])
+        if doc.get("kind") != "screen":
+            raise HTTPException(404, "Tela não encontrada")
+        return Response(artifacts.with_memory((ATTACH_DIR / doc["_id"]).read_text(encoding="utf-8")), media_type="text/html", headers=SANDBOX_HEADERS)
+    return await preview(pid, path)
 
 
 @router.get("/projects/{pid}/preview/{path:path}")
@@ -333,6 +366,8 @@ async def preview(pid: str, path: str = ""):
         target = target / "index.html"
     if not target.is_file():
         raise HTTPException(404, "Arquivo de preview não encontrado (esperado index.html)")
+    if artifacts.PAGE.search(target.name) and target.stat().st_size <= artifacts.MAX_PAGE:
+        return Response(artifacts.with_memory(target.read_text(encoding="utf-8", errors="replace")), media_type="text/html", headers=SANDBOX_HEADERS)
     return FileResponse(target, headers=SANDBOX_HEADERS)
 
 
@@ -574,7 +609,7 @@ async def process_health(xid: str):
     return await pm.health(_proc(xid))
 
 
-SANDBOX_HEADERS = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups", "X-Content-Type-Options": "nosniff"}
+SANDBOX_HEADERS = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-modals", "X-Content-Type-Options": "nosniff"}
 HOP = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive", "x-frame-options", "content-security-policy"}
 ABS_URL = re.compile(r'((?:src|href|action)=["\'])/(?!/)')
 

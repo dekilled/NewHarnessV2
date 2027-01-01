@@ -88,6 +88,9 @@ export interface Citation {
   text?: string;
 }
 
+/** Something she made that opens by itself: a file of a project, or (from the Chat) an attachment. */
+export type Artifact = { title: string; about: string; kind: "page" | "doc" | "image"; project_id?: string | null; path?: string; attachment_id?: string; text?: string };
+
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -136,6 +139,10 @@ export interface Message {
   app?: { id: string; project_id: string; command: string; folder: string } | null;
   /** The APK a GitHub build of hers made: "Instalar o APK" (backend git_tools.py). */
   apk?: { repo: string; name: string; size_mb: number; asset_id?: number; artifact_id?: number; url: string } | null;
+  /** The screens of this answer: opened, used and downloaded from the conversation (backend artifacts.py). */
+  artifacts?: Artifact[];
+  /** The conversation became this project's in this answer; `after`: the end of what she had written by then. */
+  moved?: { project_id: string; name: string; after: string } | null;
   check?: string[]; // what the app itself says under the answer (backend/truth.py)
 }
 
@@ -152,6 +159,8 @@ export interface ToolUse {
   /** A command's receipt (backend shell_tools.py). */
   run?: { command: string; kinds: string[]; ok: boolean; exit: number | null; ms: number; changed: boolean; output: string };
   check?: boolean; // only confirm it can run now (the page runs it after the answer)
+  /** He answered this call himself: what it showed him. */
+  asked?: { shown: string; label: string };
   deferred?: boolean; // confirmed; runs right after the answer
 }
 

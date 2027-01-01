@@ -8,7 +8,7 @@ import type { Action, Message, ToolUse } from "@/lib/types";
 import { ReadFiles } from "./ReadFiles";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
-const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file", "copy_file", "move_file"]);
+export const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file", "copy_file", "move_file"]);
 // What she looked at in the project: the receipts behind "li", "procurei".
 const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal", "list_projects"]);
 
@@ -123,7 +123,7 @@ export const ActionLine = ({ a }: { a: Action }) => {
 
 /** While she works: ONE quiet line where her text paused (what she is doing right now), and the
  *  calls that wait for the user (deleting a file). Done work goes to the WorkBlock at the end. */
-const calling = (c: { name: string; path: string }) => {
+export const calling = (c: { name: string; path: string }) => {
   const verb = { write_file: "Escrevendo", edit_file: "Editando", delete_file: "Apagando", copy_file: "Copiando", move_file: "Movendo" }[c.name];
   return verb ? `${verb} ${c.path || "um arquivo"}` : "pensando no próximo passo";
 };
@@ -208,7 +208,7 @@ const DiffLines = ({ before, after }: { before: string; after: string }) => {
 
 /** What she did in this answer, in one block at the end, closed until the user opens it:
  *  the files (created / edited / deleted, +/−) and the other tools (searches, phone, PC). */
-export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] }) => {
+export const WorkBlock = ({ msg, actions, bare = false }: { msg: Message; actions: Action[]; bare?: boolean }) => {
   const [open, setOpen] = useState(false);
   const { projects, activeProject } = useApp();
   if (msg.streaming) return null;
@@ -243,6 +243,15 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   const went = files.filter((a) => a.type === "move").length;
   const parts = [made && plural(made, "criado", "criados"), edited && plural(edited, "editado", "editados"), went && plural(went, "movido", "movidos"), gone && plural(gone, "apagado", "apagados")].filter(Boolean);
   const pending = actions.filter((a) => (a.type === "edit" || a.type === "delete") && a.status === "pending");
+  const list = (
+    <>
+      {files.map((a, i) => <FileRow key={key(a)} a={a} d={diffs[i]} start={files.length <= 2} project={nameOf(a)} />)}
+      {others.map((t) => <ToolRow key={t.id} t={t} />)}
+      {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">{runs.some((t) => t.run!.ok && /^(git push|github (repo|secret))/.test(t.run!.command)) ? "Para voltar os arquivos, é só dizer “desfaz isso”. O que foi para o GitHub continua lá." : "Para voltar tudo, é só dizer “desfaz isso”."}</p>}
+    </>
+  );
+  // In the sheet the seal opens (the phone): only the list.
+  if (bare) return <div className="space-y-2 text-[13.5px] text-fg-muted" data-testid={`work-block-list-${msg.id}`}>{list}</div>;
   return (
     <>
     <div className="mt-3 rounded-lg border border-line/70 bg-surface-sunken/40 text-[12.5px]" data-testid={`work-block-${msg.id}`}>
@@ -282,9 +291,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
       )}
       {open && (
         <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
-          {files.map((a, i) => <FileRow key={key(a)} a={a} d={diffs[i]} start={files.length <= 2} project={nameOf(a)} />)}
-          {others.map((t) => <ToolRow key={t.id} t={t} />)}
-          {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">{runs.some((t) => t.run!.ok && /^(git push|github (repo|secret))/.test(t.run!.command)) ? "Para voltar os arquivos, é só dizer “desfaz isso”. O que foi para o GitHub continua lá." : "Para voltar tudo, é só dizer “desfaz isso”."}</p>}
+          {list}
         </div>
       )}
       {pending.map((a) => (

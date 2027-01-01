@@ -36,6 +36,10 @@ interface abre no navegador, ou instalada como app (PWA).
 - **React + TypeScript**, estilos com **Tailwind**, componentes **Radix/shadcn**.
 - Editor de código: **Monaco** (o do VS Code). Caixa de mensagem com markdown ao vivo: **CodeMirror 6**.
 - É **uma interface só** para PC, navegador do celular, app Android e AIO (rota `/assistant`).
+- **No celular** (`components/mobile/`): quatro áreas, Chat, Projetos, Lembretes e Mais. As cores e medidas do desenho
+  ficam em `lm.css` (variáveis `--lm-*`, tiradas do tema em `lib/theme.ts`). A foto da Emma abre o painel dela
+  (`EmmaPanel.tsx`): atividade, aprovações, arquivos, artefatos e personalidade.
+- O botão voltar do Android fecha a folha ou tela aberta: tudo que abre por cima usa `lib/backCloses.ts`.
 - No PC pode ser instalada como app: **PWA** (`public/sw.js`, `manifest.json`).
 
 ### 2. Backend: Python (pasta `backend/`)
@@ -46,6 +50,8 @@ interface abre no navegador, ou instalada como app (PWA).
   |---|---|
   | `routes_chat.py` | conversa com a IA, laço de ferramentas (até 6 rodadas), streaming (SSE) |
   | `prompts.py` | personalidade, modos (Chat/Plan/Build/Workspace), regras |
+  | `panel.py` | o painel da Emma (`/api/panel/*`): atividade, aprovações, artefatos e memórias, lidos dos recibos gravados |
+  | `artifacts.py` | o que uma resposta entrega para abrir e baixar: telas (`show_screen`), páginas e documentos gravados |
   | `tools.py` | ferramentas do Modo Full: web (`web_search`, `web_fetch`) e a lista das do celular |
   | `commands.py` | registro de comandos do AIO (`/comandos`): o que foi pedido, a resposta e o que ela executou |
   | `app_update.py` | "Atualizar o app" (celular): acha o build mais novo no GitHub, lista o que mudou e baixa o APK |

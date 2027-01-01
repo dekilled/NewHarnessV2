@@ -309,7 +309,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     api.get<{ session_id: string; project_id: string | null }[]>("/working").then(({ data }) => {
       if (!data.length) return;
-      if (data[0].project_id !== activeProjectId) setActiveProjectId(data[0].project_id);
+      setActiveProjectId(data[0].project_id);  // (the phone may have left the remembered project by now)
       setActiveSessionId((cur) => cur ?? data[0].session_id);
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps

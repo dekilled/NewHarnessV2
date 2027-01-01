@@ -304,7 +304,7 @@ class TestPreviewTokens:
         # unauth request to /api/pv/{tok}/ should work (TOKEN_PATHS bypasses auth_gate)
         r = requests.get(f"{API}/pv/{tok}/index.html", timeout=15)
         assert r.status_code == 200, r.text
-        assert r.headers.get("content-security-policy", "") == "sandbox allow-scripts allow-forms allow-popups"
+        assert r.headers.get("content-security-policy", "") == "sandbox allow-scripts allow-forms allow-popups allow-modals"
         # css
         r2 = requests.get(f"{API}/pv/{tok}/style.css", timeout=15)
         assert r2.status_code == 200

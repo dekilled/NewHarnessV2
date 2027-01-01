@@ -15,7 +15,12 @@ import { CitationSheet } from "./CitationSheet";
 import { ToolTrail } from "./ToolTrail";
 import { Proofs } from "./Proofs";
 import { ApkButton } from "./ApkButton";
-import { AppButton } from "@/components/app/AppScreen";
+import { ArtifactCards } from "@/components/common/ArtifactCard";
+import { Ic } from "@/components/mobile/Ic";
+import { ReadFiles } from "./ReadFiles";
+import { AskTool } from "./AskCard";
+import { Seal } from "./Seal";
+import { askedFor } from "./ToolTrail";
 import type { Action, BuildInfo, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
@@ -105,7 +110,7 @@ const EditBox = ({ initial, onCancel, onSave }: { initial: string; onCancel: () 
   );
 };
 
-const SpeakButton = ({ msg }: { msg: Message }) => {
+const SpeakButton = ({ msg, big = false }: { msg: Message; big?: boolean }) => {
   const { settings } = useApp();
   const speaking = useSpeaking();
   if (!settings?.voice.server_tts || msg.streaming || !msg.content.trim()) return null;
@@ -115,7 +120,7 @@ const SpeakButton = ({ msg }: { msg: Message }) => {
   return (
     <button data-testid={`speak-btn-${msg.id}`} data-state={mine ? (speaking.loading ? "loading" : "playing") : "idle"} onClick={toggle}
       aria-label={mine ? "Parar leitura" : "Ler em voz alta"} title={mine ? "Parar" : "Ler em voz alta"}
-      className={`w-6 h-6 -my-1 grid place-items-center rounded normal-case ${mine ? "text-brand2-300" : "text-fg-subtle hover:text-fg"}`}>
+      className={`${big ? "w-10 h-11" : "w-6 h-6 -my-1"} grid place-items-center rounded normal-case ${mine ? "text-brand2-300" : "text-fg-subtle hover:text-fg"}`}>
       {mine && speaking.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : mine ? <Square className="w-3 h-3 fill-current" /> : <Volume2 className="w-3.5 h-3.5" />}
     </button>
   );
@@ -193,13 +198,67 @@ export type PlanHandlers = {
   /** Quiet bubbles (fluid conversation on): your message on the right, Emma with her orb; the action
    *  shows only as a small "construindo / planejando", the model in the name's tooltip. */
   quiet?: boolean;
+  /** The phone: no photo by each message, one seal for everything she did, her asks as cards (components/mobile/lm.css). */
+  slim?: boolean;
+  nameOf?: (projectId: string) => string | undefined;
+  /** In the Chat, when all she changed is in one project: the conversation can go to live there. */
+  onGoLive?: (projectId: string) => void;
 };
 
 // Quiet bubbles: what she is doing, said small (nothing while just talking).
 const DOING: Partial<Record<string, string>> = { plan: "planejando", build: "construindo", workspace: "construindo" };
 
+/** One line per file: the last change of each. */
+const lastOf = (list: Action[]) => [...new Map(list.map((a) => [`${a.project_id}/${a.path}`, a])).values()];
+
 /** Her photo by each message; the frame says what this answer is doing. */
 const AnswerAvatar = ({ msg }: { msg: Message }) => <EmmaAvatar state={useAnswerState(msg)} size={36} className="mt-0.5" />;
+
+const MovedCard = ({ name }: { name: string }) => (
+  <div className="lm-mv" data-testid="moved-card"><Ic n="pasta" /><div><b>Esta conversa virou o projeto {name}</b><span>Ela saiu do Chat e agora mora aqui.</span></div></div>
+);
+/** Her text, with the card of the move where it happened. */
+const cutAt = (text: string, after?: string): [string, string] => {
+  const i = after ? text.indexOf(after) : -1;
+  return i < 0 ? ["", text] : [text.slice(0, i + after!.length), text.slice(i + after!.length)];
+};
+const IconBtn = ({ label, onClick, children, testId, disabled }: { label: string; onClick: () => void; children: React.ReactNode; testId: string; disabled?: boolean }) => (
+  <button type="button" data-testid={testId} onClick={onClick} disabled={disabled} aria-label={label} title={label} className="w-10 h-11 grid place-items-center disabled:opacity-40">{children}</button>
+);
+const CopyBtn = ({ msg }: { msg: Message }) => {
+  const [copied, setCopied] = useState(false);
+  return <IconBtn label="Copiar" testId={`copy-btn-${msg.id}`} onClick={async () => { await copyText(msg.content); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="w-4 h-4 text-ok-400" /> : <Copy className="w-4 h-4" />}</IconBtn>;
+};
+/** The phone's row under an answer: the seal first, then the small ones. */
+const SlimBar = ({ msg, turn, actions }: { msg: Message; turn?: TurnActions; actions: Action[] }) => msg.streaming ? null : (
+  <div className="lm-meta" data-testid={`message-bar-${msg.id}`}>
+    <Seal msg={msg} actions={actions} />
+    {msg.interrupted && <span className="px-2" data-testid={`message-interrupted-${msg.id}`}>interrompida</span>}
+    {msg.content && <CopyBtn msg={msg} />}
+    <SpeakButton msg={msg} big />
+    {turn?.onRetry && <button type="button" className="lm-seal n" onClick={turn.onRetry} disabled={turn.busy} data-testid={`retry-btn-${msg.id}`}><RotateCcw className="w-4 h-4" />Tentar de novo</button>}
+    {turn?.onRegenerate && <IconBtn label="Regenerar resposta" testId={`regenerate-btn-${msg.id}`} onClick={turn.onRegenerate} disabled={turn.busy}><RefreshCw className="w-4 h-4" /></IconBtn>}
+    <span className="ml-auto pr-1" data-testid={`message-time-${msg.id}`}>{when(msg.created_at)}</span>
+  </div>
+);
+/** What he said; a tap shows the time, copy and edit. */
+const SlimMine = ({ msg, turn }: { msg: Message; turn?: TurnActions }) => {
+  const [editing, setEditing] = useState(false);
+  const [more, setMore] = useState(false);
+  if (editing && turn?.onEdit) return <EditBox initial={msg.content} onCancel={() => setEditing(false)} onSave={(t) => { setEditing(false); turn.onEdit!(t); }} />;
+  return (
+    <div data-testid={`chat-message-user-${msg.id}`}>
+      {!!msg.attachments?.length && <div className="flex justify-end mt-3"><Attachments ids={msg.attachments} /></div>}
+      {msg.content && <div className="lm-me" onClick={() => !window.getSelection()?.toString() && setMore(!more)}><Markdown>{hardBreaks(msg.content)}</Markdown></div>}
+      {more && (
+        <div className="lm-meta justify-end -mt-3">
+          <span className="px-2">{when(msg.created_at)}</span><CopyBtn msg={msg} />
+          {turn?.onEdit && <IconBtn label="Editar e reenviar" testId={`edit-btn-${msg.id}`} onClick={() => setEditing(true)} disabled={turn.busy}><Pencil className="w-4 h-4" /></IconBtn>}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
   const [editing, setEditing] = useState(false);
@@ -225,6 +284,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       </div>
     );
   }
+  if (msg.role === "user" && plan?.slim) return <SlimMine msg={msg} turn={turn} />;
   if (msg.role === "user" && plan?.quiet) {
     return (
       <div className="group rise flex flex-col items-end" data-testid={`chat-message-user-${msg.id}`}>
@@ -270,15 +330,19 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   // The card of questions (ASK block) shows as a card once the answer is done; while it streams, a hint.
   const asking = !!msg.streaming && /<<<HARNESS:ASK>>>/.test(msg.content);
   const planning = !!msg.streaming && /<<<HARNESS:PLAN>>>/.test(msg.content);
-  const parts = split(msg.content.replace(/<<<HARNESS:(ASK|PLAN|PLANNER|OFFER)>>>[\s\S]*?(<<<END>>>|$)/g, ""));
+  const said = msg.content.replace(/<<<HARNESS:(ASK|PLAN|PLANNER|OFFER)>>>[\s\S]*?(<<<END>>>|$)/g, "");
+  const parts = split(said);
   // A build of an approved plan: its files are in the build card, not one card each.
   const inBuild = (a: Action) => !!msg.build && (a.type === "edit" || a.type === "delete") && msg.build.applied.includes(a.path);
+  const slim = !!plan?.slim;
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
+  const touched = new Set(msgActions.filter((a) => a.status === "executed" && a.type !== "command" && a.type !== "run").map((a) => a.project_id));
+  const liveIn = plan?.onGoLive && turn && !msg.streaming && touched.size === 1 ? [...touched][0] : "";
   return (
-    <div className={plan?.quiet ? "group rise flex gap-3" : "group rise pl-4 border-l-2"} style={plan?.quiet ? undefined : { borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
-      {plan?.quiet && <AnswerAvatar msg={msg} />}
-      <div className={plan?.quiet ? "flex-1 min-w-0" : "contents"}>
-      {plan?.quiet ? (
+    <div className={slim ? "lm-em" : plan?.quiet ? "group rise flex gap-3" : "group rise pl-4 border-l-2"} style={plan?.quiet ? undefined : { borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
+      {plan?.quiet && !slim && <AnswerAvatar msg={msg} />}
+      <div className={slim ? "" : plan?.quiet ? "flex-1 min-w-0" : "contents"}>
+      {slim ? null : plan?.quiet ? (
         <div className="flex items-center gap-2 text-[12px] text-fg-muted mb-1 min-h-[24px]">
           <span className="font-semibold text-fg-soft" title={msg.model ? `${msg.task} · ${msg.model}` : undefined} data-testid={`message-author-${msg.id}`}>Emma</span>
           {DOING[msg.mode] && (
@@ -311,9 +375,13 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       )}
       <Attachments ids={msg.attachments} />
       {!plan?.quiet && <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />}
-      <div className={msg.streaming && !msg.content ? "caret text-fg-subtle text-sm" : ""}>
+      <div className={msg.streaming && !msg.content && !slim ? "caret text-fg-subtle text-sm" : ""}>
         {parts.map((p, i) => {
-          if (p.kind === "text") return <Markdown key={i}>{p.text}</Markdown>;
+          if (p.kind === "text") {
+            if (!msg.moved || i) return <Markdown key={i}>{p.text}</Markdown>;
+            const [before, rest] = cutAt(p.text, msg.moved.after);
+            return <div key={i}>{before.trim() && <Markdown>{before}</Markdown>}<MovedCard name={msg.moved.name} />{rest.trim() && <Markdown>{rest}</Markdown>}</div>;
+          }
           if (p.kind === "partial")
             return (
               <div key={i} className="my-2 flex items-center gap-2 rounded-md border border-warn-500/30 bg-warn-500/5 px-3 py-2 text-xs text-warn-300">
@@ -333,8 +401,9 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         })}
         {planning && <div className="my-2 inline-flex items-center gap-2 text-xs text-ok-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> montando o plano…</div>}
         {asking && <div className="my-2 inline-flex items-center gap-2 text-xs" style={{ color: look.hex }}><Loader2 className="w-3.5 h-3.5 animate-spin" /> preparando as perguntas…</div>}
-        {msg.streaming && msg.content && !(plan?.quiet && (msg.tools?.some((t) => t.status === "running") || (!!msg.tools?.length && msg.paused_at === msg.content.length))) && <span className="caret" />}
-        {plan?.quiet && <WorkingLine msg={msg} sessionId={sessionId ?? null} />}
+        {msg.moved && !said.trim() && <MovedCard name={msg.moved.name} />}
+        {msg.streaming && !slim && msg.content && !(plan?.quiet && (msg.tools?.some((t) => t.status === "running") || (!!msg.tools?.length && msg.paused_at === msg.content.length))) && <span className="caret" />}
+        {plan?.quiet && !slim && <WorkingLine msg={msg} sessionId={sessionId ?? null} />}
       </div>
       {msg.offer && !msg.streaming && plan?.fluid && (
         // Her offer, said small: "vai" in the box does the same as the button.
@@ -355,10 +424,16 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> <span className="min-w-0">{msg.check.join(" ")}</span>
         </div>
       )}
-      {plan?.quiet && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
-      {msg.app && !msg.streaming && <div><AppButton app={msg.app} /></div>}
+      {plan?.quiet && !slim && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
+      <ArtifactCards msg={msg} name={plan?.nameOf ?? (() => undefined)} />
+      {slim && !msg.streaming && <ReadFiles files={lastOf(msgActions)} />}
       {msg.apk && !msg.streaming && <ApkButton apk={msg.apk} />}
-      <Proofs msg={msg} />
+      {slim && liveIn && <button type="button" className="lm-bt g my-2" onClick={() => plan!.onGoLive!(liveIn)} data-testid="go-live"><Ic n="pasta" />Continuar no projeto {plan!.nameOf?.(liveIn)}</button>}
+      {slim && (msg.tools ?? []).filter((t) => t.asked && t.status !== "confirm").map((t) => (
+        <div key={t.id} className={`lm-done ${t.status === "denied" ? "n" : ""}`} data-testid="asked-line"><Ic n={t.status === "denied" ? "x" : "ok"} /><span>{t.status === "denied" ? "Negado" : "Permitido"} por você: {askedFor(t).join(": ")}</span></div>
+      ))}
+      {slim && (msg.tools ?? []).filter((t) => t.status === "confirm").map((t) => <AskTool key={t.id} t={t} sessionId={sessionId ?? null} />)}
+      {!slim && <Proofs msg={msg} />}
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}
@@ -385,7 +460,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           ))}
         </div>
       )}
-      <MessageBar msg={msg} turn={turn} />
+      {slim ? <SlimBar msg={msg} turn={turn} actions={msgActions} /> : <MessageBar msg={msg} turn={turn} />}
       {!msg.streaming && msg.skill_id && <ChainButton skillId={msg.skill_id} output={msg.content} msgId={msg.id} />}
       {cite !== null && msg.citations?.[cite] && <CitationSheet c={msg.citations[cite]} index={cite} onClose={() => setCite(null)} />}
       {saving && projectId && <SaveDecisionDialog content={msg.content} projectId={projectId} onClose={() => setSaving(false)} />}

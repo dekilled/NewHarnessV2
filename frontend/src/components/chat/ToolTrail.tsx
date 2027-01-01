@@ -33,6 +33,7 @@ const DOING: Record<string, string> = {
 const ASKS: Record<string, string> = {
   run_command: "A Emma quer rodar:", run_app: "A Emma quer abrir o app:", git_commit: "A Emma quer fazer um commit:", git_branch: "A Emma quer trocar de ramo:",
   git_pull: "A Emma quer trazer do GitHub:", git_push: "A Emma quer enviar ao GitHub:", github_repo: "A Emma quer um repositório no GitHub:",
+  delete_file: "A Emma quer apagar um arquivo:", create_project: "A Emma quer criar um projeto:", open_app: "A Emma quer abrir um aplicativo:", open_link: "A Emma quer abrir um link:",
   github_secret: "A Emma quer criar um segredo no GitHub:", github_build: "A Emma quer iniciar um build no GitHub:",
 };
 // While a tool runs: what it is doing right now.
@@ -65,7 +66,8 @@ export const running = (t: ToolUse) => {
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");
 const argsPreview = (t: ToolUse) => {
   const a = t.args;
-  if (ASKS[t.name]) return t.confirm?.shown || String(a.comando ?? a.nome ?? "");
+  if (ASKS[t.name] && t.name !== "delete_file") return t.confirm?.shown || String(a.comando ?? a.nome ?? a.name ?? a.url ?? "");
+  if (t.name === "delete_file") return `${pathOf(t)}${a.projeto ? ` (projeto ${a.projeto})` : ""}`;
   switch (t.name) {
     case "web_search": return `"${a.query ?? ""}"`;
     case "web_fetch": case "open_link": return String(a.url ?? "");
@@ -74,7 +76,6 @@ const argsPreview = (t: ToolUse) => {
     case "copy_file": case "move_file": return `${a.de ?? ""} → ${a.para ?? ""}`;
     case "pc_lock": return "bloquear a tela do computador";
     case "read_file": case "write_file": case "edit_file": return pathOf(t);
-    case "delete_file": return `apagar ${pathOf(t)}${a.projeto ? ` do projeto ${a.projeto}` : ""}`;
     case "create_project": return `criar o projeto ${a.nome ?? ""}`;
     case "list_projects": return "os projetos";
     case "list_files": return String(a.pasta || "o projeto");
@@ -86,6 +87,15 @@ const argsPreview = (t: ToolUse) => {
     case "light_schedule": return `${a.on ? "acender" : "apagar"} ${a.device || "a luz"} ${a.minutes ? `em ${a.minutes} min` : a.when ? `às ${String(a.when).slice(11, 16)}` : ""}`;
     default: return JSON.stringify(a);
   }
+};
+
+/** What she asks for, in his words, and the exact thing. */
+export const asksFor = (t: ToolUse) => ({ title: ASKS[t.name]?.replace(/:$/, "") ?? `A Emma quer usar: ${t.confirm?.label ?? t.name}`, code: argsPreview(t) });
+
+/** The same, after he answered: "apagar um arquivo: receitas.json". */
+export const askedFor = (t: ToolUse) => {
+  const { title, code } = asksFor({ ...t, confirm: t.confirm ?? { label: t.asked?.label ?? t.name, reason: "", shown: t.asked?.shown } });
+  return [title.replace(/^A Emma quer (usar: )?/, ""), code];
 };
 
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remindersChanged } from "@/lib/reminders";
 import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
@@ -23,12 +23,31 @@ import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
 import { FluidAsk } from "./FluidAsk";
 import { FluidApproval } from "./FluidApproval";
+import { AskAction } from "./AskCard";
+import { calling } from "./FluidFlow";
+import { running } from "./ToolTrail";
+import { EmmaAvatar, useAnswerState } from "@/components/common/EmmaAvatar";
+import { setEmmaNow } from "@/lib/emmaNow";
+import { conversationMoved } from "@/lib/moved";
 import { onSeedChat, takeSeed } from "@/lib/seed";
 import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
-export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, refreshProjects, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+const NOTHING: Message = { id: "", role: "assistant", content: "", mode: "chat" };
+/** What the pill says while she answers: the tool running, the file being written, or what is left to say. */
+const doing = (m: Message): string => {
+  const t = [...(m.tools ?? [])].reverse();
+  if (t.some((x) => x.status === "confirm")) return "Esperando você responder";
+  const now = t.find((x) => x.status === "running");
+  if (now) return running(now).replace(/…$/, "");
+  const between = m.paused_at === m.content.length;
+  if (m.calling && between) return calling(m.calling).replace(/^p/, "P");
+  return m.content.length > (m.paused_at || 0) ? "Escrevendo" : t.length ? "Pensando no próximo passo" : "Pensando";
+};
+
+/** slim: the phone's drawing (MobileShell has her photo and name on top). empty: what a new conversation shows there. */
+export const ChatView = ({ compact = false, slim = false, empty }: { compact?: boolean; slim?: boolean; empty?: ReactNode }) => {
+  const { activeSessionId, setActiveSessionId, activeProject, setActiveProjectId, projects, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, refreshProjects, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -205,6 +224,16 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           const t = ev.tool;
           runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) =>
             api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
+        }
+        else if (ev.type === "moved") {
+          // She made a project out of this conversation: it goes to live there, and the screen goes along.
+          patchTmp((x) => ({ ...x, moved: { project_id: ev.project_id, name: ev.name, after: ev.after } }));
+          refreshProjects().then(() => {
+            if (left()) return;
+            setActiveProjectId(ev.project_id);
+            setActiveSessionId(sid);
+            conversationMoved();
+          });
         }
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           if (ev.type === "tool_end" && ev.tool.status === "ok") {
@@ -506,7 +535,20 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     if (chat) goTo("chat", chat);
     return send(text, { attachments, mode: "chat", mode_id: chat });
   };
-  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref }), [plan, fluid, fluidPref]);
+  // "Continuar no projeto": from the Chat she worked on a project that already existed.
+  const goLive = useCallback(async (pid: string) => {
+    try {
+      await api.patch(`/sessions/${activeSessionId}`, { project_id: pid });
+      const sid = activeSessionId;
+      setActiveProjectId(pid);
+      setActiveSessionId(sid);
+      conversationMoved();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }, [activeSessionId, setActiveProjectId, setActiveSessionId]);
+  const inChat = !activeProject;
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref || slim, slim, nameOf: (pid) => projects.find((p) => p.id === pid)?.name, onGoLive: slim && inChat ? goLive : undefined }), [plan, fluid, fluidPref, slim, projects, goLive, inChat]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
   useEffect(() => {
     const waiting = takeSeed();
@@ -561,6 +603,35 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const answerTurn = after && { busy, onRegenerate: after.error ? undefined : () => resend(), onRetry: after.error ? () => resend() : undefined };
 
   const m = look;
+  // Her photo is on top of the phone's screen: it shows what the newest answer is doing.
+  const newest = messages[messages.length - 1];
+  const answerState = useAnswerState(newest?.role === "assistant" ? newest : NOTHING);
+  const state = !busy && waiting.length ? "waiting" : answerState;
+  const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : "";
+  useEffect(() => { if (slim) setEmmaNow({ state, label }); }, [slim, state, label]);
+  useEffect(() => () => { if (slim) setEmmaNow(null); }, [slim]);
+  const composer = <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
+  const list = messages.map((msg, i) => (
+    <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
+      <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
+        sessionId={activeSessionId} recipes={actionDefs} plan={planView}
+        turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
+    </div>
+  ));
+  if (slim) {
+    return (
+      <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
+        <div className="lm-body" data-testid="chat-messages">
+          {!messages.length && !busy ? empty : list}
+          {!ask && !busy && waiting.length > 0 && <AskAction key={waiting[0].id} a={waiting[0]} project={activeProject ? undefined : projects.find((p) => p.id === waiting[0].project_id)?.name} onDone={(a) => { onAction(a); bumpActions(); }} />}
+          <div ref={endRef} />
+        </div>
+        {busy && <div className="lm-pill" data-testid="working-pill"><EmmaAvatar size={34} state={state} /><span className="t" data-testid="working-line">{label}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
+        {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
+        {composer}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
       <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-line/80">
@@ -593,13 +664,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           compact ? <div className="text-xs text-fg-subtle">{fluid ? "O arquivo aberto vai junto em cada mensagem. É só conversar, e pedir quando quiser mexer: “constrói”, “muda esse botão”, “desfaz isso”." : "As ações do modo, aqui do lado do editor: o arquivo aberto vai junto em cada mensagem."}</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
-            {messages.map((msg, i) => (
-              <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
-                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
-                  sessionId={activeSessionId} recipes={actionDefs} plan={planView}
-                  turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
-              </div>
-            ))}
+            {list}
             <div ref={endRef} />
           </div>
         )}
@@ -608,7 +673,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         <div className="max-w-3xl mx-auto">
             {!ask && !busy && waiting.length > 0 && <FluidApproval key={waiting[0].id} action={waiting[0]} index={0} total={waiting.length} onDone={onAction} />}
             {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
-            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            {composer}
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

@@ -88,7 +88,7 @@ export const errMsg = (e: any): string => {
   return e?.message || "Erro inesperado";
 };
 
-export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "calling" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "tool_progress" | "app_open" | "rewrite"; [k: string]: any };
+export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "calling" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "tool_progress" | "app_open" | "rewrite" | "moved"; [k: string]: any };
 
 export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void, signal?: AbortSignal) {
   return readStream(() => fetch(`${API}/sessions/${sid}/chat`, {

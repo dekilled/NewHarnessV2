@@ -10,6 +10,7 @@ import { useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { useFluid } from "@/lib/fluid";
 import { useLook } from "@/lib/modeLook";
 import { useMobileChrome } from "@/components/mobile/MobileChrome";
+import { Ic } from "@/components/mobile/Ic";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
@@ -32,7 +33,7 @@ const ComposerHandle = () => {
   const items = useSwitchItems(false);
   const fluid = useFluid();
   const start = useRef<{ x: number; y: number } | null>(null);
-  if (!chrome) return null;
+  if (!chrome?.handle) return null;
   const available = items.filter((x) => !x.locked);
   const cycle = (dir: 1 | -1) => {
     const cur = mode === "workspace" ? "workspace" : modeId;
@@ -167,9 +168,11 @@ type ComposerProps = {
   seed?: { text: string; n: number };
   /** A narrow panel (the Workspace's chat on the PC): fewer labels. */
   compact?: boolean;
+  /** The phone's box (components/mobile/lm.css): one line with +, the text and one round button; Parar is in the pill above. */
+  slim?: boolean;
 };
 
-export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, file, onDropFile, seed, compact = false, pen }: ComposerProps) => {
+export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, file, onDropFile, seed, compact = false, slim = false, pen }: ComposerProps) => {
   const { mode: chosen, activeProject, skills, settings, projectMode, recipes, wsAction } = useApp();
   // In the Workspace its chat's action decides (Planner plans there too).
   const mode = chosen === "workspace" ? recipes.find((r) => r.key === wsAction)?.engine ?? "workspace" : chosen;
@@ -258,12 +261,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
     setImages([]);
   };
 
-  return (
-    <div className="p-3 pt-2">
-      <ComposerHandle />
-      <div className="rounded-lg border bg-surface-sunken/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
-        {file && (
-          <div className="px-3 pt-2.5">
+  const fileChip = file && (
+    <div className="px-3 pt-2.5">
             <span className="inline-flex items-center gap-1.5 max-w-full h-7 pl-2 pr-1 rounded-md text-xs border" data-testid="composer-active-file" title={file}
               style={{ borderColor: `${m.hex}55`, background: `${m.hex}12`, color: m.hex }}>
               <FileText className="w-3.5 h-3.5 shrink-0" />
@@ -276,8 +275,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
               ) : <span className="w-1" />}
             </span>
           </div>
-        )}
-        {images.length > 0 && (
+  );
+  const pending = images.length > 0 && (
           <div className="flex gap-2 px-3 pt-3 overflow-x-auto" data-testid="composer-attachments">
             {images.map((i) => !i.preview ? (
               <FileChip key={i.key} name={i.name} size={i.size} type={i.type} busy={!i.id && !i.failed} failed={i.failed} onRemove={() => removeImage(i.key)} testId="composer-file-chip" />
@@ -289,7 +288,76 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
               </div>
             ))}
           </div>
-        )}
+  );
+  const pickers = (
+    <>
+          <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
+            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+    </>
+  );
+  const skillSheets = (
+    <>
+      {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
+      <Sheet open={sheet} onOpenChange={setSheet}>
+        <SheetContent side="bottom" className="bg-tone-panel border-line rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
+          <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
+          <div className="mt-2">
+            {skills.map((s) => (
+              <button key={s.id} data-testid={`composer-skill-sheet-${s.id}`} onClick={() => { setSheet(false); setSkill(s); }} className="w-full flex items-center gap-3 px-2 min-h-[48px] rounded-lg text-left text-sm text-fg active:bg-surface-raised">
+                <SkillIcon name={s.icon} className={`w-4 h-4 ${MODES[s.mode]?.text}`} />
+                <span className="truncate">{s.name}</span>
+                <span className={`ml-auto text-[10px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
+              </button>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+  if (slim) {
+    const canTalk = voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && !!settings?.voice.server_stt);
+    const mic = canTalk && (rec.state !== "idle" || (!text.trim() && !images.length && !imageMode));
+    const item = "gap-3 min-h-[46px] text-[15px] focus:bg-surface-raised";
+    return (
+      <div className="lm-cp" data-testid="composer-slim">
+        <ComposerHandle />
+        {fileChip}
+        {pending}
+        {imageMode && canGenerate && <div className="px-3 pt-2 flex items-center gap-2 text-[13px]" style={{ color: "var(--lm-vio)" }}><ImagePlus className="w-4 h-4" /> Gerar imagem <button onClick={() => setImageMode(false)} className="w-9 h-9 grid place-items-center" aria-label="Sair de gerar imagem"><X className="w-4 h-4" /></button></div>}
+        {pickers}
+        <div className="row">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><button className="k" aria-label="Adicionar" data-testid="composer-plus-btn"><Ic n="plus" /></button></DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" sideOffset={10} className="w-60 rounded-2xl bg-tone-panel border-line text-fg p-1.5" data-testid="composer-plus-menu">
+              {TOUCH && <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className={item}><Camera className="w-5 h-5" /> Câmera</DropdownMenuItem>}
+              <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className={item}><Paperclip className="w-5 h-5" /> Foto ou arquivo</DropdownMenuItem>
+              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className={item}><Sparkles className="w-5 h-5" /> Skills</DropdownMenuItem>
+              {canGenerate && <DropdownMenuItem data-testid="composer-image-mode-btn" onSelect={() => setImageMode(true)} className={item}><ImagePlus className="w-5 h-5" /> Gerar imagem</DropdownMenuItem>}
+              {activeProject && <DropdownMenuItem data-testid="composer-rag-toggle" onSelect={() => setUseRag(!useRag)} className={item}><Database className="w-5 h-5" /> Busca no projeto: {useRag ? "ligada" : "desligada"}</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="in">
+            <ComposerInput inputRef={input} value={text} onChange={setText} onSubmit={submit} onPaste={onPaste} placeholder={imageMode && canGenerate ? "Descreva a imagem…" : activeProject ? "Fale do projeto…" : "Mensagem pra Emma…"} />
+          </div>
+          {mic ? (
+            <button className={`k s ${rec.state === "recording" ? "rec" : ""}`} onClick={toggleMic} disabled={rec.state === "transcribing"} data-testid="composer-mic-btn" data-state={rec.state} aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"}>
+              {rec.state === "transcribing" ? <Loader2 className="animate-spin" /> : rec.state === "recording" ? <Square className="fill-current !w-4 !h-4" /> : <Mic />}
+            </button>
+          ) : <button className="k s disabled:opacity-60" onClick={submit} disabled={!canSend} data-testid="chat-send-btn" aria-label="Enviar"><Ic n="up" /></button>}
+        </div>
+        {skillSheets}
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-3 pt-2">
+      <ComposerHandle />
+      <div className="rounded-lg border bg-surface-sunken/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
+        {fileChip}
+        {pending}
         <ComposerInput
           inputRef={input}
           value={text}
@@ -302,10 +370,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             : mode === "build" || mode === "workspace" ? "Peça uma mudança — ela segue o plano aprovado…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
-          <input ref={picker} type="file" accept={DOC_ACCEPT} multiple className="hidden" data-testid="composer-file-input"
-            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
-          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="composer-camera-input"
-            onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          {pickers}
           {isMobile || compact ? (
             // Small screens and the Workspace's narrow chat: one + menu for camera, attachments and skills
             <DropdownMenu>
@@ -398,21 +463,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
           )}
         </div>
       </div>
-      {skill && <SkillRunDialog skill={skill} onClose={() => setSkill(null)} />}
-      <Sheet open={sheet} onOpenChange={setSheet}>
-        <SheetContent side="bottom" className="bg-tone-panel border-line rounded-t-2xl max-h-[70dvh] overflow-y-auto" data-testid="composer-skills-sheet">
-          <SheetHeader><SheetTitle className="font-display text-left">Skills</SheetTitle></SheetHeader>
-          <div className="mt-2">
-            {skills.map((s) => (
-              <button key={s.id} data-testid={`composer-skill-sheet-${s.id}`} onClick={() => { setSheet(false); setSkill(s); }} className="w-full flex items-center gap-3 px-2 min-h-[48px] rounded-lg text-left text-sm text-fg active:bg-surface-raised">
-                <SkillIcon name={s.icon} className={`w-4 h-4 ${MODES[s.mode]?.text}`} />
-                <span className="truncate">{s.name}</span>
-                <span className={`ml-auto text-[10px] uppercase ${MODES[s.mode]?.text}`}>{MODES[s.mode]?.label}</span>
-              </button>
-            ))}
-          </div>
-        </SheetContent>
-      </Sheet>
+      {skillSheets}
     </div>
   );
 };

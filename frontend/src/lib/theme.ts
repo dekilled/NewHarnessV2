@@ -261,6 +261,20 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+// The phone's layout (components/mobile/lm.css): the colors he approved, for the default tone. Another tone keeps
+// each one's lightness and swaps its hue, as with the rest of the app.
+const LOOK: Record<string, string> = {
+  bg: "#070d1d", glow: "#1a1b47", glow2: "#241c5c", deep: "#060b19", sheet: "#0d1630", sunk: "#080f22", card: "#0e1830", card2: "#141f38",
+  line0: "#16233f", line: "#1f2d50", line2: "#2f426f", dash: "#33477a", ink: "#eef2ff", text: "#e6ecfb", soft: "#c5d1ea", icon: "#dbe6ff", mut: "#93a4c3", faint: "#8394b6", dim: "#7183a6",
+  me: "#1d2c57", seg: "#121c36", "seg-on": "#2c3d6e", pill: "#131f3d", "pill-line": "#2a3d6b", "pill-bt": "#2b3c69", box: "#101a31", nav: "#090f20",
+};
+const lookVars = (t: Theme) => {
+  const tone = toneOf(t.tone);
+  const mine = /^#[0-9a-f]{6}$/i.test(t.colors.primary) && t.colors.primary.toLowerCase() !== "#6366f1" ? hexRgb(t.colors.primary) : null;
+  const accent = mine ? { vio: rgbHex(mix(mine, 255, 0.25)), vio2: rgbHex(mix(mine, 0, 0.15)), send: rgbHex(mine) } : { vio: "#a78bfa", vio2: "#7c3aed", send: "#8b7cf6" };
+  return [...Object.entries(LOOK).map(([k, v]) => [k, rgbHex(retint(hexRgb(v), tone))]), ...Object.entries(accent)].map(([k, v]) => `--lm-${k}:${v};`).join("");
+};
+
 function styleEl(): HTMLStyleElement {
   let s = document.getElementById("harness-theme") as HTMLStyleElement | null;
   if (!s) {
@@ -324,6 +338,7 @@ export function applyTheme(t: Theme) {
 --hns-primary:${t.colors.primary};--hns-secondary:${t.colors.secondary};--hns-tertiary:${t.colors.tertiary};
 --hns-highlight:${t.colors.highlight};--hns-title:${toneText(t.colors.title, "#f1f5f9", "--slate-100")};--hns-subtitle:${toneText(t.colors.subtitle, "#94a3b8", "--slate-400")};
 ${vars}
+${lookVars(t)}
 ${accentVars(t.colors)}
 ${/^#[0-9a-f]{6}$/i.test(t.colors.subtitle) && t.colors.subtitle.toLowerCase() !== "#94a3b8" ? `--fg-muted:${hexRgb(t.colors.subtitle).join(" ")};` : ""}
 --hns-app-bg:${hasImg ? "transparent" : `rgb(${BASE.app})`};
@@ -336,6 +351,8 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};}
 [data-testid="chat-messages"] .md{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
+[data-testid="mobile-shell"] [data-testid="chat-messages"] .md{font-size:calc(16px * ${t.font.chat ?? 1})!important;}
+[data-testid="mobile-shell"].lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
 [data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
 @media(max-width:767px){[data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(16px * ${t.font.chat ?? 1})!important;}}
 ${surfaceCss('[data-testid="top-bar"]', BASE.header, t.surfaces.header, true)}
