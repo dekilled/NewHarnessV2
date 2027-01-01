@@ -88,19 +88,28 @@ export const errMsg = (e: any): string => {
   return e?.message || "Erro inesperado";
 };
 
-export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "rewrite"; [k: string]: any };
+export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "tool_progress" | "rewrite"; [k: string]: any };
 
 export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void, signal?: AbortSignal) {
-  const send = () => fetch(`${API}/sessions/${sid}/chat`, {
+  return readStream(() => fetch(`${API}/sessions/${sid}/chat`, {
     method: "POST",
     signal,
     credentials: "include",
     headers: { "Content-Type": "application/json", ...authHeader() },
     body: JSON.stringify(body),
-  });
+  }), onEvent);
+}
+
+/** The answer being made right now in a conversation, from its start (the page came back: screen off, reload,
+ *  another conversation in between). false: there is none. */
+export const followLive = (sid: string, onEvent: (ev: StreamEvent) => void, signal?: AbortSignal) =>
+  readStream(() => fetch(`${API}/sessions/${sid}/live`, { signal, credentials: "include", headers: authHeader() }), onEvent);
+
+async function readStream(send: () => Promise<Response>, onEvent: (ev: StreamEvent) => void): Promise<boolean> {
   let res = await send();
   if (res.status === 401 && (await tryRefresh())) res = await send();
   if (res.status === 401) window.dispatchEvent(new Event("harness:unauthorized"));
+  if (res.status === 204) return false;
   if (!res.ok || !res.body) {
     let detail = "";
     try {
@@ -122,6 +131,7 @@ export async function streamChat(sid: string, body: object, onEvent: (ev: Stream
       if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)));
     }
   }
+  return true;
 }
 
 const LANGS: Record<string, string> = {

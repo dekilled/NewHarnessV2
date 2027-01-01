@@ -134,7 +134,10 @@ export interface ToolUse {
   status: "running" | "confirm" | "ok" | "error" | "denied";
   summary: string;
   sources?: { title: string; url: string }[];
-  confirm?: { label: string; reason: string };
+  confirm?: { label: string; reason: string; always?: boolean; danger?: boolean; shown?: string };
+  line?: string; // a command running now: the last line it printed
+  /** A command's receipt (backend shell_tools.py). */
+  run?: { command: string; kinds: string[]; ok: boolean; exit: number | null; ms: number; changed: boolean; output: string };
   check?: boolean; // only confirm it can run now (the page runs it after the answer)
   deferred?: boolean; // confirmed; runs right after the answer
 }

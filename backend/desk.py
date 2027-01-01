@@ -16,11 +16,13 @@ from typing import Optional
 from fastapi import BackgroundTasks, HTTPException
 
 import file_tools
+import modes
 import project_tools
+import shell_tools
 import workspace_runtime as wr
 from core import Project, db, oid
 from terminal_log import CURRENT_PROJECT
-from tools import REGISTRY, Outcome, Tool
+from tools import REGISTRY, Ask, Outcome, Tool
 
 NAMES = ("list_projects", "create_project")
 MAX_NAMED = 40  # projects named in the system prompt; list_projects has them all
@@ -28,10 +30,9 @@ MAX_NAMED = 40  # projects named in the system prompt; list_projects has them al
 RULES = """PROJETOS E ARQUIVOS, DAQUI DO CHAT: cada projeto é uma pasta. Daqui você lê qualquer projeto e muda os arquivos dele, com as mesmas ferramentas de dentro do projeto. Não existe outro modo nem outra tela para isso: nunca mande o usuário trocar de modo ou abrir o projeto para você trabalhar.
 - Diga o projeto em "projeto" (nome ou pasta) e o caminho a partir da raiz dele. Sem "projeto", vale o que já está em uso nesta conversa.
 - Qual projeto: o que ele disse ou o que a conversa deixa claro. Se dois servirem mesmo, pergunte em uma frase. Tudo o que você grava fica dentro da pasta de um projeto.
-- Algo novo para guardar que não é de nenhum projeto (um app, uma história, anotações): crie um com create_project, nome curto, grave lá e conte o nome. Se ele só quer ler aqui (uma ideia, um texto curto, uma explicação), responda na conversa, sem criar nada.
-- Terminal não funciona daqui: nunca diga que rodou ou testou."""
+- Algo novo para guardar que não é de nenhum projeto (um app, uma história, anotações): crie um com create_project, nome curto, grave lá e conte o nome. Se ele só quer ler aqui (uma ideia, um texto curto, uma explicação), responda na conversa, sem criar nada."""
 OBSERVE_RULES = """PROJETOS E ARQUIVOS, DAQUI DO CHAT: cada projeto é uma pasta. Daqui você lê qualquer projeto com as ferramentas; diga qual em "projeto" (nome ou pasta). Não existe outro modo para isso: nunca mande o usuário trocar de modo.
-- Terminal não funciona daqui: nunca diga que rodou ou testou."""
+- Neste perfil você não roda comandos: nunca diga que rodou ou testou."""
 OBSERVE_PATH = 'Daqui do Chat, comece o path da proposta pela pasta do projeto: path="pasta-do-projeto/caminho/relativo.ext".'
 
 
@@ -46,6 +47,7 @@ class Desk:
     def __init__(self, projects: list[Project], sid: str, done: list[dict], editing: list[str], editing_in: Optional[str]):
         self.projects, self.sid, self.done = projects, sid, done
         self.editing, self.editing_in = editing, editing_in
+        self.text = ""  # his message
         self.focus: Optional[Project] = None
         self.named = False            # the message itself says which project
         self.created: list[str] = []  # projects made in this answer
@@ -56,6 +58,7 @@ class Desk:
     async def open(cls, session, text: str, done: list[dict], editing: list[str], editing_in: Optional[str]) -> "Desk":
         docs = await db.projects.find().sort("created_at", 1).to_list(500)
         desk = cls([Project.from_mongo(d) for d in docs], session.id, done, editing, editing_in)
+        desk.text = text
         desk.focus = desk.mentioned(text)
         desk.named = bool(desk.focus)
         desk.focus = desk.focus or next((p for p in desk.projects if p.id == session.work_project), None)
@@ -110,7 +113,7 @@ class Desk:
         """Where a "arquivo:linha" of hers may be."""
         return [p.folder for p in self.used or ([self.focus] if self.focus else [])]
 
-    def tools(self, cfg, writes: bool) -> list[Tool]:
+    def tools(self, cfg, writes: bool, profile: str = "build") -> list[Tool]:
         from tools import permission
         base = [REGISTRY[n] for n in project_tools.READ_TOOLS if permission(cfg, n) != "off"]
         out = [self._tool(t) for t in base]
@@ -118,6 +121,8 @@ class Desk:
         if writes:
             shape = Project(name="", folder="x")  # only for the names and parameters; each call makes its own
             out += [self._tool(t) for t in file_tools.make(shape, self.sid, [], {})]
+            self.profile = profile
+            out.append(self._tool(shell_tools.make(shape, self.sid, [], profile)[0]))
             out.append(Tool("create_project", "Criar projeto", "Cria um projeto novo, com uma pasta própria e vazia. Só para algo novo que não é de nenhum projeto que já existe.",
                             {"type": "object", "properties": {"nome": {"type": "string", "description": "Nome curto, ex.: Loja de bolos"},
                                                               "descricao": {"type": "string", "description": "O que é, em uma frase"}}, "required": ["nome"]}, self._create, risk="act"))
@@ -138,14 +143,33 @@ class Desk:
                 tool = t
                 if t.name in file_tools.NAMES:
                     editing = self.editing if self.editing_in == p.id else []
-                    tool = next(x for x in file_tools.make(p, self.sid, self.done, seen, editing) if x.name == t.name)
+                    tool = next(x for x in file_tools.make(p, self.sid, self.done, seen, editing, self.text) if x.name == t.name)
+                if t.name in shell_tools.NAMES:
+                    tool = self._shell(p)
                 o = await tool.run(args)
             except HTTPException as e:
                 return Outcome(f"Erro: {e.detail}.", str(e.detail), status="error")
-            if o.status == "ok":
+            if o.status == "ok" or o.run:
                 await self.use(p)
             return replace(o, content=f"[projeto {p.name}] {o.content}", summary=f"{o.summary} · {p.name}")
-        return replace(t, params=params, run=run)
+        if t.name not in shell_tools.NAMES:
+            return replace(t, params=params, run=run)
+
+        async def gate(args: dict, outside: bool):
+            p = self.pick(args)
+            if isinstance(p, Outcome):
+                return p
+            if "terminal" not in (await modes.mode_of(p.id)).tools:
+                return Outcome(f"Erro: comandos não estão ligados no projeto {p.name}.", f"Sem comandos no projeto {p.name}", status="error")
+            v = await self._shell(p).gate(args, outside)
+            return replace(v, shown=f"{v.shown}   ({p.name})") if isinstance(v, Ask) else v
+
+        async def allowed(args: dict, always: bool):
+            await self._shell(self.pick(args)).allowed(args, always)
+        return replace(t, params=params, run=run, gate=gate, allowed=allowed)
+
+    def _shell(self, p: Project) -> Tool:
+        return shell_tools.make(p, self.sid, self.done, self.profile, servers=False)[0]
 
     async def _list(self, args: dict) -> Outcome:
         rows = [f"- {p.name} (pasta {p.folder})" + (f": {p.description[:160]}" if p.description else "") for p in self.projects]
@@ -179,6 +203,7 @@ class Desk:
         parts = [RULES if writes else OBSERVE_RULES]
         if writes:
             parts.append(file_tools.HOW)
+            parts.append(shell_tools.prompt(self.focus.folder, servers=False) if self.focus else shell_tools.RULES)
         else:
             parts.append(file_tools.OBSERVE_RULES + "\n" + OBSERVE_PATH)
         if self.focus:

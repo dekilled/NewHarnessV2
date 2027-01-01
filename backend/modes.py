@@ -21,7 +21,6 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-import story
 import workspace_runtime as wr
 from core import Action, Project, audit, db, get_project, now_iso, oid
 from llm import complete, resolve
@@ -149,7 +148,10 @@ STORY_FOCUS = (
     "sua, para preencher um buraco, vai em \"Propostas (ainda não são canon)\" até ele aprovar.\n"
     "- Ficha de personagem: quem é, aparência, passado, o que quer e o que teme, jeito de falar (com um exemplo de fala), relações, "
     "segredos, arco. Lugar: como é, o que se ouve e se cheira, quem vive ali, o que já aconteceu, para que serve na trama.\n"
-    "- Comece cada arquivo com uma linha `> Status:` dizendo o que já está decidido e o que falta.")
+    "- Comece cada arquivo com uma linha `> Status:` dizendo o que já está decidido e o que falta.\n"
+    "- Quando ele pede os arquivos antes de contar a história, crie com as seções completas e, em cada uma, uma ou duas frases em "
+    "itálico dizendo o que ela deve responder, terminando em \"Ainda por definir.\". Não invente enredo.\n"
+    "- Os nomes acima são só o costume: quando ele dá o nome de um arquivo, vale o nome dele, igual ao que ele escreveu.")
 STUDY_FOCUS = (
     "Você continua sendo a Emma, com o seu jeito de sempre; neste projeto o seu foco é ENSINAR o usuário no assunto que "
     "ele escolheu.\n"
@@ -316,8 +318,9 @@ def prompt_extra(a: ActionDef, mode: ModeDef, engine: str, has_project: bool, ca
         parts.append(a.instructions)
     if has_project and agent:
         # One conversation (file_tools.py): files through the tools (their rules come with them);
-        # commands, when the terminal is on, still go by level (destructive.py).
-        parts.append(FLUID_COMMANDS if terminal else "Comandos de terminal não estão ligados neste projeto: não proponha comandos.")
+        # commands through run_command, when the mode has the terminal (shell_tools.py).
+        if "terminal" not in mode.tools:
+            parts.append("Comandos de terminal não estão ligados neste projeto: não proponha comandos.")
     elif has_project and fluid and engine != "build":
         # Fluid conversation (intent.py): talking and planning never touch the files (only a build the
         # user asked for in words does; routes_chat drops file blocks anyway). Commands, when the
@@ -808,8 +811,6 @@ async def set_project_mode(project_id: str, key: str) -> str:
     if key not in {m.key for m in await all_modes()}:
         raise HTTPException(400, "Modo desconhecido")
     await db.projects.update_one({"_id": oid(project_id)}, {"$set": {"mode": key}})
-    if (d := await db.projects.find_one({"_id": oid(project_id)})):
-        story.start(d["folder"], (await mode_of(project_id)).template)
     return key
 
 

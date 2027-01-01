@@ -5,7 +5,7 @@ import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/de
 import { Brain } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
-import { api, errMsg, streamChat } from "@/lib/api";
+import { api, errMsg, followLive, streamChat, type StreamEvent } from "@/lib/api";
 import { MODES } from "@/lib/modes";
 import { editingFiles } from "@/lib/editing";
 import { useLook } from "@/lib/modeLook";
@@ -39,6 +39,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const voiceEngine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const navigate = useNavigate();
   const endRef = useRef<HTMLDivElement>(null);
+  const leave = useRef<(() => void) | null>(null);  // stops following the answer on screen, without stopping it
+  const followRef = useRef<(sid: string) => void>(() => {});
   const session = sessions.find((s) => s.id === activeSessionId);
 
   const loadActions = useCallback(async (msgs: Message[]) => {
@@ -53,14 +55,20 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       skipLoad.current = false;
       return;
     }
+    // Another conversation: the page stops following this answer, and the answer goes on by itself (backend Job).
+    leave.current?.();
     if (!activeSessionId) {
       setMessages([]);
       return;
     }
+    let here = true;
     api.get<Message[]>(`/sessions/${activeSessionId}/messages`).then(({ data }) => {
+      if (!here) return;
       setMessages(data);
       loadActions(data);
+      if (data.length && data[data.length - 1].role === "user") followRef.current(activeSessionId);
     });
+    return () => { here = false; };
   }, [activeSessionId, loadActions]);
 
   useEffect(() => {
@@ -93,7 +101,13 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const tmpSeq = useRef(0);
   // "Parar": aborts the request in flight; the server then stops the model and keeps the partial answer.
   const abortRef = useRef<AbortController | null>(null);
-  const stop = () => abortRef.current?.abort();
+  const following = useRef<string | null>(null);  // the conversation whose answer goes on without the page
+  const stopping = useRef<Promise<unknown> | null>(null);
+  const stop = () => {
+    // The answer lives on the server: it has to hear the stop (the command running there goes down too).
+    if (following.current) stopping.current = api.post(`/sessions/${following.current}/stop`).catch(() => {});
+    abortRef.current?.abort();
+  };
   const patch = (id: string, fn: (m: Message) => Message) => setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
 
   // Automatic reading: the answer is read while it streams in (each sentence as soon as it is complete),
@@ -116,6 +130,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   useEffect(() => () => {
     stopSpeaking();
     stopReading();
+    leave.current?.();
   }, []);
 
   const look = useLook();
@@ -126,6 +141,166 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
   const chipFile = activeFile && activeProject && (compact || engineNow === "build") && dropped !== activeFile ? activeFile : null;
   const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
 
+  /** Follows an answer as it is made (sent now, or already going when the page arrived) in the placeholder `aId`. */
+  const consume = async (sid: string, uId: string, aId: string, ctrl: AbortController, open: (onEvent: (ev: StreamEvent) => void) => Promise<boolean>) => {
+    const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
+    const stopped = (e: any) => ctrl.signal.aborted || e?.name === "AbortError" || e?.name === "CanceledError";
+    // The text that streams in is drawn once per frame, not once per token (a fast model sends dozens a second).
+    let pending = "";
+    let frame = 0;
+    const flush = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pending) return;
+      const piece = pending;
+      pending = "";
+      patchTmp((x) => ({ ...x, content: x.content + piece }));
+    };
+    stopReading();
+    const hasVoice = !!settings?.voice.auto_read && (!!settings.voice.server_tts || voicePref().engine === "device");
+    const voice = hasVoice ? speechQueue(!!settings?.voice.server_tts) : null;
+    reader.current = voice;
+    readingSession.current = sid ?? null;
+    let began = false, ended = false, gone = false;
+    const left = () => gone;  // he went to another conversation: this one goes on by itself
+    following.current = sid;
+    leave.current = () => {
+      gone = true;
+      leave.current = null;
+      following.current = null;
+      if (abortRef.current === ctrl) abortRef.current = null;
+      ctrl.abort();
+      setBusy(false);
+    };
+    let spoken = 0; // how much of the answer was handed to the voice
+    const say = speakable();  // the voice skips the special blocks (files, commands, questions)
+    try {
+      const onEvent = (ev: StreamEvent) => {
+        if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
+        if (ev.type === "meta") {
+          began = true;
+          patchTmp((x) => ({ ...x, content: "", tools: [], error: undefined }));  // (again from the start, when the page comes back)
+          setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
+          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
+        } else if (ev.type === "tool_progress") {
+          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === ev.id ? { ...o, status: "running", line: ev.line || o.line } : o)) }));
+        } else if (ev.type === "delta") {
+          pending += ev.content;
+          if (!frame) frame = requestAnimationFrame(flush);
+          const words = say(ev.content);
+          if (words) voice?.push(words);
+          spoken += ev.content.length;
+        }
+        else if (ev.type === "rewrite") {
+          pending = "";  // the rewrite already has everything that arrived
+          if (frame) cancelAnimationFrame(frame);
+          frame = 0;
+          patchTmp((x) => ({ ...x, content: ev.content }));
+        }  // (a cut tool call: not re-read)
+        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], paused_at: x.content.length }));
+        else if (ev.type === "tool_client") {
+          // Actions that open another screen come with check: only confirmed now, run after the answer.
+          const t = ev.tool;
+          runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) =>
+            api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
+        }
+        else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
+          if (ev.type === "tool_end" && ev.tool.status === "ok") {
+            remindersChanged(ev.tool.name);
+            if (ev.tool.name === "create_project") refreshProjects();
+          }
+          const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason, always: ev.always, danger: ev.danger, shown: ev.shown } } : ev.tool;
+          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)), paused_at: x.content.length }));
+        }
+        else if (ev.type === "error") {
+          ended = true;
+          patchTmp((x) => ({ ...x, error: ev.error }));
+          toast.error("Falha no provider — veja detalhes na mensagem");
+        } else if (ev.type === "done") {
+          ended = true;
+          setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
+          setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
+          if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
+          // Fluid "pode construir" with no plan yet: the plan just came, build it (they already asked to).
+          if (autoBuild.current) {
+            autoBuild.current = false;
+            if (ev.message.plan_doc) setAutoPlan(ev.message);
+          }
+          // The plan is built (every file written, nothing waiting for approval): back to the Chat.
+          const b = ev.message.build;
+          if (b && !b.missing.length && !ev.actions.some((a: Action) => a.status === "pending")) setBuilt(true);
+          // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
+          runDeferred(sid, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
+          // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
+          if (voice && !spoken && ev.message.content.trim()) voice.push(speakable()(ev.message.content));
+          voice?.finish();
+          if (ev.actions.length) {
+            bumpActions();
+            const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
+            if (waiting && !fluidOn()) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
+          }
+        }
+      };
+      // The screen went off or the network dropped: the answer went on, and the page catches up from its start.
+      for (let tries = 0, source = open; ;) {
+        try {
+          const there = await source(onEvent);
+          if (ended) break;
+          if (!there) {  // it finished while the page was away
+            const { data } = await api.get<Message[]>(`/sessions/${sid}/messages`);
+            setMessages(data);
+            loadActions(data);
+            bumpActions();
+            break;
+          }
+          throw new Error("A conexão caiu antes do fim da resposta.");
+        } catch (e) {
+          if (left() || stopped(e) || ended || !began || ++tries > 8) throw e;
+          voice?.stop();
+          await new Promise((r) => setTimeout(r, Math.min(500 * 2 ** tries, 8000)));
+          if (ctrl.signal.aborted) throw e;
+          source = (f) => followLive(sid, f, ctrl.signal);
+        }
+      }
+    } catch (e) {
+      if (left()) return;
+      flush();  // what arrived before "Parar" or the failure stays
+      if (stopped(e)) {
+        patchTmp((x) => ({ ...x, interrupted: true }));
+        voice?.stop();  // "Parar" also silences her
+      } else patchTmp((x) => ({ ...x, error: errMsg(e) }));
+    } finally {
+      if (left()) voice?.stop();
+      else {
+        flush();
+        leave.current = null;
+        following.current = null;
+        voice?.finish();  // (a no-op if already closed or stopped)
+        if (abortRef.current === ctrl) abortRef.current = null;
+        setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
+        setBusy(false);
+        refreshSessions();
+      }
+    }
+  };
+  // Opening a conversation she is still working on (the screen was off, the app was reloaded, he was elsewhere).
+  followRef.current = async (sid) => {
+    if (abortRef.current) return;
+    const n = ++tmpSeq.current;
+    const aId = `tmp-a-${n}`;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    let first = true;
+    await consume(sid, `tmp-u-${n}`, aId, ctrl, (onEvent) => followLive(sid, (ev) => {
+      if (first) {
+        first = false;
+        setBusy(true);
+        setMessages((prev) => [...prev.filter((x) => x.id !== aId), { id: aId, role: "assistant", content: "", mode: ev.mode ?? "chat", mode_id: ev.mode_id, streaming: true }]);
+      }
+      onEvent(ev);
+    }, ctrl.signal));
+  };
+
   const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string; marker?: Message["marker"]; offer_of?: string } = {}) => {
     const m = opts.mode || mode;
     // The action (modes.py): the one asked for, the chosen one, or the one the resent turn had.
@@ -133,6 +308,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     const mid = opts.mode_id !== undefined ? opts.mode_id : m === "workspace" ? wsAction : !opts.mode || opts.mode === mode ? modeId : opts.mode;
     let sid = activeSessionId;
     try {
+      await stopping.current;
+      stopping.current = null;
       if (!sid) {
         const { data } = await api.post("/sessions", { project_id: activeProject?.id ?? null, mode: m });
         sid = data.id;
@@ -145,17 +322,6 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     const n = ++tmpSeq.current;
     const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
     const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
-    // The text that streams in is drawn once per frame, not once per token (a fast model sends dozens a second).
-    let pending = "";
-    let frame = 0;
-    const flush = () => {
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
-      if (!pending) return;
-      const piece = pending;
-      pending = "";
-      patchTmp((x) => ({ ...x, content: x.content + piece }));
-    };
     // Edit / retry / regenerate: the old turn leaves the screen; the server drops it too, unless it
     // never got stored (a placeholder id: the request failed before reaching the history).
     const replace_from = opts.replace_from && !opts.replace_from.startsWith("tmp-") ? opts.replace_from : undefined;
@@ -182,89 +348,8 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       }
       return;
     }
-    stopReading();
-    const hasVoice = !!settings?.voice.auto_read && (!!settings.voice.server_tts || voicePref().engine === "device");
-    const voice = hasVoice ? speechQueue(!!settings?.voice.server_tts) : null;
-    reader.current = voice;
-    readingSession.current = sid ?? null;
-    let spoken = 0; // how much of the answer was handed to the voice
-    const say = speakable();  // the voice skips the special blocks (files, commands, questions)
-    try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(), ...editingFiles(activeProject?.id),
-        client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
-        if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
-        if (ev.type === "meta") {
-          setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
-          setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
-        } else if (ev.type === "delta") {
-          pending += ev.content;
-          if (!frame) frame = requestAnimationFrame(flush);
-          const words = say(ev.content);
-          if (words) voice?.push(words);
-          spoken += ev.content.length;
-        }
-        else if (ev.type === "rewrite") {
-          pending = "";  // the rewrite already has everything that arrived
-          if (frame) cancelAnimationFrame(frame);
-          frame = 0;
-          patchTmp((x) => ({ ...x, content: ev.content }));
-        }  // (a cut tool call: not re-read)
-        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], paused_at: x.content.length }));
-        else if (ev.type === "tool_client") {
-          // Actions that open another screen come with check: only confirmed now, run after the answer.
-          const t = ev.tool;
-          runDeviceTool(t.id, t.name, t.args, !!t.check).then((r) =>
-            api.post(`/sessions/${sid}/tool-result`, { call_id: t.id, ...r }).catch(() => {}));
-        }
-        else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
-          if (ev.type === "tool_end" && ev.tool.status === "ok") {
-            remindersChanged(ev.tool.name);
-            if (ev.tool.name === "create_project") refreshProjects();
-          }
-          const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
-          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)), paused_at: x.content.length }));
-        }
-        else if (ev.type === "error") {
-          patchTmp((x) => ({ ...x, error: ev.error }));
-          toast.error("Falha no provider — veja detalhes na mensagem");
-        } else if (ev.type === "done") {
-          setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
-          setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
-          if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
-          // Fluid "pode construir" with no plan yet: the plan just came, build it (they already asked to).
-          if (autoBuild.current) {
-            autoBuild.current = false;
-            if (ev.message.plan_doc) setAutoPlan(ev.message);
-          }
-          // The plan is built (every file written, nothing waiting for approval): back to the Chat.
-          const b = ev.message.build;
-          if (b && !b.missing.length && !ev.actions.some((a: Action) => a.status === "pending")) setBuilt(true);
-          // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
-          runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
-          // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
-          if (voice && !spoken && ev.message.content.trim()) voice.push(speakable()(ev.message.content));
-          voice?.finish();
-          if (ev.actions.length) {
-            bumpActions();
-            const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
-            if (waiting && !fluidOn()) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
-          }
-        }
-      }, ctrl.signal);
-    } catch (e) {
-      flush();  // what arrived before "Parar" or the failure stays
-      if (stopped(e)) {
-        patchTmp((x) => ({ ...x, interrupted: true }));
-        voice?.stop();  // "Parar" also silences her
-      } else patchTmp((x) => ({ ...x, error: errMsg(e) }));
-    } finally {
-      flush();
-      voice?.finish();  // (a no-op if already closed or stopped)
-      if (abortRef.current === ctrl) abortRef.current = null;
-      setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
-      setBusy(false);
-      refreshSessions();
-    }
+    await consume(sid!, uId, aId, ctrl, async (onEvent) => streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(), keep: true, ...editingFiles(activeProject?.id),
+      client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, onEvent, ctrl.signal));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, modeId, wsAction, activeSessionId, activeProject, useRag, chipFile, settings]);
 

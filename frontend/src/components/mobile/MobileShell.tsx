@@ -14,6 +14,7 @@ import { projectColor } from "@/components/sidebar/ProjectsTab";
 import { ChatView } from "@/components/chat/ChatView";
 import { ApprovalQueue } from "@/components/bottom/ApprovalQueue";
 import { SidebarTabs } from "@/components/shell/LeftSidebar";
+import { onOpenFile } from "@/components/chat/ReadFiles";
 import { onSeedChat } from "@/lib/seed";
 import { useFluid } from "@/lib/fluid";
 import { MobileWorkspace } from "./MobileWorkspace";
@@ -94,6 +95,7 @@ export const MobileShell = () => {
   const switchItems = useSwitchItems(false);
   const switchRow = !fluidState.on && switchItems.length > 1;
   const [tab, setTab] = useState("chat");
+  useEffect(() => onOpenFile(() => setTab("workspace")), []);  // "Ler bible" → Editar
   useEffect(() => onSeedChat(() => setTab("chat")), []);  // "Levar pro chat" from the Lembretes tab
   // The chat composer's handle can hide the tab bar to give the conversation more room.
   // "Esconder a barra de abas no Chat" (Aparência): it starts hidden, and hides again each time the Chat comes back.

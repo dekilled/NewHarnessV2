@@ -67,9 +67,9 @@ async def status() -> dict:
     return {"backend": backend, "image": IMAGE if backend == "docker" else None, "text": text}
 
 
-def _result(ok: bool, code: Optional[int], out: bytes, err: bytes, ms: int, reason: str = "", limit: int = 64_000) -> dict:
+def _result(ok: bool, code: Optional[int], out: str, err: str, ms: int, reason: str = "") -> dict:
     return {"ok": ok, "denied": False, "reason": reason, "exit_code": code, "duration_ms": ms, "isolated": True,
-            "stdout": out.decode("utf-8", "replace")[:limit], "stderr": err.decode("utf-8", "replace")[:limit]}
+            "stdout": out, "stderr": err}
 
 
 async def _image_ready() -> Optional[str]:
@@ -87,7 +87,7 @@ async def _image_ready() -> Optional[str]:
     return f"Preparando o shell isolado: baixando a imagem {IMAGE} pela primeira vez. Tente de novo em alguns minutos.{extra}"
 
 
-async def run(project: Path, command: str, timeout: int) -> dict:
+async def run(project: Path, command: str, timeout: int, sub: str = "", on_output=None) -> dict:
     """Runs one command in the sandbox; the same result shape as workspace_runtime.run_command."""
     command = command.strip()
     if not command:
@@ -95,6 +95,7 @@ async def run(project: Path, command: str, timeout: int) -> dict:
     if len(command) > MAX_COMMAND:
         return {"ok": False, "denied": True, "reason": "Comando longo demais", "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}
     backend = await detect()
+    where = "/workspace" if sub in ("", ".") else f"/workspace/{sub}"
     env_vars = {"HOME": "/tmp", "LANG": "C.UTF-8", "CI": "1", "GIT_PAGER": "cat", "PAGER": "cat", "BROWSER": "none",
                 "PATH": "/workspace/.venv/bin:/workspace/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                 "npm_config_update_notifier": "false", "npm_config_fund": "false"}
@@ -105,7 +106,7 @@ async def run(project: Path, command: str, timeout: int) -> dict:
         argv = ["docker", "run", "--rm", "-i", "--name", name, "--network", "bridge",
                 "--cpus", "2", "--memory", "2g", "--pids-limit", "512", "--read-only", "--tmpfs", "/tmp:exec,size=1g",
                 "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
-                "-v", f"{project}:/workspace", "-w", "/workspace"]
+                "-v", f"{project}:/workspace", "-w", where]
         if hasattr(os, "getuid"):
             st = project.stat()
             argv += ["--user", f"{st.st_uid}:{st.st_gid}"]
@@ -119,7 +120,7 @@ async def run(project: Path, command: str, timeout: int) -> dict:
                 "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/bin", "/bin", "--ro-bind-try", "/sbin", "/sbin",
                 "--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib32", "/lib32", "--ro-bind-try", "/lib64", "/lib64",
                 "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-                "--bind", str(project), "/workspace", "--chdir", "/workspace", "sh", "-c", command]
+                "--bind", str(project), "/workspace", "--chdir", where, "sh", "-c", command]
         env = env_vars
         from workspace_runtime import build_limits
         preexec = build_limits
@@ -129,15 +130,23 @@ async def run(project: Path, command: str, timeout: int) -> dict:
     start = time.monotonic()
     proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE, env=env, preexec_fn=preexec)
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
-        return _result(proc.returncode == 0, proc.returncode, out, err, int((time.monotonic() - start) * 1000))
-    except asyncio.TimeoutError:
-        if backend == "docker":
-            await _ok("docker", "kill", name, timeout=15)
+
+    def stop():
+        if backend == "docker":  # killing the client leaves the container running
+            _later(_ok("docker", "kill", name, timeout=15))
         try:
             proc.kill()
         except ProcessLookupError:
             pass
-        out, err = await proc.communicate()
-        return _result(False, proc.returncode, out, err, int((time.monotonic() - start) * 1000), "Timeout: processo encerrado")
+    from workspace_runtime import collect
+    out, err, timed_out = await collect(proc, timeout, stop, on_output)
+    return _result(proc.returncode == 0 and not timed_out, proc.returncode, out, err, int((time.monotonic() - start) * 1000), "Timeout: processo encerrado" if timed_out else "")
+
+
+_tasks: set = set()
+
+
+def _later(coro):
+    t = asyncio.ensure_future(coro)
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)

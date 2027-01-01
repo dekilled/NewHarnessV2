@@ -68,7 +68,7 @@ PROFILES = {
     "build": {
         "enabled": True,
         "label": "Dupla",
-        "description": "O normal. A Emma lê, cria e edita os arquivos do projeto sozinha; apagar e rodar comandos pede sua confirmação. Terminal com node, npm, yarn, python e pip em .venv. Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
+        "description": "O normal. A Emma lê, cria e edita os arquivos do projeto sozinha; teste, lint e build pedem sua confirmação na primeira vez de cada comando e depois rodam sozinhos; apagar e os outros comandos sempre pedem. Terminal com node, npm, yarn, python e pip em .venv. Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
         "network": True,
         "timeout": 300,
         "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
@@ -190,7 +190,15 @@ def delete_file(folder: str, rel: str):
     p.unlink()
 
 
-def check_command(folder: str, command: str, profile: str) -> tuple[list[str], str]:
+def local_program(folder: str, prog: str, sub: str = "") -> bool:
+    """Is it a program the project itself brought (node_modules/.bin, .venv/bin)? "eslint" then works by its name."""
+    if not re.fullmatch(r"[\w.@-]+", prog):
+        return False
+    base = project_root(folder)
+    return any((d / b / prog).is_file() for d in {base, safe_path(folder, sub)} for b in LOCAL_BIN)
+
+
+def check_command(folder: str, command: str, profile: str, sub: str = "") -> tuple[list[str], str]:
     prof = PROFILES.get(profile)
     if not prof or not prof["enabled"]:
         return [], f"Perfil '{profile}' indisponível no V1"
@@ -204,12 +212,15 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
         return [], f"Comando inválido: {e}"
     prog = argv[0]
     local = profile != "safe" and prog.startswith(LOCAL_BIN) and ".." not in prog
+    name = prog.rsplit("/", 1)[-1]
     denied = DENYLIST - RUNTIMES if profile != "safe" else DENYLIST
     if ("/" in prog and not local) or prog in denied:
         return [], f"'{prog}' está na denylist"
+    local = local or (profile != "safe" and prog not in prof["commands"] and local_program(folder, prog, sub))
     if not local and prog not in prof["commands"]:
         return [], f"'{prog}' não está na allowlist do perfil {prof['label']}"
-    if (prog in RUNTIMES or local) and any(a in INLINE_EVAL or a.startswith("--eval=") or a.startswith("--print=") for a in argv[1:]):
+    # (Only what runs code given in the line: "tsc -p ." and "eslint -c x" are ordinary options.)
+    if (prog in RUNTIMES or re.match(r"python|node|ts-node|tsx|deno|bun|babel-node|ipython", name)) and any(a in INLINE_EVAL or a.startswith("--eval=") or a.startswith("--print=") for a in argv[1:]):
         return [], "Execução inline de código (-c/-e/--eval) não é permitida. Crie um arquivo via proposta aprovada e execute-o."
     if prog in ("npm", "yarn", "pnpm") and len(argv) > 1 and argv[1] in ("exec", "dlx", "x", "create"):
         return [], f"'{prog} {argv[1]}' baixa e executa pacotes arbitrários — não permitido"
@@ -217,12 +228,12 @@ def check_command(folder: str, command: str, profile: str) -> tuple[list[str], s
         return [], "Apenas subcomandos git de leitura: " + ", ".join(sorted(GIT_READONLY))
     if prog == "find" and FIND_FORBIDDEN.intersection(argv):
         return [], "find com ações de execução/escrita não é permitido"
-    base = project_root(folder)
+    base, here = project_root(folder), safe_path(folder, sub)
     for a in argv[1:]:
         if a.startswith("-"):
-            continue
+            a = a.partition("=")[2]  # --config=../outro/arquivo
         if a.startswith("/") or ".." in a or a.startswith("~"):
-            t = (base / a.lstrip("/")).resolve() if not a.startswith("/") else Path(a).resolve()
+            t = (here / a).resolve() if not a.startswith("/") else Path(a).resolve()
             if t != base and base not in t.parents:
                 return [], f"Argumento fora da pasta do projeto: {a}"
     return argv, ""
@@ -288,7 +299,7 @@ def kill_tree(pid: int, sig: int = 9) -> None:
         os.killpg(pid, sig)
 
 
-def sandbox_env(folder: str, profile: str) -> dict:
+def sandbox_env(folder: str, profile: str, sub: str = "") -> dict:
     cwd = project_root(folder)
     env = {"LANG": "C.UTF-8", "GIT_PAGER": "cat", "PAGER": "cat", "CI": "1", "BROWSER": "none"}
     if IS_WIN:  # keep Windows' own PATH and system variables, or nothing would start
@@ -297,7 +308,7 @@ def sandbox_env(folder: str, profile: str) -> dict:
         return {**env, "PATH": "/usr/bin:/bin", "HOME": str(cwd)}
     return {
         **env,
-        "PATH": f"{cwd}/.venv/bin:{cwd}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
+        "PATH": (f"{here}/.venv/bin:{here}/node_modules/.bin:" if (here := safe_path(folder, sub)) != cwd else "") + f"{cwd}/.venv/bin:{cwd}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
         "HOME": str(HOME_DIR),
         "npm_config_ignore_scripts": "true",
         "YARN_IGNORE_SCRIPTS": "true",
@@ -309,40 +320,108 @@ def sandbox_env(folder: str, profile: str) -> dict:
     }
 
 
-async def run_command(folder: str, command: str, profile: str) -> dict:
+def work_dir(folder: str, sub: str = "") -> Path:
+    """Where a command runs: the project's folder, or one inside it."""
+    d = safe_path(folder, sub)
+    if not d.is_dir():
+        raise HTTPException(400, f"A pasta {sub} não existe")
+    return d
+
+
+class _Pipe:
+    """A command's output as it comes: the start and the end are kept (the errors are at the end)."""
+
+    def __init__(self):
+        self.head, self.tail, self.lost = bytearray(), bytearray(), 0
+
+    def add(self, data: bytes):
+        room = MAX_OUTPUT // 4 - len(self.head)
+        if room > 0:
+            self.head += data[:room]
+            data = data[room:]
+        self.tail += data
+        if (extra := len(self.tail) - MAX_OUTPUT * 3 // 4) > 0:
+            del self.tail[:extra]
+            self.lost += extra
+
+    def text(self) -> str:
+        cut = f"\n[... {self.lost} bytes cortados no meio ...]\n".encode() if self.lost else b""
+        return bytes(self.head + cut + self.tail).decode("utf-8", "replace")
+
+
+async def collect(proc, timeout: float, stop, on_output=None) -> tuple[str, str, bool]:
+    """Waits for the command: (stdout, stderr, timed out). Cancelled ("Parar") or out of time, stop() takes it
+    down with everything it started; on_output gets each piece of text as it comes."""
+    pipes = [_Pipe(), _Pipe()]
+
+    async def read(stream, pipe):
+        while data := await stream.read(65536):
+            pipe.add(data)
+            if on_output:
+                on_output(data.decode("utf-8", "replace"))
+
+    async def finish():
+        readers = [asyncio.ensure_future(read(s, p)) for s, p in zip((proc.stdout, proc.stderr), pipes)]
+        try:
+            await proc.wait()
+            # Something it left running in the background may hold the output open: it goes down with the command.
+            if (await asyncio.wait(readers, timeout=2))[1]:
+                stop()
+                await asyncio.wait(readers, timeout=2)
+        finally:
+            for r in readers:
+                r.cancel()
+
+    timed_out = False
+    try:
+        await asyncio.wait_for(finish(), timeout)
+    except asyncio.TimeoutError:
+        timed_out = True
+        stop()
+        await proc.wait()
+    except asyncio.CancelledError:
+        stop()
+        raise
+    return pipes[0].text(), pipes[1].text(), timed_out
+
+
+def refused(reason: str) -> dict:
+    return {"ok": False, "denied": True, "reason": reason, "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}
+
+
+async def run_command(folder: str, command: str, profile: str, sub: str = "", on_output=None) -> dict:
+    cwd = work_dir(folder, sub)
     if profile == "full":
         import isolated_shell  # noqa: PLC0415 (it imports build_limits from here)
         if await isolated_shell.detect():
             # Full on a computer with a sandbox: any command, isolated with only the project's folder.
-            return await isolated_shell.run(project_root(folder), command, PROFILES["full"]["timeout"])
-    argv, reason = check_command(folder, command, profile)
+            return await isolated_shell.run(project_root(folder), command, PROFILES["full"]["timeout"], str(cwd.relative_to(project_root(folder))), on_output)
+    argv, reason = check_command(folder, command, profile, sub)
     if reason:
-        return {"ok": False, "denied": True, "reason": reason, "exit_code": None, "stdout": "", "stderr": "", "duration_ms": 0}
-    cwd = project_root(folder)
+        return refused(reason)
     start = time.monotonic()
-    proc = await asyncio.create_subprocess_exec(
-        *argv, cwd=str(cwd), env=sandbox_env(folder, profile), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        stdin=asyncio.subprocess.DEVNULL, preexec_fn=preexec(_safe_limits if profile == "safe" else build_limits),
-    )
-    timed_out = False
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=PROFILES[profile]["timeout"])
-    except asyncio.TimeoutError:
-        timed_out = True
+        proc = await asyncio.create_subprocess_exec(
+            *argv, cwd=str(cwd), env=sandbox_env(folder, profile, sub), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.DEVNULL, preexec_fn=preexec(_safe_limits if profile == "safe" else build_limits),
+        )
+    except (FileNotFoundError, PermissionError):
+        return refused(f"'{argv[0]}' não está instalado aqui")
+
+    def stop():
         try:
             kill_tree(proc.pid, 9)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
-        out, err = await proc.communicate()
-    dur = int((time.monotonic() - start) * 1000)
+    out, err, timed_out = await collect(proc, PROFILES[profile]["timeout"], stop, on_output)
     return {
         "ok": proc.returncode == 0 and not timed_out,
         "denied": False,
         "reason": "Timeout: processo encerrado" if timed_out else "",
         "exit_code": proc.returncode,
-        "stdout": out.decode("utf-8", "replace")[:MAX_OUTPUT],
-        "stderr": err.decode("utf-8", "replace")[:MAX_OUTPUT],
-        "duration_ms": dur,
+        "stdout": out,
+        "stderr": err,
+        "duration_ms": int((time.monotonic() - start) * 1000),
     }
 
 

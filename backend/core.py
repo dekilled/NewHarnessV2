@@ -202,6 +202,7 @@ class Project(BaseDocument):
     mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
     rein: str = ""  # who leads (story.py): "autor", "parceria", "livre"; empty: the type's default
     allowed_commands: list[str] = []  # "Permitir sempre": these run without asking (exact command)
+    checked_commands: dict[str, str] = {}  # tests, lint and build he allowed once: command -> what its script was then (shell_tools.py)
     created_at: str = Field(default_factory=now_iso)
 
 

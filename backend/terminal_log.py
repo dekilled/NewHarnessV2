@@ -4,8 +4,7 @@ The workspace terminal's output used to go to the screen only (the audit log kee
 exit code, not the text). Now each project keeps its last runs in the `terminal_log` collection: the
 commands the user typed, the ones approved in the queue, and (live) the log of the app it is running.
 The tool read_terminal hands them to the model as untrusted content (a package can print anything),
-so a later action in the same answer needs the user's OK. She reads; running something stays a
-proposal the user approves.
+so a later action in the same answer needs the user's OK. She reads; running is run_command (shell_tools.py).
 """
 import re
 from contextvars import ContextVar
@@ -18,6 +17,7 @@ KEEP = 30           # runs kept per project
 OUTPUT_TAIL = 8000  # characters kept per run (the end: where the errors are)
 MAX_FOR_MODEL = 14000
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+WHO = {"user": "digitado pelo usuário", "emma": "rodado por você com run_command"}
 CURRENT_PROJECT: ContextVar[Optional[str]] = ContextVar("current_project", default=None)  # the chat's project
 
 
@@ -26,7 +26,7 @@ def _clean(text: str) -> str:
 
 
 async def record(project_id: str, command: str, origin: str, result: dict) -> None:
-    """One finished command (origin: "user" typed it, "approved" from the queue)."""
+    """One finished command (origin: "user" typed it, "approved" from the queue, "emma": run_command)."""
     out = _clean(result.get("stdout", ""))
     err = _clean(result.get("stderr", ""))
     text = result.get("reason") if result.get("denied") else (out + ("\n" + err if err.strip() else "")).strip()
@@ -67,7 +67,7 @@ async def read_terminal(args: dict) -> Outcome:
             f"código de saída {d['exit_code']}" if d.get("exit_code") is not None else "")
         cut = "(… início cortado)\n" if d.get("cut") else ""
         parts.append(f"### $ {d['command']}  [{d['at'][:16].replace('T', ' ')} UTC · {status or 'sem código'} · "
-                     f"{'digitado por você' if d['origin'] == 'user' else 'aprovado na fila'}]\n{cut}{d['output'] or '(sem saída)'}")
+                     f"{WHO.get(d['origin'], 'aprovado na fila')}]\n{cut}{d['output'] or '(sem saída)'}")
     app = _app_log(project_id, 80)
     if app:
         parts.append(app)
@@ -84,7 +84,7 @@ async def read_terminal(args: dict) -> Outcome:
 REGISTRY["read_terminal"] = Tool(
     "read_terminal", "Ler o terminal",
     "Lê as últimas saídas do terminal deste projeto (os comandos rodados e o log do app em execução) para explicar erros e "
-    "sugerir o próximo passo. Não executa nada: para rodar algo, proponha o comando para o usuário aprovar.",
+    "sugerir o próximo passo. Não executa nada: só mostra o que já rodou.",
     {"type": "object", "properties": {"runs": {"type": "integer", "description": "Quantos dos últimos comandos ler (1-10, padrão 3)"}}, "required": []},
     read_terminal,
 )

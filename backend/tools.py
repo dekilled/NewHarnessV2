@@ -46,6 +46,17 @@ class Outcome:
     sources: list[dict] = field(default_factory=list)  # [{"title", "url"}]
     untrusted: bool = False     # came from outside: later "act" tools need the user's OK
     status: str = "ok"          # ok | error | denied
+    run: Optional[dict] = None  # a command's receipt (shell_tools.py): what it proves, how it ended, its output
+    same: str = ""              # how it failed, when the arguments alone don't tell ("the same error three times")
+
+
+@dataclass
+class Ask:
+    """A call that waits for his OK: why, and whether "Permitir sempre" fits."""
+    reason: str
+    always: bool = False
+    danger: bool = False
+    shown: str = ""  # exactly what will run
 
 
 @dataclass
@@ -58,6 +69,8 @@ class Tool:
     risk: str = "read"          # read | act
     default: str = "auto"
     where: str = "server"       # server | android | pc (runs on the server, which is the user's computer) | lumna (the LUMNA OS shell)
+    gate: Optional[Callable[[dict, bool], Awaitable["Outcome | Ask | None"]]] = None  # (args, outside content came in): decides call by call
+    allowed: Optional[Callable[[dict, bool], Awaitable[None]]] = None  # he allowed it (bool: always)
 
     def spec(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.params}}
@@ -412,7 +425,7 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "", family: str = 
     if any(t.name == "read_terminal" for t in tools):
         lines.append("- Quando o usuário falar de um erro, do build, de um comando que falhou ou do que apareceu no terminal, "
                      "chame read_terminal ANTES de responder e baseie a explicação no que está lá (cite a linha do erro). "
-                     "Depois sugira o próximo passo; comandos continuam sendo propostas que o usuário aprova.")
+                     "Depois, " + ("se ele pediu, conserte e confira com run_command." if any(t.name == "run_command" for t in tools) else "sugira o próximo passo."))
     if any(t.where == "pc" for t in tools):
         lines.append("- O LUMNA roda no computador do usuário e você pode agir nele com as ferramentas pc_* (desligar/reiniciar com "
                      "timer, bloquear a tela, volume, abrir programas e links, notificação). O usuário confirma cada uma antes; "

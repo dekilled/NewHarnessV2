@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { diffRows } from "@/lib/diff";
 import type { Action, Message, ToolUse } from "@/lib/types";
+import { ReadFiles } from "./ReadFiles";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
 const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file"]);
@@ -127,7 +128,7 @@ export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: strin
   const waiting = tools.filter((t) => t.status === "confirm");
   const now = msg.streaming ? [...tools].reverse().find((t) => t.status === "running") : undefined;
   // Between two tools the model is thinking: still working while no new text came after the last one.
-  const between = !now && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
+  const between = !now && !waiting.length && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
   const written = new Set(tools.filter((t) => (t.name === "write_file" || t.name === "edit_file") && t.status === "ok").map((t) => t.args.caminho ?? t.args.path)).size;
   if (!now && !between && !waiting.length) return null;
   return (
@@ -135,7 +136,8 @@ export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: strin
       {(now || between) && (
         <div className="flex items-center gap-2 text-[12.5px] text-fg-subtle min-w-0" data-testid="working-line">
           <span className="w-1.5 h-1.5 rounded-full bg-brand-300 animate-pulse shrink-0" />
-          <span className="truncate">{now ? running(now).replace(/…$/, "") : "pensando no próximo passo"}</span>
+          <span className={`truncate ${now?.line ? "shrink-0 max-w-[60%]" : ""}`}>{now ? running(now).replace(/…$/, "") : "pensando no próximo passo"}</span>
+          {now?.line && <span className="font-mono text-[11.5px] text-fg-faint truncate min-w-0" data-testid="running-line">{now.line}</span>}
           {now?.name === "write_file" && <span className="shrink-0 text-fg-faint">· {written + 1}º arquivo</span>}
           {!now && written > 0 && <span className="shrink-0 text-fg-faint">· {written} {written === 1 ? "arquivo pronto" : "arquivos prontos"}</span>}
         </div>
@@ -208,7 +210,12 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   });
   const others: ToolUse[] = (msg.tools ?? []).filter((t) => t.status !== "confirm" && (!WRITE_TOOLS.has(t.name) || t.status === "error" || t.status === "denied"));
   const looks = others.filter((t) => READ_TOOLS.has(t.name)).length;
-  const acts = others.length - looks;
+  const runs = others.filter((t) => t.run);
+  // A command that never ended (he stopped it, or said no) has no receipt: it says so, by name.
+  const cut = others.filter((t) => t.name === "run_command" && !t.run && t.args.comando);
+  const acts = others.length - looks - runs.length - cut.length;
+  // What the last run of each command said: the proof, in a word.
+  const last = [...new Map(runs.map((t) => [t.run!.command, t.run!])).values()];
   if (!files.length && !others.length) return null;
   const undone = changes.length > 0 && changes.every((a) => a.status === "reverted");
   const diffs = files.map((a) => (a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
@@ -220,6 +227,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   const parts = [made && plural(made, "criado", "criados"), edited && plural(edited, "editado", "editados"), gone && plural(gone, "apagado", "apagados")].filter(Boolean);
   const pending = actions.filter((a) => (a.type === "edit" || a.type === "delete") && a.status === "pending");
   return (
+    <>
     <div className="mt-3 rounded-lg border border-line/70 bg-surface-sunken/40 text-[12.5px]" data-testid={`work-block-${msg.id}`}>
       <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-muted hover:text-fg" data-testid={`work-block-toggle-${msg.id}`}>
         <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
@@ -228,13 +236,33 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
           {files.length > 0 && parts.length > 0 && <span> · {parts.join(", ")}</span>}
           {files.length > 0 && others.length > 0 && <span> · </span>}
           {looks > 0 && <span>{plural(looks, "consulta aos arquivos", "consultas aos arquivos")}</span>}
-          {looks > 0 && acts > 0 && <span> · </span>}
+          {looks > 0 && (acts > 0 || runs.length + cut.length > 0) && <span> · </span>}
+          {runs.length + cut.length > 0 && <span>{plural(runs.length + cut.length, "comando", "comandos")}</span>}
+          {runs.length + cut.length > 0 && acts > 0 && <span> · </span>}
           {acts > 0 && <span>{plural(acts, "outra ação", "outras ações")}</span>}
           {undone && <span className="italic"> · desfeito</span>}
         </span>
         {!undone && !!add && <span className="ml-auto font-mono text-[11.5px] text-ok-300 shrink-0">+{add}</span>}
         {!undone && !!del && <span className={`${add ? "" : "ml-auto "}font-mono text-[11.5px] text-danger-300 shrink-0`}>−{del}</span>}
       </button>
+      {last.length + cut.length > 0 && (
+        <div className="px-3 pb-2 -mt-0.5 space-y-0.5" data-testid="work-proofs">
+          {last.slice(-4).map((r) => (
+            <div key={r.command} className="flex items-center gap-2 min-w-0 text-[12px]">
+              <span className={`w-3.5 text-center shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.ok ? "✓" : "✕"}</span>
+              <code className="font-mono text-fg-soft truncate">{r.command}</code>
+              <span className={`shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.ok ? "passou" : "falhou"}</span>
+            </div>
+          ))}
+          {cut.slice(-2).map((t) => (
+            <div key={t.id} className="flex items-center gap-2 min-w-0 text-[12px]">
+              <span className="w-3.5 text-center shrink-0 text-fg-subtle">–</span>
+              <code className="font-mono text-fg-soft truncate">{String(t.args.comando)}</code>
+              <span className="shrink-0 text-fg-subtle">{t.status === "denied" ? "negado" : t.summary?.startsWith("Parado") || msg.interrupted ? "parado" : "não rodou"}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {open && (
         <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
           {files.map((a, i) => <FileRow key={key(a)} a={a} d={diffs[i]} start={files.length <= 2} project={nameOf(a)} />)}
@@ -250,5 +278,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
         </div>
       ))}
     </div>
+    <ReadFiles files={files} />
+    </>
   );
 };

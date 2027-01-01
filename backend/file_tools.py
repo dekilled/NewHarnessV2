@@ -8,12 +8,13 @@ answer's changes back (modes.undo_plan, the same as a build).
 """
 import difflib
 import re
+import unicodedata
 
 from fastapi import HTTPException
 
 import workspace_runtime as wr
 from core import Action, Project, db
-from project_tools import _rel, is_secret
+from project_tools import _files, _rel, is_secret
 from tools import Outcome, Tool
 
 NAMES = ("edit_file", "write_file", "delete_file")  # reading is project_tools.py
@@ -47,6 +48,8 @@ def changed(folder: str, done: list[dict]) -> list[str]:
     """The files that are different on disk from what they were before this answer: what "mudei" can stand on."""
     first: dict[str, str | None] = {}
     for d in done:
+        if d.get("generated"):  # a lock file or a report a command left: not work of hers
+            continue
         first.setdefault(d["path"], d["base_hash"])
     return [p for p, before in first.items() if wr.current_hash(folder, p) != before]
 
@@ -82,7 +85,22 @@ def _nearest(content: str, piece: str) -> str:
     return "\nO mais parecido que há no arquivo:\n" + "\n".join(f"{n + 1}: {lines[n][:400]}" for n in range(max(0, at - 2), min(len(lines), at + 3)))
 
 
-def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list[str] = ()) -> list[Tool]:
+def _plain(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode())
+
+
+def his_name(folder: str, request: str, path: str) -> str:
+    """The name he gave to the file she is creating under another one ("capítulo.md" as "01-capitulo.md"), or ""."""
+    from truth import PATH_RE
+    asked = list(dict.fromkeys(PATH_RE.findall(request)))
+    name, stem = path.rsplit("/", 1)[-1], lambda x: _plain(x.rsplit("/", 1)[-1].rsplit(".", 1)[0])  # noqa: E731
+    if not asked or any(stem(a) == stem(name) for a in asked):
+        return ""
+    have = {stem(rel) for rel, _ in _files(folder)}
+    return next((a for a in asked if len(stem(a)) > 3 and stem(a) in stem(name) and stem(a) not in have and a.rsplit(".", 1)[-1].lower() == name.rsplit(".", 1)[-1].lower()), "")
+
+
+def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list[str] = (), request: str = "") -> list[Tool]:
     """The three tools for this project and answer; each change made is appended to `done` (Action.out()).
     `seen` is what she read in this answer (project_tools.SEEN): a whole file is only replaced by who saw it whole.
     `editing`: files the user has open with changes not saved yet; those are theirs until they save."""
@@ -181,6 +199,8 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
         if re.match(r"1: .*\n2: .*\n3: ", content):
             return Outcome("Erro: o conteúdo veio com os números de linha do read_file. Escreva de novo, só o texto do arquivo.", f"Não gravou {path}: veio com números de linha", status="error")
         old = current(path)
+        if not old and (his := his_name(folder, request, path)):
+            return Outcome(f"Erro: o usuário pediu esse arquivo com o nome {his}. Grave com o nome dele, igual ao que ele escreveu.", f"Não gravou {path}: você pediu {his}", status="error")
         if (no := blocked(path, old)):
             return no
         if old and "\r\n" in old["content"] and "\r\n" not in content:

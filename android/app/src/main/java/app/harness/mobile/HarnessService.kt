@@ -78,7 +78,8 @@ class HarnessService : Service() {
                 // Healthy = the startup seed already ran, so a requested password reset is done.
                 Credentials(this).resetPending = false
                 HarnessStatus.set(HarnessState.Ready)
-                val code = proc.waitFor()
+                while (!proc.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) keepAwake(layout)
+                val code = proc.exitValue()
                 if (process === proc) {
                     HarnessStatus.set(HarnessState.Failed("O backend parou (código $code).\n\n${layout.logTail()}"))
                     return true
@@ -92,8 +93,27 @@ class HarnessService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "runtime failed", e)
             HarnessStatus.set(HarnessState.Failed("${e.javaClass.simpleName}: ${e.message}"))
+        } finally {
+            awake?.takeIf { it.isHeld }?.release()
         }
         return false
+    }
+
+    private var awake: android.os.PowerManager.WakeLock? = null
+
+    /**
+     * While Emma works, the processor stays on with the screen off. The backend touches the file while
+     * an answer is being made (not while it waits for the user); the lock lets go by itself if it stops.
+     */
+    private fun keepAwake(layout: RuntimeLayout) {
+        if (System.currentTimeMillis() - layout.working.lastModified() < WORKING_MS) {
+            val lock = awake ?: getSystemService(android.os.PowerManager::class.java)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "lumna:trabalho")
+                .also { it.setReferenceCounted(false); awake = it }
+            lock.acquire(WORKING_MS)
+        } else {
+            awake?.takeIf { it.isHeld }?.release()
+        }
     }
 
     private fun installRootfsIfNeeded(layout: RuntimeLayout) {
@@ -148,6 +168,7 @@ class HarnessService : Service() {
             put("LANG", "C.UTF-8")
             put("HARNESS_PORT", PORT.toString())
             put("HARNESS_BOOT_ID", boot) // echoed by GET /api/, so the health check knows it is this process
+            put("HARNESS_WORKING", "/root/${layout.working.name}") // see keepAwake
             putAll(Credentials(this@HarnessService).environment())
         }
         layout.log.appendText("\n==== ${java.util.Date()} iniciando backend ====\n")
@@ -229,6 +250,7 @@ class HarnessService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val ROOTFS_ASSET = "rootfs.bin" // gzip'd tar; not ".gz": the packager would gunzip and rename it
         private const val ROOTFS_VERSION_ASSET = "rootfs.version"
+        private const val WORKING_MS = 90_000L
         private const val STARTUP_TIMEOUT_MS = 180_000L
 
         /** The boot id reported by the backend on the port, or null if nothing answers. */
@@ -263,6 +285,7 @@ class RuntimeLayout(context: Context) {
     val rootfs = File(base, "rootfs")
     val installedVersion = File(base, "rootfs.installed")
     val home = File(base, "home")        // mounted as /root: workspace, database, pip/npm caches
+    val working = File(home, ".emma-trabalhando")
     val tmp = File(base, "tmp")
     val libs = File(base, "lib")
     val log = File(base, "backend.log")

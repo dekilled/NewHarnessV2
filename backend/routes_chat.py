@@ -2,14 +2,15 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 import unicodedata
 import uuid
 from collections import deque
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -24,6 +25,7 @@ import terminal_log  # registers read_terminal
 import file_tools
 from desk import NAMES as DESK_NAMES, Desk
 import tool_modes
+import shell_tools
 import project_tools  # registers the project's reading tools
 import intent
 import tools as lumna_tools
@@ -40,7 +42,7 @@ from rag import retrieve
 
 router = APIRouter(prefix="/api")
 MODES = ("chat", "plan", "build", "workspace")
-DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
+DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *shell_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
 
 
 # ---- Sessions ----
@@ -134,6 +136,7 @@ class ChatIn(BaseModel):
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
     editing_project: Optional[str] = Field(default=None, max_length=40)  # the project of those files, when the chat is outside it
     editing: list[str] = Field(default=[], max_length=50)  # files open in the editor with changes not saved yet: she leaves them alone
+    keep: bool = False  # the answer goes on without the page (screen off, network lost): jobs below; "Parar" is POST /stop
     fluid: bool = False  # fluid conversation (intent.py): the page picks the action from the user's words; she never hands off by herself
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
     # What the user is looking at (assistant panel, 👁 on): the screen's text and a screenshot (an uploaded attachment).
@@ -214,11 +217,12 @@ async def update_summary(sid: str):
 
 
 _tasks: set = set()
+_tasks_of_stop: set = set()  # answers being saved after "Parar"
 
 
-def _background(coro):
+def _background(coro, name: Optional[str] = None):
     """Runs coro on its own (kept referenced until done)."""
-    t = asyncio.get_running_loop().create_task(coro)
+    t = asyncio.get_running_loop().create_task(coro, name=name)
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
 
@@ -232,15 +236,18 @@ def sse(obj: dict) -> str:
 # model wrote, what ran). In memory only; message text is cut short.
 TRACE: deque = deque(maxlen=15)
 CONFIRM_TIMEOUT = 300
+KEEP_CONFIRM = 6 * 3600  # the work goes on with the screen off: a question waits for him to come back
 CLIENT_TIMEOUT = 45
 LUMNA_TIMEOUT = 600  # the shell may install a program or wait for the user's password
 _pending: dict[str, tuple[asyncio.Future, type]] = {}  # "sid:call id" -> (future, bool for the user's decision | dict for the phone's result)
 _text_only: set = set()
+_always: set = set()  # calls he allowed for good
 
 
 class DecisionIn(BaseModel):
     call_id: str
     allow: bool
+    always: bool = False  # "Permitir sempre" (a command: shell_tools.py)
 
 
 class ClientResultIn(BaseModel):
@@ -260,7 +267,10 @@ def _resolve(sid: str, call_id: str, value):
 
 @router.post("/sessions/{sid}/tool-decision")
 async def tool_decision(sid: str, body: DecisionIn):
-    return _resolve(sid, body.call_id, body.allow)
+    out = _resolve(sid, body.call_id, body.allow)
+    if body.allow and body.always:
+        _always.add(f"{sid}:{body.call_id}")
+    return out
 
 
 @router.post("/sessions/{sid}/tool-result")
@@ -427,6 +437,8 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
 @router.post("/sessions/{sid}/chat")
 async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
+    if _working(sid):
+        raise HTTPException(409, "Ainda estou trabalhando nesta conversa. Espere terminar ou toque em Parar.")
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "Mensagem vazia")
     mode = body.mode if body.mode in MODES else "chat"
@@ -492,8 +504,10 @@ async def chat(sid: str, body: ChatIn):
     # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
     private = await nsfw_profile.nsfw()
     nsfw_profile.apply(settings, private)
+    # She runs the project's commands herself when the project's mode has the terminal (shell_tools.py).
+    shell = bool(agent and not observe and "terminal" in (mode_def or await modes.mode_of(project.id)).tools)
     system = build_system(settings, project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice)
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice, shell=shell)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -509,7 +523,7 @@ async def chat(sid: str, body: ChatIn):
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
     if project and (install := missing_deps(project.folder)):
-        system += f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de rodar o app (RUN) ou um script que dependa delas, proponha primeiro o comando `{install}` (um COMMAND sozinho) e só depois o RUN."
+        system += f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de um teste, lint ou build que dependa delas, rode `{install}` com run_command (o app pede o OK dele)." if shell else f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de rodar o app (RUN) ou um script que dependa delas, proponha primeiro o comando `{install}` (um COMMAND sozinho) e só depois o RUN."
     if project:
         # A story project: the author's guide and who leads (story.py), in every action.
         tpl = mode_def.template if mode_def else (await modes.mode_of(project.id)).template
@@ -517,6 +531,8 @@ async def chat(sid: str, body: ChatIn):
             system += "\n\n" + extra_story
     if agent:
         system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
+        if shell:
+            system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder)
     elif desk:
         system += "\n\n" + desk.prompt(not observe)
     elif body.fluid and project and mode == "chat" and recipe:
@@ -553,12 +569,12 @@ async def chat(sid: str, body: ChatIn):
     if images:
         current = [{"type": "text", "text": current or "Descreva a imagem."}] + [
             {"type": "image_url", "image_url": {"url": f"data:{doc['mime']};base64,{base64.b64encode(data).decode()}"}} for data, doc in images]
-    shell_tools = lumna_tools.lumna_tools(body.lumna_tools)
+    lumna_shell = lumna_tools.lumna_tools(body.lumna_tools)
     if settings.sandbox_profile == "full":
-        tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools, shell_tools)
+        tool_list = lumna_tools.enabled_tools(settings.tools, body.client_tools, lumna_shell)
     else:
         # The LUMNA OS shell's actions run there, under its own permissions: they don't depend on this server's sandbox.
-        tool_list = [t for t in shell_tools if t.default != "off"]
+        tool_list = [t for t in lumna_shell if t.default != "off"]
     # Reading the project is offered in every profile, and only inside one (project_tools.py).
     offered = lumna_tools.enabled_tools(settings.tools, [], []) if project else []
     tool_list = [t for t in tool_list if t.name not in project_tools.NAMES] + [t for t in offered if t.name in project_tools.NAMES]
@@ -571,9 +587,12 @@ async def chat(sid: str, body: ChatIn):
     if not desk:
         file_done = []  # what the file tools changed in this answer (file_tools.make)
     if desk:
-        tool_list = tool_list + desk.tools(settings.tools, not observe)
+        tool_list = tool_list + desk.tools(settings.tools, not observe, settings.sandbox_profile)
     if agent and not observe:
-        tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing)
+        tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
+    if shell:
+        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile)
+    can_run = any(t.name in shell_tools.NAMES for t in tool_list)
     max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
@@ -621,7 +640,7 @@ async def chat(sid: str, body: ChatIn):
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
-        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe,
+        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe, can_run=can_run,
                            disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes,
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
                            proposals=sum(k in ("edit", "delete") for k in blocks), commands=sum(k in ("command", "run") for k in blocks),
@@ -645,8 +664,9 @@ async def chat(sid: str, body: ChatIn):
 
         # An answer that should come from something done is only shown once the app checked it, so a false
         # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
-        hold = {"on": facts("", "", []).hands or truth.asks_device(body.content), "text": ""}
+        hold = {"on": facts("", "", []).hands or truth.asks_device(body.content) or (can_run and truth.asks_run(body.content)), "text": ""}
         sent_back, failed, filled = 0, {}, False
+        running: dict = {}  # the command running now
 
         async def gap() -> str:
             """What the files still miss of what he told (story.py), for the projects of this answer."""
@@ -829,19 +849,30 @@ async def chat(sid: str, body: ChatIn):
                         allowed = True
                         key = f"{sid}:{rec['id']}"
                         risky = outside if c.name in file_tools.NAMES or c.name in DESK_NAMES else tainted
-                        if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and risky):
+                        # A command is judged one by one (shell_tools.py): it runs, asks, or can't run at all.
+                        try:
+                            verdict = await tool.gate(c.args, outside) if tool.gate else None
+                        except Exception as e:
+                            verdict = lumna_tools.Outcome(f"Erro: {getattr(e, 'detail', None) or e.__class__.__name__}.", f"{tool.label} falhou", status="error")
+                        if isinstance(verdict, lumna_tools.Outcome):
+                            allowed = False
+                        elif isinstance(verdict, lumna_tools.Ask) or (not tool.gate and (lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and risky))):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
-                            reason = ("conteúdo de fora entrou na conversa" if tool.risk == "act" and risky
+                            reason = (verdict.reason if verdict else "conteúdo de fora entrou na conversa" if tool.risk == "act" and risky
                                       else "o LUMNA pede confirmação para esta ação (dá para mudar no painel da Emma → ⚙)" if tool.where == "lumna"
                                       else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)")
-                            yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
+                            yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason,
+                                       **({"always": verdict.always, "danger": verdict.danger, "shown": verdict.shown} if verdict else {})})
                             try:
-                                async for ping in _wait(fut, CONFIRM_TIMEOUT):
+                                async for ping in _wait(fut, KEEP_CONFIRM if body.keep else CONFIRM_TIMEOUT):
                                     yield ping
                                 allowed = fut.done() and fut.result()
+                                if allowed and tool.allowed:
+                                    await tool.allowed(c.args, key in _always)
                             finally:
                                 _pending.pop(key, None)
+                                _always.discard(key)
                         deferred = allowed and body.defer_launch and c.name in lumna_tools.LAUNCHERS
                         if allowed and tool.where in ("android", "lumna"):
                             # Runs on the client: the phone (the page hands it to the app) or the LUMNA OS
@@ -871,18 +902,47 @@ async def chat(sid: str, body: ChatIn):
                             terminal_log.CURRENT_PROJECT.set(project.id if project else None)
                             project_tools.SEEN.set(seen)
                             try:
-                                o = await tool.run(c.args)
+                                if verdict:  # he said yes: from here on it is running
+                                    yield sse({"type": "tool_progress", "id": rec["id"], "line": ""})
+                                if tool.gate:  # a command: what it prints shows while it runs, and "Parar" takes it down
+                                    lines: asyncio.Queue = asyncio.Queue()
+                                    shell_tools.PROGRESS.set(lines.put_nowait)
+                                    running.update(task=asyncio.ensure_future(tool.run(c.args)), rec=rec)
+                                    turn = None
+                                    try:
+                                        while not running["task"].done():
+                                            turn = asyncio.ensure_future(lines.get())
+                                            await asyncio.wait({turn, running["task"]}, timeout=10, return_when=asyncio.FIRST_COMPLETED)
+                                            if turn.done():
+                                                yield sse({"type": "tool_progress", "id": rec["id"], "line": turn.result()})
+                                            else:
+                                                turn.cancel()
+                                                yield ": rodando\n\n"
+                                    finally:
+                                        if turn:
+                                            turn.cancel()
+                                        running["task"].cancel()  # (nothing, when it has finished)
+                                    o = running["task"].result()
+                                    running.clear()
+                                else:
+                                    o = await tool.run(c.args)
                             except Exception as e:
+                                running.clear()
                                 o = lumna_tools.Outcome(f"Erro na ferramenta: {e.__class__.__name__}.", f"{tool.label} falhou", status="error")
+                        elif isinstance(verdict, lumna_tools.Outcome):
+                            o = verdict
                         else:
                             o = lumna_tools.Outcome("O usuário não permitiu esta ação. Siga sem ela.", "Você não permitiu", status="denied")
                     tainted = tainted or o.untrusted
-                    outside = outside or (o.untrusted and c.name not in project_tools.READ_TOOLS)
+                    outside = outside or (o.untrusted and c.name not in project_tools.READ_TOOLS and not (o.run and not shell_tools.FETCHES.search(o.run["command"])))
                     rec.update(status=o.status, summary=o.summary, sources=o.sources)
+                    if o.run:
+                        rec["run"] = o.run
+                        hold["on"] = True  # what she says of it is checked before it shows
                     trail.append(rec)
                     if o.status == "error":
                         # The same call failing the same way three times: she stops and tells, instead of spending more.
-                        same = f"{c.name}:{json.dumps(c.args, sort_keys=True, ensure_ascii=False)}"
+                        same = o.same or f"{c.name}:{json.dumps(c.args, sort_keys=True, ensure_ascii=False)}"
                         failed[same] = failed.get(same, 0) + 1
                     trace["rounds"][-1]["results"].append(f"{c.name}: {o.status} — {o.summary}")
                     yield sse({"type": "tool_end", "tool": rec})
@@ -926,7 +986,15 @@ async def chat(sid: str, body: ChatIn):
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
                            skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 
+            stopped = running.get("task")
+            if stopped:
+                stopped.cancel()
+
             async def keep():
+                if stopped:  # the command goes down first: what it had already changed is undone with the rest
+                    await asyncio.wait([stopped], timeout=8)
+                    trail.append({**running["rec"], "status": "error", "summary": f"Parado: {running['rec']['args'].get('comando', '')}"[:200]})
+                    part.tools = trail
                 if file_done:  # what she had already written is shown with the answer, and undone with it
                     part.action_ids = [d["id"] for d in file_done]
                     part.build = {"plan_id": "", "title": "", "applied": list(dict.fromkeys(d["path"] for d in file_done)), "outside": [], "missing": []}
@@ -935,7 +1003,9 @@ async def chat(sid: str, body: ChatIn):
                     for d in file_done:
                         await db.actions.update_one({"_id": oid(d["id"])}, {"$set": {"message_id": str(r.inserted_id)}})
                 await audit("chat", f"[{mode}] {model}: interrompida pelo usuário", session.project_id, session_id=sid, task=task)
-            _background(keep())
+            saving = asyncio.ensure_future(keep())
+            _tasks_of_stop.add(saving)
+            saving.add_done_callback(_tasks_of_stop.discard)
             raise
         except Exception as e:
             text, problem = "" if hold["on"] else acc["text"], None
@@ -1004,7 +1074,7 @@ async def chat(sid: str, body: ChatIn):
         if project and (talk_kinds or agent or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
             kinds = talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None
             if agent:
-                kinds = (kinds or set()) | {"edit", "delete"}
+                kinds = (kinds or set()) | {"edit", "delete"} | ({"run"} if shell else set())
             actions = await _create_actions(project, sid, am.id, text, kinds)
             if actions:
                 am.action_ids = [a["id"] for a in actions]
@@ -1037,7 +1107,116 @@ async def chat(sid: str, body: ChatIn):
         yield sse({"type": "done", "message": am.out(), "actions": actions})
         _background(update_summary(sid))
 
-    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    if body.keep:
+        job = jobs[sid] = Job(gen())
+        if WORKING and not any(t.get_name() == "stay-awake" for t in _tasks):
+            _background(_stay_awake(), "stay-awake")
+        return _stream(job.follow())
+    return _stream(gen())
+
+
+def _stream(events) -> StreamingResponse:
+    return StreamingResponse(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class Job:
+    """An answer being made on its own: the page only follows it, and can leave and come back."""
+
+    def __init__(self, events):
+        self.seen: list[str] = []
+        self.news = asyncio.Event()
+        self.done = False
+        self.task = asyncio.ensure_future(self._run(events))
+
+    async def _run(self, events):
+        try:
+            async with aclosing(events):
+                async for e in events:
+                    self._add(e)
+        except Exception as e:  # the answer's own errors are told by it; this one would leave the page waiting
+            logging.getLogger("chat").exception("resposta interrompida")
+            self._add(sse({"type": "error", "error": f"A resposta parou: {e.__class__.__name__}"}))
+        finally:
+            self.done = True
+            self.news.set()
+
+    def _add(self, e: str):
+        self.seen.append(e)
+        self.news.set()
+        self.news = asyncio.Event()
+
+    async def follow(self, sid: str = ""):
+        """From the start, whoever arrives and whenever. `sid`: a page that came back; what the phone already did is not done again."""
+        i = 0
+        while True:
+            news = self.news
+            while i < len(self.seen):
+                e = self.seen[i]
+                i += 1
+                if sid and e.startswith('data: {"type": "tool_client"') and f"{sid}:{json.loads(e[6:])['tool']['id']}" not in _pending:
+                    continue
+                yield e
+            if self.done:
+                return
+            if i == len(self.seen):
+                try:
+                    await asyncio.wait_for(news.wait(), 15)
+                except asyncio.TimeoutError:
+                    yield ": aguardando\n\n"
+
+
+jobs: dict[str, Job] = {}  # the last answer of each conversation
+WORKING = os.environ.get("HARNESS_WORKING", "")  # the phone keeps its processor on while this file is fresh (HarnessService.keepAwake)
+
+
+async def _stay_awake():
+    """Touches the file while some answer is being made; one waiting for the user lets the phone sleep."""
+    try:
+        while any(not j.done for j in jobs.values()):
+            if any(not j.done and not any(k.startswith(f"{sid}:") for k in _pending) for sid, j in jobs.items()):
+                with open(WORKING, "w"):
+                    os.utime(WORKING)
+            await asyncio.sleep(3)
+    finally:
+        with suppress(OSError):
+            os.unlink(WORKING)
+
+
+def _working(sid: str) -> Optional[Job]:
+    for k in [k for k, j in jobs.items() if j.done]:
+        del jobs[k]
+    return jobs.get(sid)
+
+
+@router.get("/working")
+async def working():
+    """The conversations with an answer being made, the newest first (only this profile's)."""
+    out = []
+    for sid in reversed([k for k, j in jobs.items() if not j.done]):
+        d = await db.sessions.find_one({"_id": oid(sid)})
+        if await nsfw_profile.visible(d):
+            out.append({"session_id": sid, "project_id": d.get("project_id")})
+    return out
+
+
+@router.get("/sessions/{sid}/live")
+async def live(sid: str):
+    """The answer being made right now in this conversation, from its start (204: none)."""
+    await _session(sid)
+    job = _working(sid)
+    return _stream(job.follow(sid)) if job else Response(status_code=204)
+
+
+@router.post("/sessions/{sid}/stop")
+async def stop(sid: str):
+    """"Parar": the model stops and so does the command that is running."""
+    job = _working(sid)
+    if job:
+        job.task.cancel()
+        await asyncio.wait([job.task], timeout=10)
+        if _tasks_of_stop:
+            await asyncio.wait(list(_tasks_of_stop), timeout=10)
+    return {"stopped": bool(job)}
 
 
 @router.post("/sessions/{sid}/extract-memory")

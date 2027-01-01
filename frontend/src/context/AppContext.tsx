@@ -302,6 +302,16 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // The app was closed or reloaded while she worked: it opens on the conversation where the work is.
+  useEffect(() => {
+    api.get<{ session_id: string; project_id: string | null }[]>("/working").then(({ data }) => {
+      if (!data.length) return;
+      if (data[0].project_id !== activeProjectId) setActiveProjectId(data[0].project_id);
+      setActiveSessionId((cur) => cur ?? data[0].session_id);
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const setMode = useCallback(
     (m: Mode, recipe?: string | null) => {
       if (MODES[m].requiresProject && !activeProjectId) {

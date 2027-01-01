@@ -173,16 +173,16 @@ def tale(client):
     client.delete(f"{API}/projects/{p['id']}")
 
 
-def test_a_story_starts_with_full_files_and_keeps_his(client, tale):
-    bible = disk(tale, "historia/bible.md")
-    assert all(x in bible for x in ("Tom e voz narrativa", "Facções e instituições", "Lugares principais", "ainda não são canon")) and disk(tale, "historia/linha-do-tempo.md")
-    folder = f"h-{uuid.uuid4().hex[:6]}"
-    os.makedirs(os.path.join(ROOT, folder, "historia"))
-    with open(os.path.join(ROOT, folder, "historia", "bible.md"), "w") as f:
-        f.write("# A minha\n")
-    p = client.post(f"{API}/projects", json={"name": "Velha", "folder": folder, "mode": tale["mode"]}).json()
-    assert disk(p, "historia/bible.md") == "# A minha\n" and disk(p, "historia/linha-do-tempo.md") is None
-    client.delete(f"{API}/projects/{p['id']}")
+def test_files_asked_before_the_story_explain_themselves(client, tale):
+    """His real request (2027-01-01): only the files, no story yet."""
+    ask = "Emma, cria pra mim o status.md, capítulo.md e bible.md, vão ser a base só app, status onde você atualiza, bible onde você constrói o mundo e capítulo vai ser o primeiro passo pra história."
+    form = "# Bíblia\n\n> Status: tudo por definir.\n\n" + "\n\n".join(f"## {n}\n\n_A definir._" for n in ("Premissa", "Conflito", "Regras", "Temas")) + "\n"
+    good = form.replace("_A definir._", "*O que esta seção precisa responder para a história ficar de pé, em poucas frases. Ainda por definir.*")
+    m, screens, _ = talk(client, tale, ask, [write("historia/status.md", "# Status\n\nComeçando.\n"), write("historia/capitulos/01-capitulo.md", "# Capítulo 1\n"), write("historia/capítulo.md", "# Capítulo 1\n"),
+                                            write("historia/bible.md", form), "Os três arquivos estão prontos.", write("historia/bible.md", good), "OK."], fluid=True)
+    assert "capítulo.md" in result(2) and disk(tale, "historia/capitulos/01-capitulo.md") is None and disk(tale, "historia/capítulo.md")
+    assert "só com" in Model.seen[5]["messages"][-1]["content"] and disk(tale, "historia/bible.md") == good
+    assert m["content"] == "Os três arquivos estão prontos." and not m["check"]
 
 
 def full(*names):
@@ -191,7 +191,7 @@ def full(*names):
 
 def test_the_idea_he_tells_goes_to_the_files(client, tale):
     whole = full("Premissa", "Conflito", "O mundo", "Regras")
-    m, screens, _ = talk(client, tale, IDEA, ["Adorei a Aiko, que premissa boa.", ("read_file", {"caminho": "historia/bible.md"}), write("historia/bible.md", whole), "Registrei isso na bíblia."], fluid=True)
+    m, screens, _ = talk(client, tale, IDEA, ["Adorei a Aiko, que premissa boa.", write("historia/bible.md", whole), "Registrei isso na bíblia."], fluid=True)
     assert "foi para os arquivos" in Model.seen[1]["messages"][-1]["content"] and disk(tale, "historia/bible.md") == whole
     assert m["content"].startswith("Adorei a Aiko") and m["content"].endswith("Registrei isso na bíblia.") and not m["check"]
 

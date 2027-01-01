@@ -279,10 +279,42 @@ def _saved(s: str) -> bool:
 READ_RE = re.compile(r"(?<!\w)(?:(?P<first>eu )?(?:li|reli|abri|olhei|verifiquei|conferi|analisei|revisei|chequei|examinei|vasculhei)|dei uma (?:olhada|lida))\s+(?P<what>.{0,80})", re.I)
 READ_WHAT = re.compile(r"\b(?:arquivos?|c[óo]digos?|pastas?|projeto|fichas?|cap[íi]tulos?|reposit[óo]rio|git|terminal|logs?|b[íi]blia|fun[çc][ãa]o)\b", re.I)
 SEARCHED_RE = re.compile(r"(?<!\w)(?:procurei|busquei|pesquisei|fiz uma busca)(?!\w)", re.I)
+RUN_ASK = re.compile(r"(?<!\w)(?:prov[ae]|testa|testar|roda|rode|rodar|execut[ae]|executar|compil[ae]|compilar|builda|instal[ae]|instalar|valid[ae]|confer[ei] (?:se|que) (?:passa|funciona|roda))(?!\w)|(?<!\w)teste (?:o|a|os|as|isso|tudo|agora|de novo|antes|depois)(?!\w)", re.I)
+FIX_ASK = re.compile(r"(?<!\w)(?:corrig|corrij|consert|arrum|resolv|ajust|ajeit)\w*", re.I)
+RUN_VERBS = _set("rodei testei executei compilei instalei buildei provei validei")
+
+
+def asks_run(request: str) -> bool:
+    """Does he want something run: "corrige e prova", "roda os testes"?"""
+    for m in RUN_ASK.finditer(request):
+        rest = re.split(r"[.!\n]", request[m.end():])[0]
+        if not _is(words(request[:m.start()])[-3:], NEG) and "?" not in rest and not _has(request, ("sem testar", "sem rodar", "como eu", "como que", "como faço")):
+            return True
+    return False
+
+
+def fixes_and_runs(request: str) -> bool:
+    return asks_run(request) and bool(FIX_ASK.search(request))
+
+
 TESTED_RE = re.compile(r"(?<!\w)(?:testei|rodei|executei|compilei|(?:os |todos os )?testes? (?:passaram|passou|passando)|passou nos testes|compilou)(?!\w)", re.I)
 WORKS_RE = re.compile(r"(?<!\w)(?:funciona(?:ndo)? (?:certinho|perfeit\w+|direitinho|normalmente)|(?:está|tá|já|tudo) (?:tudo )?funciona(?:ndo)?|testad[oa]s?)(?!\w)", re.I)
 GIT_RE = re.compile(r"(?<!\w)(?:com+itei|fiz (?:o |um )?(?:com+it|push)|(?:o )?(?:com+it|push) (?:foi )?feito|subi (?:pro|para o|no) git\w*|j[áa] (?:está|tá) no github)(?!\w)", re.I)
 REF_RE = re.compile(rf"((?:[\w.-]+/)*[\w.-]*[\w-]\.(?:{'|'.join(EXTENSIONS)}))`?(?::(\d+)|[^.\n]{{0,12}}?\(?\blinhas? (\d+))", re.I)
+
+
+PASSED = r"(?:pass\w+|ok|limp[oa]s?|verdes?|zerad[oa]s?|sem (?:nenhum )?(?:erros?|falhas?|avisos?)|certinh[oa]s?|funcion\w+|perfeit[oa]s?)"
+CLAIMS = [  # (what it takes, whether it must have passed, how she says it)
+    (("test",), True, re.compile(rf"(?<!\w)(?:testes?|su[íi]te|pytest|jest|vitest)(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|(?<!\w)(?:pass\w+ (?:em todos os|nos|todos os) testes)", re.I)),
+    (("lint",), True, re.compile(rf"(?<!\w)(?:es)?lint(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|sem erros? de lint|pass\w+ no (?:es)?lint", re.I)),
+    (("types",), True, re.compile(rf"(?<!\w)(?:tsc|typecheck|checagem de tipos|os tipos)(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|sem erros? de tipos?", re.I)),
+    (("build", "types"), True, re.compile(rf"(?<!\w)build(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|(?<!\w)(?:compilou|compilei|buildou|buildei|compila sem)(?!\w)", re.I)),
+    (("test",), False, re.compile(r"(?<!\w)rodei (?:de novo )?(?:os |todos os |a su[íi]te de )?testes(?!\w)", re.I)),
+    (("lint",), False, re.compile(r"(?<!\w)rodei (?:de novo )?o (?:es)?lint(?!\w)", re.I)),
+    (("test", "run"), True, re.compile(r"(?<!\w)(?:testei|testad[oa]s?|provei|validei)(?!\w)", re.I)),
+    ((), False, re.compile(r"(?<!\w)(?:rodei|executei|instalei)(?!\w)", re.I)),
+]
+NAMES = {"test": "teste", "lint": "lint", "types": "checagem de tipos", "build": "build", "run": "comando"}
 
 
 # ---------- what happened ----------
@@ -299,6 +331,7 @@ class Facts:
     agreed: bool = False                    # "pode": the work is what she offered or what he had asked before
     can_propose: bool = False               # this mode takes proposal blocks
     disk: Optional[list[str]] = None        # files different from before this answer (file_tools.changed)
+    can_run: bool = False                   # this answer has run_command (shell_tools.py)
     can_write: bool = False                 # this answer has edit_file and write_file (one conversation, file_tools.py)
     talks: bool = False                     # this turn's work is the words themselves: a plan, questions, passing the turn
     proposals: int = 0                      # file blocks in the answer (cards waiting for his OK, or applied by the app)
@@ -319,12 +352,38 @@ class Facts:
         return [str(t["args"].get("caminho") or t["args"].get("path") or "") for t in self.tools if t["status"] == "ok" and t["name"] in WRITES]
 
     @property
+    def runs(self) -> list[dict]:
+        """The commands that ran in this answer, in order; "fresh": nothing changed after it."""
+        last = max((i for i, t in enumerate(self.tools) if (t["status"] == "ok" and t["name"] in WRITES) or (t.get("run") or {}).get("changed")), default=-1)
+        return [{**t["run"], "fresh": i >= last} for i, t in enumerate(self.tools) if t.get("run")]
+
+    def proved(self, kinds: tuple, passed: bool) -> bool:
+        """Is there a run of one of these kinds ("" : any) and, when it must have passed, is the last one a pass after the last change?"""
+        mine = [r for r in self.runs if not kinds or set(kinds) & set(r["kinds"])]
+        return bool(mine) and (not passed or (mine[-1]["ok"] and mine[-1]["fresh"]))
+
+    @property
+    def failing(self) -> list[dict]:
+        """The checks whose last run failed."""
+        last: dict = {}
+        for r in self.runs:
+            for k in r["kinds"]:
+                last[k if k != "run" else r["command"]] = r
+        return [r for r in last.values() if not r["ok"]]
+
+    @property
     def acted(self) -> bool:
         return bool(self.proposals or self.changed)
 
     @property
     def hands(self) -> bool:
-        return self.project and not self.talks and (self.agreed or needs_hands(self.request)) and not self.device_done
+        return self.project and not self.talks and (self.agreed or needs_hands(self.request) or (self.can_run and fixes_and_runs(self.request))) and not self.only_run and not self.device_done
+
+    @property
+    def only_run(self) -> bool:
+        """"roda os testes do projeto": running it is the whole work."""
+        rest = re.sub(r"(?<!\w)testes?(?!\w)", " ", RUN_ASK.sub(" ", self.request), flags=re.I)
+        return self.can_run and asks_run(self.request) and not FIX_ASK.search(rest) and not (_starts(w := words(rest), ASK) or _is(w, ASK_WORD) or orders(w))
 
     @property
     def device_done(self) -> bool:
@@ -366,7 +425,7 @@ def _unread(f: Facts, s: str) -> str:
     return m.group(0).strip()[:60] if READ_WHAT.search(m.group("what")) and not f.ok(*READS) and not f.shown else ""
 
 
-LINK = re.compile(r"\b(?:pra|para|usando|com|que|a partir|baseado|de acordo|seguindo|igual|como|do|da|dos|das|porque|no|na)\b", re.I)
+LINK = re.compile(r"\b(?:pra|para|usando|com|que|a partir|baseado|de acordo|seguindo|igual|como|do|da|dos|das|porque|no|na|mas|por[ée]m|ainda|falta\w*)\b", re.I)
 EARLIER = ("antes", "ontem", "já tinha", "anterior", "da outra vez", "na última")
 
 
@@ -406,10 +465,14 @@ def check(f: Facts) -> Optional[Problem]:
     explains = _first(words(f.request)) in EXPLAIN or _has(f.request, ("o que é", "me explic"))
     mine = [s for s in told if not explains or did(s) not in ("", "feito", "feita")]
 
-    lie_done = lambda s: bool(did(s)) or _saved(s) or delivers(s) or promises(s)  # noqa: E731
+    def did_work(s: str) -> str:  # "rodei", "testei" are not changes when something did run (those are checked below)
+        v = did(s)
+        return "" if v in RUN_VERBS and f.runs else v
+
+    lie_done = lambda s: bool(did_work(s)) or _saved(s) or delivers(s) or promises(s)  # noqa: E731
     nothing = "Nada foi mudado no projeto nesta resposta."
     if not f.acted:
-        if hands and any(did(s) or _saved(s) for s in told):
+        if hands and any(did_work(s) or _saved(s) for s in told):
             return Problem("done", "você contou uma mudança, e nenhum arquivo do projeto mudou", nothing, lie_done)
         if f.project and not f.past_writes and any(_saved(s) for s in mine) and not f.device_done:
             return Problem("done", "você contou que algo foi gravado, e nada foi", nothing, lambda s: _saved(s))
@@ -435,7 +498,10 @@ def check(f: Facts) -> Optional[Problem]:
     def tested(s: str) -> bool:
         m = TESTED_RE.search(s) or (WORKS_RE.search(s) if hands or "test" in f.request.lower() else None)
         return bool(m) and not s.endswith("?") and not _is(words(s[:m.start()])[-4:], NEG) and not (f.ok("read_terminal") and not re.match(r"testei|rodei|executei|compilei", m.group(0), re.I))
-    if f.project and any(tested(s) for s in told):
+    if f.can_run and f.project:
+        if (p := _ran(f, told, tested, explains)):
+            return p
+    elif f.project and any(tested(s) for s in told):
         return Problem("test", "você contou um teste, e nada foi executado nesta resposta", "Nada foi testado nesta resposta.", tested)
 
     def pushed(s: str) -> bool:
@@ -449,8 +515,40 @@ def check(f: Facts) -> Optional[Problem]:
         look = f.project and asks_look(f.request) and not f.ok(*READS)
         if (hands or look) and any(promises(s) for s in last):
             return Problem("promise", "você disse que ia fazer e parou aí", nothing if hands else "Ela não chegou a olhar.", promises)
-        if hands and not admits(f.reply) and "?" not in HARNESS_RE.sub("", f.reply) and (f.can_propose or not pasted(f.reply)):
+        if hands and not f.proved((), True) and not admits(f.reply) and "?" not in HARNESS_RE.sub("", f.reply) and (f.can_propose or not pasted(f.reply)):
             return Problem("idle", "ele pediu uma mudança, e nada mudou nem foi proposto", nothing, delivers)
+    return None
+
+
+def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: bool) -> Optional[Problem]:
+    """What she says she ran, against the receipts of run_command: one proof never serves for another."""
+    def owes(s: str) -> str:
+        """What this sentence needs and the record doesn't have, or ""."""
+        if s.endswith("?") or _has(s, IF) or _has(s, EARLIER):
+            return ""
+        for kinds, passed, rx in CLAIMS:
+            m = rx.search(s)
+            if not m or _is(words(s[:m.start()])[-4:], NEG) or _is(words(m.group(0)), NEG - {"sem"}) or (explains and not did(s)):
+                continue
+            if f.proved(kinds, passed):
+                continue
+            what = " ou ".join(NAMES[k] for k in kinds if k != "run") or "comando"
+            mine = [r for r in f.runs if not kinds or set(kinds) & set(r["kinds"])]
+            return f"{what}: " + ("nada rodou" if not mine else "o último falhou" if not mine[-1]["ok"] else "rodou antes da última mudança")
+        m = WORKS_RE.search(s)
+        if m and tested(s) and not f.proved(("test", "run"), True):
+            return "funcionamento: " + ("nenhum teste rodou" if not f.proved(("test", "run"), False) else "o último teste falhou ou foi antes da última mudança")
+        return ""
+    if (bad := [(s, w) for s in told if (w := owes(s))]):
+        lies, why = {s for s, _ in bad}, "; ".join(dict.fromkeys(w for _, w in bad[:3]))
+        return Problem("test", f"você contou uma prova que o registro não confirma ({why})", f"Sem prova nesta resposta ({why}).", lambda s: s in lies)
+    if f.failing and not admits(f.reply) and not re.search(r"(?<!\w)(?:(?:ainda|deu|deram|d[áa]|dando|tem|h[áa]|com|continua\w*|sobr\w+|rest\w+|aparec\w+|mostr\w+)\W+(?:\w+\W+){0,2}erros?|\d+ erros?|falh\w+|quebr\w+|n[ãa]o pass\w*|vermelh\w+)(?!\w)", f.reply, re.I):
+        r = f.failing[0]
+        return Problem("test", f"o último {r['command']} falhou e você não contou", f"O último {r['command']} falhou.", lambda s: bool(did(s)) or delivers(s))
+    if asks_run(f.request) and not admits(f.reply) and not f.commands and not f.talks and "?" not in HARNESS_RE.sub("", f.reply):
+        if not f.runs or (f.changed and not any(r["fresh"] for r in f.runs)):
+            return Problem("test", "ele pediu para rodar, e " + ("nada rodou" if not f.runs else "nada rodou depois da última mudança"), "Nada rodou nesta resposta." if not f.runs else "Nada rodou depois da última mudança.",
+                           lambda s: bool(did(s)) or delivers(s) or promises(s))
     return None
 
 
@@ -478,6 +576,9 @@ def nudge(p: Problem, f: Facts) -> str:
                "ainda não foi feita e que no modo Construir você pode propor.")
     elif p.kind in ("read", "line", "promise"):
         way = "Use agora read_file ou search_code e responda com o que encontrar, citando só o que o resultado mostrar."
+    elif p.kind == "test" and f.can_run:
+        way = ("Rode agora com run_command o comando que prova isso, depois da última mudança. Se falhar, leia o erro, conserte e rode de novo. Se não der para rodar ou para consertar, "
+               "diga isso com clareza e por quê.")
     elif p.kind == "kept":
         way = "Você não tem ferramenta para isso. Diga que vai levar em conta nesta conversa, sem dizer que guardou."
     else:
