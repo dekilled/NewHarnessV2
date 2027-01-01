@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import workspace_runtime as wr
 from core import DB_PATH, cut_session, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
 from netguard import assert_public_url
+from llm import base_url, clean_key
 import nsfw_profile
 
 router = APIRouter(prefix="/api")
@@ -256,8 +257,9 @@ async def fetch_image(url: str) -> bytes:
 async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
     if not cfg.api_key:
         raise HTTPException(400, "Configure a geração de imagens em Configurações → Imagens")
-    assert_public_url(cfg.base_url)
-    client = AsyncOpenAI(base_url=cfg.base_url, api_key=cfg.api_key, timeout=240, max_retries=1)
+    url = base_url(cfg.base_url)
+    assert_public_url(url)
+    client = AsyncOpenAI(base_url=url, api_key=clean_key(cfg.api_key), timeout=240, max_retries=1)
     kw = {"model": cfg.model, "prompt": prompt, "n": 1}
     if cfg.size.strip():
         kw["size"] = cfg.size.strip()

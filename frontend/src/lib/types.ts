@@ -206,6 +206,8 @@ export interface Provider {
   api_key_masked: string;
   /** venice, gemini, groq, openrouter, openai, claude, ollama or custom (backend provider_options.py) */
   kind?: string;
+  /** model -> sampling parameters it refuses, which the app never sends (backend llm.py) */
+  refused_params?: Record<string, string[]>;
   options?: Record<string, string | number | boolean>;
   extra_json?: string;
 }

@@ -78,11 +78,9 @@ HOSTS = {"venice.ai": "venice", "generativelanguage.googleapis.com": "gemini", "
 
 
 def kind_of(preset: str, base_url: str) -> str:
-    """The provider's kind: its preset, or (a custom one) the host it points to."""
-    if preset in FIELDS:
-        return preset
-    host = (urlparse(base_url or "").hostname or "").lower()
-    return next((k for h, k in HOSTS.items() if host == h or host.endswith("." + h)), "custom")
+    """The provider's kind: the host it points to (an address can be changed after the preset was picked), else its preset."""
+    host = (urlparse((base_url or "").strip()).hostname or "").lower()
+    return next((k for h, k in HOSTS.items() if host == h or host.endswith("." + h)), preset if preset in FIELDS else "custom")
 
 
 def _coerce(field: dict, value: Any) -> Any:

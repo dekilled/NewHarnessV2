@@ -92,6 +92,8 @@ class Provider(BaseDocument):
         d["has_key"] = bool(k)
         from provider_options import kind_of
         d["kind"] = kind_of(self.preset, self.base_url)
+        from llm import refused_params
+        d["refused_params"] = {m: sorted(off) for m in self.models if (off := refused_params(self, m))}
         return d
 
 

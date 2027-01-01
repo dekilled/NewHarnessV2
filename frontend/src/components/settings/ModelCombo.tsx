@@ -40,6 +40,14 @@ export const ModelCombo = ({ value, models, onChange, placeholder = "modelo", te
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   useEffect(() => {
+    // On a phone the keyboard takes half the screen: the field goes up, so the list fits below it.
+    if (!open || window.innerWidth >= 640) return;
+    const up = () => box.current?.scrollIntoView({ block: "start" });
+    up();
+    window.visualViewport?.addEventListener("resize", up);  // the keyboard opens a moment later
+    return () => window.visualViewport?.removeEventListener("resize", up);
+  }, [open]);
+  useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" });
   }, [hi]);
 
@@ -55,7 +63,7 @@ export const ModelCombo = ({ value, models, onChange, placeholder = "modelo", te
   };
 
   return (
-    <div ref={box} className={`relative min-w-0 ${className}`}>
+    <div ref={box} className={`relative min-w-0 scroll-mt-20 ${className}`}>
       <div className="flex items-center bg-surface-sunken border border-line rounded focus-within:border-brand-500">
         <input data-testid={testId} value={query ?? value} placeholder={placeholder} autoComplete="off" spellCheck={false}
           onFocus={show}
@@ -89,7 +97,7 @@ export const ModelCombo = ({ value, models, onChange, placeholder = "modelo", te
               <button type="button" data-i={i} onMouseDown={(e) => { e.preventDefault(); pick(m); }} onMouseEnter={() => setHi(i)}
                 className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left ${i === hi ? "bg-surface-raised text-fg-strong" : "text-fg-soft"}`}>
                 <span className="w-3.5 shrink-0">{m === value && <Check className="w-3.5 h-3.5 text-brand-300" />}</span>
-                <span className="truncate">{m}</span>
+                <span className="min-w-0 break-all">{m}</span>
               </button>
             </li>
           ))}

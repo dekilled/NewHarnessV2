@@ -23,13 +23,20 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
   const [opts, setOpts] = useState<{ options: Opts; extra: string }>({ options: p.options || {}, extra: p.extra_json || "" });
   const [report, setReport] = useState<any>(null);
   const [testing, setTesting] = useState(false);
+  const [listing, setListing] = useState(false);
 
+  // What is on the card goes to the server first: testing or listing models used to run with the key and
+  // address saved before, and the list that came back was lost unless "Salvar" was pressed again.
+  const store = async (models = f.models) => {
+    const { data } = await api.patch<Provider>(`/providers/${p.id}`, { name: f.name, preset: p.preset, base_url: f.base_url, api_key: f.api_key || undefined, models: models.split(",").map((s) => s.trim()).filter(Boolean), options: opts.options, extra_json: opts.extra });
+    setF({ name: data.name, base_url: data.base_url, api_key: "", models: data.models.join(", ") });
+    onSaved();
+    return data;
+  };
   const save = async () => {
     try {
-      await api.patch(`/providers/${p.id}`, { name: f.name, preset: p.preset, base_url: f.base_url, api_key: f.api_key || undefined, models: f.models.split(",").map((s) => s.trim()).filter(Boolean), options: opts.options, extra_json: opts.extra });
+      await store();
       toast.success("Provider salvo");
-      setF({ ...f, api_key: "" });
-      onSaved();
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -38,20 +45,33 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
     setTesting(true);
     setReport(null);
     try {
+      await store();
       const { data } = await api.post(`/providers/${p.id}/test`, { model });
       setReport(data);
       onSaved();  // what was detected (native tools) shows in Roteamento
+    } catch (e) {
+      toast.error(errMsg(e));
     } finally {
       setTesting(false);
     }
   };
   const fetchModels = async () => {
-    const { data } = await api.get(`/providers/${p.id}/models`);
-    if (data.ok) {
-      setF({ ...f, models: data.models.join(", ") });
-      onSaved();  // the list may say which models take native tools (Venice, OpenRouter)
+    setListing(true);
+    try {
+      await store();
+      const { data } = await api.get(`/providers/${p.id}/models`);
+      if (!data.ok) {
+        toast.error(data.error || "Endpoint não suporta /models");
+        return;
+      }
+      const saved = await store(data.models.join(", "));
+      if (!saved.models.includes(model)) setModel(saved.models[0] || "");
+      toast.success(`${saved.models.length} modelos: já estão em Roteamento`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setListing(false);
     }
-    else toast.error(data.error || "Endpoint não suporta /models");
   };
   const remove = async () => {
     await api.delete(`/providers/${p.id}`);
@@ -65,18 +85,18 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
         <span className="text-xs text-fg-subtle">{p.has_key ? `chave ${p.api_key_masked}` : "sem chave"}</span>
         <button data-testid={`provider-delete-${p.id}`} onClick={remove} className="ml-auto text-fg-subtle hover:text-danger-300"><Trash2 className="w-3.5 h-3.5" /></button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid sm:grid-cols-2 gap-2">
         <Input data-testid={`provider-name-${p.id}`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Nome" />
         <Input data-testid={`provider-base-url-${p.id}`} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} placeholder="Base URL" className="font-mono text-xs" />
         <Input data-testid={`provider-api-key-${p.id}`} type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder={p.has_key ? "manter chave atual" : "API key"} />
         <div className="flex gap-1">
           <Input data-testid={`provider-models-${p.id}`} value={f.models} onChange={(e) => setF({ ...f, models: e.target.value })} placeholder="modelos, separados, por vírgula" className="font-mono text-xs" />
-          <Button variant="ghost" onClick={fetchModels} data-testid={`provider-fetch-models-${p.id}`} className="text-xs text-fg-muted">/models</Button>
+          <Button variant="ghost" onClick={fetchModels} disabled={listing} data-testid={`provider-fetch-models-${p.id}`} className="shrink-0 text-xs text-brand-300">{listing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}Buscar modelos</Button>
         </div>
       </div>
       <ProviderOptions kind={p.kind || "custom"} options={opts.options} extraJson={opts.extra} onChange={(options, extra) => setOpts({ options, extra })} />
-      <div className="flex items-center gap-2 mt-3">
-        <ModelCombo testId={`provider-test-model-${p.id}`} value={model} models={p.models} onChange={setModel} className="w-64 max-w-[55%]" />
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <ModelCombo testId={`provider-test-model-${p.id}`} value={model} models={p.models} onChange={setModel} className="w-full sm:w-64" />
         <Button data-testid={`provider-test-btn-${p.id}`} variant="ghost" onClick={test} disabled={testing || !model} className="text-xs text-warn-300">
           {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Zap className="w-3.5 h-3.5 mr-1" />} Testar capacidades
         </Button>
@@ -116,7 +136,7 @@ const CustomForm = ({ onDone }: { onDone: (added: boolean) => void }) => {
   return (
     <div className="border border-brand-500/40 rounded-lg p-4 bg-surface/50 space-y-2" data-testid="provider-custom-form">
       <p className="text-xs text-fg-muted">Qualquer endpoint compatível com a API da OpenAI (Venice, OpenRouter, Groq, Together, DeepSeek…).</p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid sm:grid-cols-2 gap-2">
         <Input data-testid="custom-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Nome (ex.: Venice)" />
         <Input data-testid="custom-base-url" value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} placeholder="https://api.exemplo.com/v1" className="font-mono text-xs" />
         <Input data-testid="custom-api-key" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder="API key" />

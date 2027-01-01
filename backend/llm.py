@@ -1,11 +1,13 @@
 import re
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
-from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, Omit
 
 from core import Provider, db, get_settings, oid
 from netguard import assert_public_url
+from provider_options import kind_of, request_extras
 
 MODE_TASK = {"chat": "chat", "plan": "planner", "build": "coder", "workspace": "coder"}
 
@@ -13,7 +15,7 @@ PRESETS = [
     {"preset": "ollama", "name": "Ollama Cloud", "base_url": "https://ollama.com/v1", "models": ["gemma4:31b-cloud", "gpt-oss:120b", "kimi-k2.6", "deepseek-v4.1-flash"]},
     {"preset": "openai", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "models": ["gpt-5.4-mini", "gpt-5.5"]},
     {"preset": "gemini", "name": "Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/", "models": ["gemini-3-flash", "gemini-3.1-pro"]},
-    {"preset": "claude", "name": "Claude", "base_url": "https://api.anthropic.com/v1/", "models": ["claude-sonnet-4-6", "claude-haiku-4-5"]},
+    {"preset": "claude", "name": "Claude", "base_url": "https://api.anthropic.com/v1/", "models": ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-sonnet-4-6"]},
     {"preset": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "models": ["openrouter/auto"]},
     {"preset": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1", "models": ["llama-3.3-70b-versatile"]},
     {"preset": "venice", "name": "Venice", "base_url": "https://api.venice.ai/api/v1", "models": ["llama-3.3-70b"]},
@@ -27,9 +29,34 @@ def clean_key(key: str) -> str:
     return re.sub(r"[\s\u200b-\u200d\u2060\ufeff]", "", key or "")
 
 
+KNOWN_HOSTS = {urlparse(x["base_url"]).hostname: x["base_url"] for x in PRESETS if x["base_url"]}
+ENDPOINT = re.compile(r"/(chat/completions|completions|messages|responses|models|embeddings|images/generations)/*$")
+
+
+def base_url(url: str) -> str:
+    """The address the app calls, from the one typed: a provider's documentation shows the whole
+    endpoint (https://api.anthropic.com/v1/messages), and the app adds /chat/completions itself. For
+    the known providers the host is enough; for any other one, only the endpoint at the end goes."""
+    url = re.sub(r"[\s\u200b-\u200d\u2060\ufeff]", "", url or "")
+    if url and "://" not in url:
+        url = "https://" + url
+    return KNOWN_HOSTS.get((urlparse(url).hostname or "").lower()) or ENDPOINT.sub("", url.split("?")[0])
+
+
 def client_for(p: Provider) -> AsyncOpenAI:
-    assert_public_url(p.base_url)
-    return AsyncOpenAI(base_url=p.base_url.strip(), api_key=clean_key(p.api_key) or "none", timeout=180, max_retries=2)
+    url = base_url(p.base_url)
+    assert_public_url(url)
+    return AsyncOpenAI(base_url=url, api_key=clean_key(p.api_key) or "none", timeout=180, max_retries=2)
+
+
+async def list_models(p: Provider) -> list:
+    """The provider's models. Anthropic's list is not part of its OpenAI-compatible layer: it wants its
+    own headers, and gives 20 at a time."""
+    extra: dict = {}
+    if kind_of(p.preset, p.base_url) == "claude":
+        extra = {"extra_headers": {"x-api-key": clean_key(p.api_key) or "none", "anthropic-version": "2023-06-01", "Authorization": Omit()},
+                 "extra_query": {"limit": 1000}}
+    return list((await client_for(p).models.list(**extra)).data)
 
 
 def error_detail(e: Exception) -> str:
@@ -107,14 +134,70 @@ async def sampling(p: Provider, model: str) -> dict:
 async def call_args(p: Provider, model: str, max_tokens: Optional[int] = None) -> dict:
     """Everything a request to this provider/model carries besides the messages: the model's sampling,
     the provider's own options (provider_options.py, in extra_body) and max_tokens."""
-    from provider_options import kind_of, request_extras
-    args = await sampling(p, model)
+    off = refused_params(p, model)
+    args = {k: v for k, v in (await sampling(p, model)).items() if k not in off}
+    claude = claude_version(model)
+    if claude and "temperature" in args:
+        args.pop("top_p", None)  # the earlier Claudes take one or the other, not both
+    if max_tokens and claude and claude >= (5, 0):
+        max_tokens += 4000  # these think before answering, and the thinking counts: a short limit left no answer
     extra, max_tokens = request_extras(kind_of(p.preset, p.base_url), p.options or {}, p.extra_json or "", max_tokens)
+    extra = {k: v for k, v in extra.items() if k not in off}
     if extra:
         args["extra_body"] = extra
     if max_tokens:
         args["max_tokens"] = max_tokens
     return args
+
+
+SAMPLERS = ("temperature", "top_p", "top_k", "min_p", "repetition_penalty", "frequency_penalty", "presence_penalty")
+_learned: dict[tuple[str, str], set[str]] = {}  # (provider address, model) -> what it refused since the app started
+
+
+def claude_version(model: str) -> Optional[tuple[int, int]]:
+    """(4, 6) for claude-sonnet-4-6, anthropic/claude-sonnet-4.6 or claude-haiku-4-5-20251001; a Claude
+    with no number in its name counts as a new one; None when it isn't a Claude."""
+    m = (model or "").lower()
+    if "claude" not in m:
+        return None
+    found = re.search(r"claude-(?:[a-z]+-)?(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?", m)
+    return (int(found[1]), int(found[2] or 0)) if found else (99, 0)
+
+
+def refused_params(p: Provider, model: str) -> set[str]:
+    """The sampling parameters this model doesn't take, whatever the screen has for it. Claude 4.7 and
+    later answer 400 to them (the earlier ones, to temperature and top_p together: see call_args).
+    Source: platform.claude.com, OpenAI SDK compatibility. For any other model, what create() learned."""
+    off = set(_learned.get((base_url(p.base_url), model), ()))
+    if (claude_version(model) or (0, 0)) >= (4, 7):
+        off |= {"temperature", "top_p", "top_k"}
+    return off
+
+
+async def create(c: AsyncOpenAI, p: Provider, model: str, **args: Any):
+    """chat.completions.create that gives up on a parameter the model refuses, and remembers it,
+    instead of losing the answer: each provider has models with fixed sampling, and new ones appear."""
+    while True:
+        try:
+            return await c.chat.completions.create(model=model, **args)
+        except APIStatusError as e:
+            said = str(e).lower()
+            if e.status_code not in (400, 422):
+                raise
+            if "max_completion_tokens" in said and "max_tokens" in args:
+                args["max_completion_tokens"] = args.pop("max_tokens")
+                continue
+            body = args.get("extra_body") or {}
+            sent = [k for k in SAMPLERS if k in args or k in body]
+            off = [k for k in sent if k in said or (k.endswith("_penalty") and "penalty is not" in said)]
+            if "temperature" in off and "top_p" in off and "both" in said:
+                off = ["top_p"]
+            if not off:
+                raise
+            _learned.setdefault((base_url(p.base_url), model), set()).update(off)
+            args = {k: v for k, v in args.items() if k not in off}
+            if body:
+                args["extra_body"] = {k: v for k, v in body.items() if k not in off}
 
 
 async def resolve(task: str) -> tuple[Provider, str]:
@@ -132,7 +215,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
     c = client_for(p)
     got = False
     try:
-        stream = await c.chat.completions.create(model=model, messages=messages, stream=True, **await call_args(p, model, max_tokens))
+        stream = await create(c, p, model, messages=messages, stream=True, **await call_args(p, model, max_tokens))
         try:
             async for ev in stream:
                 if not ev.choices:
@@ -149,7 +232,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
         if got:
             raise
     # Fallback for partially compatible endpoints without streaming
-    resp = await c.chat.completions.create(model=model, messages=messages, **await call_args(p, model, max_tokens))
+    resp = await create(c, p, model, messages=messages, **await call_args(p, model, max_tokens))
     yield resp.choices[0].message.content or ""
 
 
@@ -162,7 +245,7 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
     ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
     so the caller can fall back to the text protocol (endpoints/models without tool support)."""
     c = client_for(p)
-    stream = await c.chat.completions.create(model=model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
+    stream = await create(c, p, model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
     slots: dict = {}
     try:
         async for ev in stream:
@@ -191,7 +274,7 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
 
 
 async def complete(p: Provider, model: str, messages: list[dict]) -> str:
-    resp = await client_for(p).chat.completions.create(model=model, messages=messages, **await call_args(p, model))
+    resp = await create(client_for(p), p, model, messages=messages, **await call_args(p, model))
     return resp.choices[0].message.content or ""
 
 
@@ -199,8 +282,9 @@ async def embed(texts: list[str], cfg=None) -> Optional[list[list[float]]]:
     cfg = cfg or (await get_settings()).embedding
     if not cfg.enabled or not cfg.api_key:
         return None
-    assert_public_url(cfg.base_url)
-    c = AsyncOpenAI(base_url=cfg.base_url, api_key=cfg.api_key, timeout=120, max_retries=2)
+    url = base_url(cfg.base_url)
+    assert_public_url(url)
+    c = AsyncOpenAI(base_url=url, api_key=clean_key(cfg.api_key), timeout=120, max_retries=2)
     out: list[list[float]] = []
     for i in range(0, len(texts), 32):
         resp = await c.embeddings.create(model=cfg.model, input=texts[i:i + 32])

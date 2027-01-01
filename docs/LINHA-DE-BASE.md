@@ -63,7 +63,7 @@ Não testado: modelo real, aparelho, build do Android, voz, "Oi Emma". As duas o
 
 Na beta, o perfil Safe dizia "Somente leitura", mas na conversa fluida ela já escrevia arquivos nele. Corrigido na Fase 2.
 
-## Fase 2, no mesmo ramo (01/01/2027, ainda sem APK)
+## Fase 2, no mesmo ramo (01/01/2027)
 
 A Fase 1 continua aberta até o teste no aparelho; o que aparecer lá vem antes.
 
@@ -79,3 +79,15 @@ A Fase 1 continua aberta até o teste no aparelho; o que aparecer lá vem antes.
 Conferido com modelo simulado: o aceite (dois arquivos num pedido, diffs, os dois no disco, desfazer), os casos acima em `reading_test.py`, os 89 testes de modos, e a suíte inteira sem falha nova contra a beta. Não testado: modelo real, aparelho, build do Android.
 
 Ainda não: "pede na primeira vez de cada comando" da Dupla vem com a Fase 3, que dá o terminal a ela.
+
+## Primeiro uso da 115 (01/01/2027)
+
+O Eric não conseguiu testar a 115: ficou preso em Ajustes. Corrigido antes do APK seguinte:
+
+- **Roteamento no celular:** provedor e modelo ocupam a largura do cartão, um embaixo do outro; a lista sobe para caber acima do teclado. Trocar o provedor troca também o modelo (antes ficava o modelo do provedor velho). "Usar este modelo em todas as rotas".
+- **Endereço:** vale o endereço inteiro da documentação (`/v1/messages`, `/chat/completions`) ou só o host. O app continua falando pela camada compatível com a OpenAI; o protocolo nativo da Anthropic não existe nele.
+- **Parâmetros recusados:** Claude 4.7 em diante não recebe temperature, top_p nem top_k; nos anteriores vai só um dos dois primeiros. Com qualquer outro modelo que recuse um parâmetro, o app tira, tenta de novo e lembra (`llm.create`).
+- **Lista de modelos:** a da Anthropic pede cabeçalhos próprios. "Buscar modelos" agora guarda a chave, busca e já salva a lista.
+- **Voz com Claude 5 em diante:** o raciocínio conta no limite da resposta, e o limite curto podia deixar a resposta vazia; agora há folga.
+
+Conferido em `first_use_test.py` (provedor simulado que recusa como os reais) e num passeio do app vazio em 412 px: chave, modelo nas cinco rotas, salvar e primeira mensagem. Não testado: chave e modelo reais.

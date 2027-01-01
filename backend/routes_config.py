@@ -7,7 +7,7 @@ from pydantic import BaseModel, ValidationError
 
 from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
-from llm import PRESETS, call_args, clean_key, client_for, embed, refused, why_failed
+from llm import PRESETS, base_url, call_args, clean_key, client_for, create, embed, list_models, refused, why_failed
 import tool_modes
 import provider_options
 from workspace_runtime import PROFILES
@@ -89,6 +89,7 @@ async def list_providers():
 
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
+    body.base_url = base_url(body.base_url)
     assert_public_url(body.base_url)
     opts, extra = provider_options.clean(provider_options.kind_of(body.preset, body.base_url), body.options or {}, body.extra_json or "")
     p = Provider(**body.model_dump(exclude={"api_key", "options", "extra_json"}), api_key=clean_key(body.api_key or ""), options=opts, extra_json=extra)
@@ -100,6 +101,7 @@ async def create_provider(body: ProviderIn):
 
 @router.patch("/providers/{pid}")
 async def update_provider(pid: str, body: ProviderIn):
+    body.base_url = base_url(body.base_url)
     assert_public_url(body.base_url)
     upd = body.model_dump(exclude={"api_key", "options", "extra_json"})
     if body.options is not None or body.extra_json is not None:
@@ -131,10 +133,10 @@ async def _provider(pid: str) -> Provider:
 async def provider_models(pid: str):
     p = await _provider(pid)
     try:
-        res = await client_for(p).models.list()
+        found = await list_models(p)
         # Venice and OpenRouter say which models take native tools: remembered for each (tool_modes.py).
-        await tool_modes.remember(p.id or "", {m.id: tool_modes.from_listing(m) for m in res.data}, "lista de modelos")
-        return {"ok": True, "models": sorted(m.id for m in res.data)}
+        await tool_modes.remember(p.id or "", {m.id: tool_modes.from_listing(m) for m in found}, "lista de modelos")
+        return {"ok": True, "models": sorted(m.id for m in found)}
     except Exception as e:
         return {"ok": False, "models": p.models, "error": refused(e, p.name) or str(e)[:300]}
 
@@ -150,25 +152,25 @@ async def test_provider(pid: str, body: TestIn):
     report = {"model": body.model}
     t = time.monotonic()
     try:
-        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}], **await call_args(p, body.model))
+        r = await create(c, p, body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}], **await call_args(p, body.model))
         report.update(chat=True, latency_ms=int((time.monotonic() - t) * 1000), reply=(r.choices[0].message.content or "")[:80])
     except Exception as e:
         return {**report, "chat": False, "error": refused(e, p.name) or str(e)[:300]}
     try:
-        stream = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "diga oi"}], stream=True)
+        stream = await create(c, p, body.model, messages=[{"role": "user", "content": "diga oi"}], stream=True)
         async for _ in stream:
             break
         report["streaming"] = True
     except Exception:
         report["streaming"] = False
     try:
-        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": 'Retorne o JSON {"ok": true}'}], response_format={"type": "json_object"})
+        r = await create(c, p, body.model, messages=[{"role": "user", "content": 'Retorne o JSON {"ok": true}'}], response_format={"type": "json_object"})
         report["json_mode"] = "ok" in (r.choices[0].message.content or "")
     except Exception:
         report["json_mode"] = False
     # Native tools: ask it to call "ping" and see whether a real call comes back (tool_modes.py).
     try:
-        r = await c.chat.completions.create(model=body.model, tools=[tool_modes.PING], **await call_args(p, body.model),
+        r = await create(c, p, body.model, tools=[tool_modes.PING], **await call_args(p, body.model),
                                             messages=[{"role": "user", "content": "Chame a ferramenta ping agora, sem escrever nada."}])
         report["tools"] = bool(r.choices[0].message.tool_calls)
     except Exception as e:
@@ -194,9 +196,11 @@ async def write_settings(body: SettingsIn):
         s.model_params = {k[:300]: v for k, v in body.model_params.items() if "::" in k and any(x is not None for x in v.model_dump().values())}
     if body.embedding is not None:
         s.embedding = merged(s.embedding, body.embedding, EmbeddingConfig)
+        s.embedding.base_url = base_url(s.embedding.base_url)
         assert_public_url(s.embedding.base_url)
     if body.image_gen is not None:
         s.image_gen = merged(s.image_gen, body.image_gen, ImageGenConfig)
+        s.image_gen.base_url = base_url(s.image_gen.base_url)
         assert_public_url(s.image_gen.base_url)
     if body.voice is not None:
         s.voice = merged(s.voice, body.voice, VoiceConfig)

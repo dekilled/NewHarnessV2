@@ -20,14 +20,17 @@ const TOOL_MODES = [
   { v: "text", label: "escritas no texto" },
 ];
 const detected = (c?: ModelCaps) =>
-  !c ? "ainda não detectado: use /models ou \u201cTestar capacidades\u201d em Providers"
+  !c ? "ainda não detectado: use “Buscar modelos” ou \u201cTestar capacidades\u201d em Providers"
     : `detectado: ${c.native_tools ? "nativas \u2713" : "s\u00f3 no texto"} (${c.source})`;
 const has = (v: unknown) => v !== null && v !== undefined && v !== "";
 // The button's summary: just the values, in the order of the fields ("0.6 · 0.9 · 0 · 0"; – = default).
-const summary = (s?: Sampling) => (PARAMS.some((p) => has(s?.[p.key])) ? PARAMS.map((p) => (has(s?.[p.key]) ? String(s![p.key]) : "–")).join(" · ") : "padrão");
+const summary = (s?: Sampling, refused: string[] = []) => {
+  const sent = PARAMS.map((p) => (has(s?.[p.key]) && !refused.includes(p.key) ? String(s![p.key]) : "–"));
+  return sent.some((v) => v !== "–") ? sent.join(" · ") : "padrão";
+};
 
 /** The four sampling knobs of one model (empty = the provider's default). */
-const ParamsPanel = ({ value, onChange, caps }: { value: Sampling; onChange: (s: Sampling) => void; caps?: ModelCaps }) => (
+const ParamsPanel = ({ value, onChange, caps, refused }: { value: Sampling; onChange: (s: Sampling) => void; caps?: ModelCaps; refused: string[] }) => (
   <div className="mt-2.5 pt-2.5 border-t border-line/70 space-y-2" data-testid="routing-params">
     <label className="flex flex-wrap items-center gap-2">
       <span className="text-[11px] font-mono text-fg-soft w-28">ferramentas</span>
@@ -41,14 +44,15 @@ const ParamsPanel = ({ value, onChange, caps }: { value: Sampling; onChange: (s:
       {PARAMS.map((p) => (
         <label key={p.key} className="block">
           <span className="block text-[11px] font-mono text-fg-soft">{p.label}</span>
-          <input type="number" inputMode="decimal" min={p.min} max={p.max} step={p.step} placeholder="padrão" data-testid={`routing-param-${p.key}`}
-            value={has(value[p.key]) ? String(value[p.key]) : ""}
+          <input type="number" inputMode="decimal" min={p.min} max={p.max} step={p.step} placeholder={refused.includes(p.key) ? "não aceita" : "padrão"} disabled={refused.includes(p.key)} data-testid={`routing-param-${p.key}`}
+            value={has(value[p.key]) && !refused.includes(p.key) ? String(value[p.key]) : ""}
             onChange={(e) => onChange({ ...value, [p.key]: e.target.value === "" ? null : Number(e.target.value) })}
-            className="mt-0.5 w-full bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brand-500" />
+            className="mt-0.5 w-full bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brand-500 disabled:opacity-50" />
           <span className="block text-[10.5px] text-fg-subtle mt-0.5 leading-tight">{p.hint}</span>
         </label>
       ))}
     </div>
+    {refused.length > 0 && <p className="text-[11px] text-fg-muted" data-testid="routing-params-refused">Este modelo não aceita {refused.join(", ")}: o app não envia, mesmo que haja um valor salvo.</p>}
     <div className="flex flex-wrap items-center gap-2 text-[11px]">
       <button type="button" onClick={() => onChange(SUGGESTED)} className="px-2 py-1 rounded border border-line text-fg-soft hover:bg-surface-raised" data-testid="routing-params-suggested">Usar 0.6 · 0.9 · 0 · 0</button>
       <button type="button" onClick={() => onChange({})} className="px-2 py-1 rounded text-fg-subtle hover:text-fg">Voltar ao padrão</button>
@@ -77,6 +81,13 @@ export const RoutingSection = () => {
     }
   }, [settings]);
 
+  // Another provider has other models: keeping the old one left a route that could only fail.
+  const pickProvider = (task: string, id: string) => {
+    const models = providers.find((p) => p.id === id)?.models || [];
+    const now = routing[task]?.model || "";
+    set(task, { provider_id: id, model: models.includes(now) ? now : models[0] || "" });
+  };
+  const applyToAll = (r: RouteTarget) => setRouting({ ...routing, ...Object.fromEntries(TASKS.map((t) => [t.key, { ...r }])) });
   const set = (task: string, patch: Partial<RouteTarget>) => setRouting({ ...routing, [task]: { ...(routing[task] || { provider_id: "", model: "" }), ...patch } });
   const save = async () => {
     try {
@@ -96,23 +107,26 @@ export const RoutingSection = () => {
         const key = r.provider_id && r.model ? `${r.provider_id}::${r.model}` : "";
         return (
           <div key={t.key} className="border border-line rounded-lg p-3 bg-surface/50">
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
-              <div className="w-36 shrink-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex items-center gap-2 sm:gap-3">
+              <div className="min-w-0 sm:w-36 sm:shrink-0">
                 <div className="text-sm text-fg-strong font-medium">{t.label}</div>
                 <div className="text-[11px] text-fg-subtle">{t.hint}</div>
               </div>
-              <select data-testid={`routing-provider-${t.key}`} value={r.provider_id} onChange={(e) => set(t.key, { provider_id: e.target.value })} className="bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs">
+              <select data-testid={`routing-provider-${t.key}`} value={r.provider_id} onChange={(e) => pickProvider(t.key, e.target.value)} className="col-span-2 w-full sm:w-auto sm:max-w-[12rem] bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs">
                 <option value="">— provider —</option>
                 {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
-              <ModelCombo testId={`routing-model-${t.key}`} value={r.model} models={prov?.models || []} onChange={(m) => set(t.key, { model: m })} className="flex-1" />
+              <ModelCombo testId={`routing-model-${t.key}`} value={r.model} models={prov?.models || []} onChange={(m) => set(t.key, { model: m })} className="col-span-2 sm:flex-1" />
               <button type="button" disabled={!key} onClick={() => setOpened(opened === t.key ? null : t.key)} data-testid={`routing-params-btn-${t.key}`}
                 title="Parâmetros do modelo: temperature · top_p · frequency_penalty · presence_penalty"
-                className={`shrink-0 max-w-[11rem] inline-flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-mono disabled:opacity-40 ${opened === t.key ? "border-brand-500/60 text-brand-200" : "border-line text-fg-muted hover:text-fg"}`}>
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{summary(key ? params[key] : undefined)}</span>
+                className={`row-start-1 col-start-2 sm:order-last shrink-0 max-w-[11rem] inline-flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-mono disabled:opacity-40 ${opened === t.key ? "border-brand-500/60 text-brand-200" : "border-line text-fg-muted hover:text-fg"}`}>
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{summary(key ? params[key] : undefined, prov?.refused_params?.[r.model])}</span>
               </button>
             </div>
-            {opened === t.key && key && <ParamsPanel value={params[key] || {}} caps={settings?.model_caps?.[key]} onChange={(v) => setParams({ ...params, [key]: v })} />}
+            {opened === t.key && key && <ParamsPanel refused={prov?.refused_params?.[r.model] || []} value={params[key] || {}} caps={settings?.model_caps?.[key]} onChange={(v) => setParams({ ...params, [key]: v })} />}
+            {t.key === "chat" && key && (
+              <button type="button" onClick={() => applyToAll(r)} data-testid="routing-use-everywhere" className="mt-2 text-[11.5px] text-brand-300 hover:text-brand-200">Usar este modelo em todas as rotas</button>
+            )}
           </div>
         );
       })}
