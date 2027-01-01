@@ -26,3 +26,22 @@ def assert_public_url(url: str) -> str:
         if not ip.is_global or ip.is_multicast:
             raise HTTPException(400, f"Endereço bloqueado (rede privada/interna): {p.hostname}")
     return url
+
+
+def assert_provider_url(url: str) -> str:
+    """A model's address, typed by him in Configurações: his own network counts (a model on his PC). What
+    stays out is what is never a model: link-local (cloud metadata), multicast and the like."""
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise HTTPException(400, "URL inválida: use http(s)://host")
+    if _private_allowed():
+        return url
+    try:
+        infos = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        raise HTTPException(400, f"Host não resolvido: {p.hostname}")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise HTTPException(400, f"Endereço bloqueado: {p.hostname}")
+    return url

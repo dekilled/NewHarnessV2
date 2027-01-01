@@ -359,6 +359,18 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
   `cd desktop && npm i && npm start`.
 
 
+## Conversa e trabalho em modelos separados (`backend/duo.py`)
+
+Teste, desligado de início: Configurações → Roteamento. Um modelo conversa (rota `talker`) e, quando há trabalho, termina com um bloco de tarefa. Só a tarefa vai para o modelo das rotas de sempre, que usa as mesmas ferramentas, aprovações e conferências. Depois quem conversou conta o resultado a partir dos registros, e a mesma trava da verdade lê o que foi dito.
+
+- Conteúdo adulto nunca vai para um Claude, nem por um revendedor: vai para a rota `hot` ("Trabalho adulto"), e sem ela o app diz que falta escolher. Se ele só aparece no meio do trabalho, o modelo é trocado ali.
+- Conteúdo adulto com menor de idade não vai para modelo nenhum.
+- Se quem conversa não responde (um PC desligado, por exemplo), a resposta é feita por um modelo só, e isso aparece embaixo dela.
+- Um provedor pode estar na rede da casa (`netguard.assert_provider_url`), como um modelo no PC.
+- "Quem recusou" (`backend/refusals.py`): a Emma, o filtro do provedor, a ferramenta de imagem ou o próprio app.
+
+Os testes (`duo_test.py`) mudam as rotas do servidor inteiro: rode o arquivo sozinho, não junto com a suíte.
+
 ## Perfil comum e perfil privado (SFW / NSFW, `backend/nsfw_profile.py`)
 
 - **A tag:** cada conversa e cada memória de projeto tem `nsfw` (o perfil em que nasceu). Um check único filtra tudo pelo perfil atual: `scope(query)` nas listas e `visible(doc)` ao abrir por id. O que é do outro perfil responde 404, como se não existisse.

@@ -10,9 +10,10 @@ from fastapi import HTTPException
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, Omit
 
 import claude_api
+import refusals
 import spend
 from core import Provider, db, get_settings, oid
-from netguard import assert_public_url
+from netguard import assert_provider_url, assert_public_url
 from provider_options import kind_of, request_extras
 
 MODE_TASK = {"chat": "chat", "plan": "planner", "build": "coder", "workspace": "coder"}
@@ -51,7 +52,7 @@ def base_url(url: str) -> str:
 
 def client_for(p: Provider) -> AsyncOpenAI:
     url = base_url(p.base_url)
-    assert_public_url(url)
+    assert_provider_url(url)
     return AsyncOpenAI(base_url=url, api_key=clean_key(p.api_key) or "none", timeout=180, max_retries=2)
 
 
@@ -227,7 +228,7 @@ async def _claude(p: Provider, model: str, messages: list[dict], tools: Optional
     """The turn in Anthropic's API. Raises Layer when it refuses the request itself before writing
     anything: the compatible layer still may take it."""
     url = base_url(p.base_url)
-    assert_public_url(url)
+    assert_provider_url(url)
     try:
         extra = json.loads(p.extra_json) if p.extra_json else {}
     except json.JSONDecodeError:
@@ -270,6 +271,8 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
                 usage = getattr(ev, "usage", None) or usage
                 if not ev.choices:
                     continue
+                if ev.choices[0].finish_reason == "content_filter":
+                    refusals.note()
                 delta = ev.choices[0].delta
                 if delta and delta.content:
                     got = True
@@ -314,6 +317,8 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
             usage = getattr(ev, "usage", None) or usage
             if not ev.choices:
                 continue
+            if ev.choices[0].finish_reason == "content_filter":
+                refusals.note()
             delta = ev.choices[0].delta
             if not delta:
                 continue

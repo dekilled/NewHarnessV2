@@ -171,6 +171,7 @@ class Settings(BaseDocument):
     nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "build"  # safe (Observar) | build (Dupla) | full: what she does by herself (docs/CONTRATO-EMMA.md)
+    duo: bool = False  # one model talks, another works (duo.py): routing["talker"], routing["hot"] and the usual routes
     profiles_v: int = 0  # 2: the profile was picked with the contract's meaning
 
     @classmethod
@@ -248,6 +249,8 @@ class Message(BaseDocument):
     app: Optional[dict] = None  # the app she opened and that works: the button "Abrir o app" ({id, project_id, command, folder})
     artifacts: list[dict] = []  # the screens of this answer (artifacts.py): {title, about, kind, project_id + path | attachment_id}
     moved: Optional[dict] = None  # the conversation became this project's in this answer: {project_id, name, after: the end of what she had written}
+    duo: Optional[dict] = None  # an answer made by two models (duo.py): {talker, worker, task, adult, swapped, result}
+    refused: Optional[dict] = None  # who said no to the request: {who: emma | provider | image | app, name, why}
     check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)

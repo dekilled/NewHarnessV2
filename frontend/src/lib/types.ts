@@ -143,6 +143,10 @@ export interface Message {
   artifacts?: Artifact[];
   /** The conversation became this project's in this answer; `after`: the end of what she had written by then. */
   moved?: { project_id: string; name: string; after: string } | null;
+  /** An answer made by two models (backend duo.py); `fallback`: the talker that didn't answer. */
+  duo?: { talker?: string; worker?: string; task?: string; adult?: boolean; swapped?: string; result?: string; fallback?: string } | null;
+  /** Who said no to the request, and why (backend refusals.py). */
+  refused?: { who: "emma" | "provider" | "image" | "app"; name: string; why: string } | null;
   check?: string[]; // what the app itself says under the answer (backend/truth.py)
 }
 
@@ -288,6 +292,8 @@ export interface Settings {
   /** Emma's photo (data URL); empty: the app's own. */
   emma_photo?: string;
   sandbox_profile: string;
+  /** One model talks, another works (backend duo.py). */
+  duo?: boolean;
   tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 

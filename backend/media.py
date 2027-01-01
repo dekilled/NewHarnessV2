@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import workspace_runtime as wr
 from core import DB_PATH, cut_session, ImageGenConfig, Message, Session, audit, db, get_project, get_settings, now_iso, oid
+import refusals
 from netguard import assert_public_url
 from llm import base_url, clean_key
 import nsfw_profile
@@ -266,6 +267,8 @@ async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
     try:
         resp = await client.images.generate(**kw)
     except Exception as e:
+        if refusals.by_filter(str(e)):
+            raise HTTPException(422, f"Quem recusou foi a ferramenta de imagem ({cfg.model}): o filtro de conteúdo dela barrou o pedido.")
         raise HTTPException(502, f"Falha na API de imagens: {str(e)[:300]}")
     item = (resp.data or [None])[0]
     if item and item.b64_json:
@@ -276,7 +279,7 @@ async def generate_image(cfg: ImageGenConfig, prompt: str) -> bytes:
         except httpx.HTTPError as e:
             raise HTTPException(502, f"Falha ao baixar a imagem gerada: {e}")
     # Providers such as Gemini answer 200 with no image when their safety filter blocks the prompt.
-    raise HTTPException(422, "A API respondeu sem nenhuma imagem: o prompt provavelmente foi bloqueado pelo filtro de conteúdo do provedor. Tente reformular.")
+    raise HTTPException(422, f"A ferramenta de imagem ({cfg.model}) respondeu sem nenhuma imagem. Quem recusou foi ela: o mais provável é o filtro de conteúdo.")
 
 
 class ImageIn(BaseModel):

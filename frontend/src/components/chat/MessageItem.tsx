@@ -1,6 +1,6 @@
 import { EmmaAvatar, useAnswerState } from "@/components/common/EmmaAvatar";
 import { memo, useEffect, useState } from "react";
-import { AlertTriangle, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Volume2, Wrench } from "lucide-react";
+import { AlertTriangle, Ban, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
 import { lookOf } from "@/lib/modeLook";
 import { Markdown } from "./Markdown";
@@ -215,6 +215,30 @@ const lastOf = (list: Action[]) => [...new Map(list.map((a) => [`${a.project_id}
 
 /** Her photo by each message; the frame says what this answer is doing. */
 const AnswerAvatar = ({ msg }: { msg: Message }) => <EmmaAvatar state={useAnswerState(msg)} size={36} className="mt-0.5" />;
+
+const REFUSER = { emma: (n: string) => `Emma (${n})`, provider: (n: string) => n, image: (n: string) => `a ferramenta de imagem (${n})`, app: () => "o LUMNA" };
+/** Who said no, in one line: her, the provider's filter, the image tool or the app itself. */
+const RefusedLine = ({ id, r, said }: { id: string; r: NonNullable<Message["refused"]>; said: string }) => (
+  <div className="mt-2 flex items-start gap-2 text-[12.5px] text-fg-muted" data-testid={`refused-${id}`}>
+    <Ban className="w-3.5 h-3.5 mt-0.5 shrink-0" /> <span className="min-w-0 break-words"><b className="text-fg-soft font-medium">Quem recusou: {REFUSER[r.who](r.name)}.</b>{said.trim() !== r.why && ` ${r.why.charAt(0).toUpperCase()}${r.why.slice(1).replace(/\.$/, "")}.`}</span>
+  </div>
+);
+
+/** What went from the model that talks to the one that works: closed, for him to check whenever he wants. */
+const DuoLine = ({ id, d }: { id: string; d: NonNullable<Message["duo"]> }) => {
+  if (d.fallback) return <p className="mt-2 text-[12px] text-fg-subtle" data-testid={`duo-${id}`}>{d.fallback} não respondeu. Um modelo só fez esta resposta.</p>;
+  if (!d.task) return null;
+  return (
+    <details className="mt-2 text-[12px] text-fg-subtle" data-testid={`duo-${id}`}>
+      <summary className="cursor-pointer py-1 break-words">{d.worker ? `Trabalho feito por ${d.worker}` : "Trabalho que não foi feito"}</summary>
+      <div className="mt-1 rounded-lg border border-line p-3 space-y-2 text-fg-muted">
+        <p className="whitespace-pre-wrap break-words"><b className="text-fg-soft font-medium">O que foi pedido a ele:</b> {d.task}</p>
+        {d.swapped && <p>Começou com {d.swapped} e trocou no meio, porque apareceu conteúdo adulto.</p>}
+        <p>Quem conversou: {d.talker}</p>
+      </div>
+    </details>
+  );
+};
 
 const MovedCard = ({ name }: { name: string }) => (
   <div className="lm-mv" data-testid="moved-card"><Ic n="pasta" /><div><b>Esta conversa virou o projeto {name}</b><span>Ela saiu do Chat e agora mora aqui.</span></div></div>
@@ -433,6 +457,8 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> <span className="min-w-0">{msg.check.join(" ")}</span>
         </div>
       )}
+      {msg.refused && !msg.streaming && <RefusedLine id={msg.id} r={msg.refused} said={msg.content} />}
+      {msg.duo && !msg.streaming && <DuoLine id={msg.id} d={msg.duo} />}
       {plan?.quiet && !slim && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
       <ArtifactCards msg={msg} name={plan?.nameOf ?? (() => undefined)} />
       {slim && !msg.streaming && <ReadFiles files={lastOf(msgActions)} />}

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
-from netguard import assert_public_url
+from netguard import assert_provider_url, assert_public_url
 from llm import PRESETS, base_url, call_args, clean_key, client_for, create, embed, list_models, refused, why_failed
 import tool_modes
 import provider_options
@@ -41,6 +41,7 @@ class SettingsIn(BaseModel):
     nsfw_on_start: Optional[bool] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
+    duo: Optional[bool] = None
 
 
 def public_settings(s: Settings) -> dict:
@@ -91,7 +92,7 @@ async def list_providers():
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
     body.base_url = base_url(body.base_url)
-    assert_public_url(body.base_url)
+    assert_provider_url(body.base_url)
     opts, extra = provider_options.clean(provider_options.kind_of(body.preset, body.base_url), body.options or {}, body.extra_json or "")
     p = Provider(**body.model_dump(exclude={"api_key", "options", "extra_json"}), api_key=clean_key(body.api_key or ""), options=opts, extra_json=extra)
     res = await db.providers.insert_one(p.to_mongo())
@@ -103,7 +104,7 @@ async def create_provider(body: ProviderIn):
 @router.patch("/providers/{pid}")
 async def update_provider(pid: str, body: ProviderIn):
     body.base_url = base_url(body.base_url)
-    assert_public_url(body.base_url)
+    assert_provider_url(body.base_url)
     upd = body.model_dump(exclude={"api_key", "options", "extra_json"})
     if body.options is not None or body.extra_json is not None:
         cur = await _provider(pid)
@@ -226,6 +227,8 @@ async def write_settings(body: SettingsIn):
         s.nsfw_on_start = body.nsfw_on_start
     if body.system_prompt is not None:
         s.system_prompt = body.system_prompt
+    if body.duo is not None:
+        s.duo = body.duo
     if body.sandbox_profile is not None:
         prof = PROFILES.get(body.sandbox_profile)
         if not prof or not prof["enabled"]:

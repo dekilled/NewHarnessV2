@@ -276,7 +276,7 @@ class TestSSRF:
         assert r.status_code == 200, r.text
         assert r.json().get("ok") is True
 
-    @pytest.mark.parametrize("bad", ["http://localhost:11434/v1", "http://10.0.0.1"])
+    @pytest.mark.parametrize("bad", ["http://169.254.169.254/v1", "http://0.0.0.0:11434/v1"])  # his own network is allowed: a model on his PC
     def test_provider_base_url_blocked(self, api, bad):
         r = api.post(f"{API}/providers",
                      json={"name": "TEST_prov", "preset": "custom", "base_url": bad,

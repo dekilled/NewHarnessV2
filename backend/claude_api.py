@@ -18,6 +18,7 @@ from typing import AsyncIterator, Optional
 
 import anthropic
 
+import refusals
 import spend
 
 log = logging.getLogger("claude")
@@ -221,7 +222,10 @@ async def turn(address: str, key: str, model: str, messages: list[dict], tools: 
     if (meter := spend.METER.get()):
         meter.add(model, u.input_tokens, u.cache_read_input_tokens or 0, u.cache_creation_input_tokens or 0, u.output_tokens)
     log.info("Claude %s: in %s, cache read %s, cache write %s, out %s, stop %s", model, u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.output_tokens, final.stop_reason)
-    if final.stop_reason == "refusal":  # calls cut in the middle are not to be run
+    if final.stop_reason == "refusal":
+        kind = getattr(getattr(final, "stop_details", None), "category", None) or ""
+        refusals.note("o filtro de segurança dele barrou a resposta" + (f" ({refusals.CATEGORIES.get(kind, kind)})" if kind else ""))
+        # Calls cut in the middle are not to be run
         yield "text", ("\n\n" if said else "") + "O filtro de segurança da Anthropic barrou esta resposta. Não foi o app nem um erro na sua chave."
         return
     if (calls := _keep(final.content, seal, offered, raw)):

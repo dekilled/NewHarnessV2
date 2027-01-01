@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
@@ -69,6 +70,11 @@ const TASKS = [
   { key: "vision", label: "Visão", hint: "Mensagens com imagem (opcional; sem ele usa a tarefa do modo)" },
 ];
 
+const DUO = [
+  { key: "talker", label: "Quem conversa", hint: "Fala com você do jeito da Emma. Pode ser um modelo no seu PC." },
+  { key: "hot", label: "Trabalho adulto", hint: "Faz o trabalho com conteúdo adulto, que nunca vai para a Anthropic (opcional)." },
+];
+
 export const RoutingSection = () => {
   const { settings, providers, refreshConfig } = useApp();
   const [routing, setRouting] = useState<Record<string, RouteTarget>>({});
@@ -99,8 +105,49 @@ export const RoutingSection = () => {
     }
   };
 
+  const ready = !!routing.talker?.provider_id && !!routing.talker?.model;
+  const turnDuo = async (on: boolean) => {
+    try {
+      await api.put("/settings", { duo: on, routing, model_params: params });
+      toast.success(on ? "Conversa e trabalho em modelos separados" : "Um modelo só, como antes");
+      refreshConfig();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
   return (
     <div className="space-y-3" data-testid="routing-section">
+      <div className="border border-line rounded-lg p-3 bg-surface/50 space-y-3" data-testid="duo-card">
+        <label className="flex items-center gap-3 cursor-pointer">
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm text-fg-strong font-medium">Conversa e trabalho em modelos separados <span className="ml-1 text-[10px] uppercase tracking-wider text-brand-300">teste</span></span>
+            <span className="block text-[11.5px] text-fg-muted mt-0.5">Um modelo conversa com você. Quando há trabalho, ele passa só a tarefa, sem a conversa, para o modelo das rotas abaixo e depois conta o resultado. Se quem conversa não responder, volta a ser um modelo só.</span>
+            {!ready && <span className="block text-[11.5px] text-warn-300 mt-1">Para ligar, escolha quem conversa.</span>}
+          </span>
+          <Switch checked={!!settings?.duo} disabled={!ready && !settings?.duo} onCheckedChange={turnDuo} data-testid="duo-switch" />
+        </label>
+        {DUO.map((t) => {
+          const r = routing[t.key] || { provider_id: "", model: "" };
+          return (
+            <div key={t.key} className="grid sm:flex items-center gap-2 sm:gap-3 pt-3 border-t border-line/70">
+              <div className="min-w-0 sm:w-36 sm:shrink-0">
+                <div className="text-sm text-fg-strong font-medium">{t.label}</div>
+                <div className="text-[11px] text-fg-subtle">{t.hint}</div>
+              </div>
+              <select data-testid={`routing-provider-${t.key}`} value={r.provider_id} onChange={(e) => pickProvider(t.key, e.target.value)} className="w-full sm:w-auto sm:max-w-[12rem] bg-surface-sunken border border-line rounded px-2 py-1.5 text-xs">
+                <option value="">— provider —</option>
+                {providers.filter((p) => t.key !== "hot" || !/anthropic\.com/i.test(p.base_url)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <ModelCombo testId={`routing-model-${t.key}`} value={r.model} models={providers.find((p) => p.id === r.provider_id)?.models || []} onChange={(m) => set(t.key, { model: m })} className="sm:flex-1" />
+            </div>
+          );
+        })}
+        {DUO.some((t) => JSON.stringify(routing[t.key]) !== JSON.stringify(settings?.routing[t.key])) && settings?.duo && (
+          <Button onClick={save} data-testid="duo-save" className="bg-brand-500 hover:bg-brand-400 text-white">Salvar estes modelos</Button>
+        )}
+        <p className="text-[11px] text-fg-subtle">Modelo no seu PC: em Providers, adicione um personalizado com o endereço dele na rede (ex.: http://192.168.0.10:11434/v1), sem chave. O PC precisa estar ligado e na mesma rede.</p>
+      </div>
       {TASKS.map((t) => {
         const r = routing[t.key] || { provider_id: "", model: "" };
         const prov = providers.find((p) => p.id === r.provider_id);

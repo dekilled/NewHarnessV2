@@ -634,7 +634,9 @@ def _git(f: Facts, s: str, what: re.Pattern, name: str) -> bool:
 
 def only_plans(text: str) -> bool:
     """Does it say only what she understood and will do, with nothing told as done?"""
-    return not any(did(s) or _saved(s) or delivers(s) or TESTED_RE.search(s) or COMMIT_RE.search(s) or PUSH_RE.search(s) for s in sentences(text))
+    def told(s: str) -> bool:  # "vou fazer agora": the "agora" of a plan is not the "agora" of "agora está certo"
+        return delivers(re.sub(r"(?<!\w)agora(?: mesmo)?(?!\w)", "", s, flags=re.I) if re.search(r"(?<!\w)vou \w+(?:ar|er|ir|ôr|or)(?!\w)", s, re.I) else s)
+    return not any(did(s) or _saved(s) or told(s) or TESTED_RE.search(s) or COMMIT_RE.search(s) or PUSH_RE.search(s) for s in sentences(text))
 
 
 def pasted(reply: str) -> bool:
