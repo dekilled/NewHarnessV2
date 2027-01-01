@@ -5,10 +5,8 @@ import { Download, KeyRound, Layers, LogOut, RefreshCw, RotateCw, ScrollText, Se
 import { useNavigate } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
-import { autoHideNav } from "@/lib/navPref";
 import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
 import { useInstallPrompt } from "@/lib/pwa";
-import { MobileChromeContext } from "./MobileChrome";
 import { ModeSwitcher, useFluidState, useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { projectColor } from "@/components/sidebar/ProjectsTab";
 import { MemorySection } from "@/components/sidebar/MemorySection";
@@ -166,11 +164,6 @@ export const MobileShell = () => {
   const voice = () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`);
   useBackCloses(area !== "chat", () => (sub ? setSub("") : area === "projects" && inside ? setInside(false) : go("chat")));
 
-  // Aparência → "Esconder a barra de abas no Chat": only then there is a handle to bring it back.
-  const hiding = autoHideNav();
-  const [navHidden, setNavHidden] = useState(hiding);
-  useEffect(() => { if (talking && hiding) setNavHidden(true); }, [talking, hiding]);
-  const hideNav = hiding && navHidden && talking;
   const fluidState = useFluidState(false);
   const switchItems = useSwitchItems(false);
   const switchRow = talking && !fluidState.on && switchItems.length > 1;
@@ -185,7 +178,6 @@ export const MobileShell = () => {
   const empty = <ChatHome home={home} onTalk={openTalk} onVoice={voice} onStart={() => window.dispatchEvent(new CustomEvent("lumna:seed", { detail: "Cria um app pra mim: " }))} />;
   const title = area === "projects" ? "Projetos" : area === "reminders" ? "Lembretes" : "Mais";
   return (
-    <MobileChromeContext.Provider value={{ navHidden: hideNav, setNavHidden, handle: hiding }}>
       <div className="lm h-[100dvh] flex flex-col overflow-hidden" data-testid="mobile-shell">
         {talking ? (
           <>
@@ -218,16 +210,14 @@ export const MobileShell = () => {
             )}
           </>
         )}
-        {!hideNav && (
-          <nav className="lm-nav" data-testid="mobile-tab-bar">
-            {AREAS.map(([k, label, icon]) => (
-              <button key={k} className={area === k ? "on" : ""} onClick={() => go(k)} data-testid={`mobile-tab-${k}`} aria-current={area === k ? "page" : undefined}>
-                <Ic n={icon} />{label}
-                {k === "projects" && area !== k && pulse.waiting.some((w) => w.project_id) && <span className="lm-badge" data-testid="mobile-approvals-badge">{pulse.waiting.filter((w) => w.project_id).length}</span>}
-              </button>
-            ))}
-          </nav>
-        )}
+        <nav className="lm-nav" data-testid="mobile-tab-bar">
+          {AREAS.map(([k, label, icon]) => (
+            <button key={k} className={area === k ? "on" : ""} onClick={() => go(k)} data-testid={`mobile-tab-${k}`} aria-current={area === k ? "page" : undefined}>
+              <Ic n={icon} />{label}
+              {k === "projects" && area !== k && pulse.waiting.some((w) => w.project_id) && <span className="lm-badge" data-testid="mobile-approvals-badge">{pulse.waiting.filter((w) => w.project_id).length}</span>}
+            </button>
+          ))}
+        </nav>
         {panel && <EmmaPanel project={talking ? activeProject : null} state={state} tab={tab} setTab={setTab} waiting={pulse.waiting.filter((w) => !talking || !pid || w.project_id === pid).length} again={`${actionsVersion}|${state}|${pulse.waiting.length}`}
           onClose={() => setPanel(false)} goTo={(p, m) => openTalk(p.project_id && projects.some((x) => x.id === p.project_id) ? p.project_id : null, p.session_id, m)}
           onEdit={(id, path) => {
@@ -239,6 +229,5 @@ export const MobileShell = () => {
           }} />}
         <TalksSheet open={talks} onClose={() => setTalks(false)} />
       </div>
-    </MobileChromeContext.Provider>
   );
 };

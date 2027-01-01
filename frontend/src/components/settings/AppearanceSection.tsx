@@ -4,25 +4,10 @@ import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTheme } from "@/context/ThemeContext";
 import { Switch } from "@/components/ui/switch";
-import { autoHideNav, setAutoHideNav } from "@/lib/navPref";
 import { setFluid, setPen, useFluid, usePen } from "@/lib/fluid";
 import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
-
-/** Phone: the tab bar starts hidden whenever the Chat comes back (lib/navPref). */
-const AutoHideNav = () => {
-  const [on, setOn] = useState(autoHideNav);
-  return (
-    <label className="flex items-center gap-3 rounded-xl border border-line bg-tone-panel/70 p-4 cursor-pointer" data-testid="auto-hide-nav">
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm text-fg-strong">Esconder a barra de abas no Chat</span>
-        <span className="block text-xs text-fg-muted mt-0.5">No celular: toda vez que você volta para o Chat a barra já vem escondida. Para mostrar, toque ou deslize no composer.</span>
-      </span>
-      <Switch checked={on} onCheckedChange={(v: boolean) => { setOn(v); setAutoHideNav(v); }} data-testid="auto-hide-nav-switch" />
-    </label>
-  );
-};
 
 /** Fluid conversation (lib/fluid): one chat, the action picked from what the user writes. */
 const FluidToggle = () => {
@@ -201,7 +186,6 @@ export const AppearanceSection = () => {
 
       <FluidToggle />
       <PenToggle />
-      <AutoHideNav />
 
       <PreviewMock t={draft} />
 

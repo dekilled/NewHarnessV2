@@ -1,4 +1,4 @@
-import { PointerEvent, useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, PenLine, Plus, Sparkles, Square, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -6,10 +6,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
-import { useSwitchItems } from "@/components/shell/ModeSwitcher";
-import { useFluid } from "@/lib/fluid";
 import { useLook } from "@/lib/modeLook";
-import { useMobileChrome } from "@/components/mobile/MobileChrome";
 import { Ic } from "@/components/mobile/Ic";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
@@ -20,64 +17,6 @@ import { transcribe } from "@/lib/voice";
 import { listen, useVoiceEngine, type Engine, type Listening } from "@/lib/voiceMode";
 import { FileChip } from "@/components/common/FileViewer";
 import { ComposerInput, ComposerInputHandle, TOUCH } from "./ComposerInput";
-
-const SWIPE_MIN = 24;
-
-/**
- * Mobile-only grip on the composer's top edge: tap or swipe down/up hides/shows the tab bar,
- * swipe left/right switches to the next/previous chat mode (skipping modes that need a project).
- */
-const ComposerHandle = () => {
-  const chrome = useMobileChrome();
-  const { mode, modeId, setMode } = useApp();
-  const items = useSwitchItems(false);
-  const fluid = useFluid();
-  const start = useRef<{ x: number; y: number } | null>(null);
-  if (!chrome?.handle) return null;
-  const available = items.filter((x) => !x.locked);
-  const cycle = (dir: 1 | -1) => {
-    const cur = mode === "workspace" ? "workspace" : modeId;
-    const i = Math.max(0, available.findIndex((x) => x.key === cur));
-    const next = available[(i + dir + available.length) % available.length];
-    if (next && next.key !== cur) setMode(next.engine, next.key === "workspace" ? null : next.key);
-  };
-  const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    start.current = { x: e.clientX, y: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const onUp = (e: PointerEvent<HTMLDivElement>) => {
-    const s0 = start.current;
-    start.current = null;
-    if (!s0) return;
-    const dx = e.clientX - s0.x;
-    const dy = e.clientY - s0.y;
-    if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) chrome.setNavHidden(!chrome.navHidden);
-    else if (Math.abs(dy) >= Math.abs(dx)) chrome.setNavHidden(dy > 0);
-    else if (!fluid) cycle(dx < 0 ? 1 : -1);  // fluid conversation: no actions to swipe through
-  };
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`${chrome.navHidden ? "Mostrar" : "Esconder"} barra de abas; deslize para os lados para trocar o modo`}
-      data-testid="composer-handle"
-      data-nav-hidden={chrome.navHidden}
-      onPointerDown={onDown}
-      onPointerUp={onUp}
-      onPointerCancel={() => (start.current = null)}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") cycle(-1);
-        if (e.key === "ArrowRight") cycle(1);
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chrome.setNavHidden(!chrome.navHidden); }
-      }}
-      className="mx-auto -mt-1 mb-1 w-32 h-6 flex items-center justify-center gap-1.5 touch-none select-none cursor-grab"
-    >
-      {available.map((x) => (
-        <span key={x.key} className="h-1.5 rounded-full transition-all duration-200" style={{ width: x.key === (mode === "workspace" ? "workspace" : modeId) ? 28 : 6, background: x.key === (mode === "workspace" ? "workspace" : modeId) ? x.color : "#334155" }} />
-      ))}
-    </div>
-  );
-};
 
 // An attachment being uploaded: images show a preview, documents a chip.
 type Pending = { key: string; preview?: string; name: string; size: number; type?: string; id?: string; failed?: boolean };
@@ -322,7 +261,6 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
     const item = "gap-3 min-h-[46px] text-[15px] focus:bg-surface-raised";
     return (
       <div className="lm-cp" data-testid="composer-slim">
-        <ComposerHandle />
         {fileChip}
         {pending}
         {imageMode && canGenerate && <div className="px-3 pt-2 flex items-center gap-2 text-[13px]" style={{ color: "var(--lm-vio)" }}><ImagePlus className="w-4 h-4" /> Gerar imagem <button onClick={() => setImageMode(false)} className="w-9 h-9 grid place-items-center" aria-label="Sair de gerar imagem"><X className="w-4 h-4" /></button></div>}
@@ -354,7 +292,6 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
 
   return (
     <div className="p-3 pt-2">
-      <ComposerHandle />
       <div className="rounded-lg border bg-surface-sunken/80 transition-colors" style={{ borderColor: `${m.hex}66`, boxShadow: `0 0 0 1px ${m.hex}14, 0 8px 30px -12px ${m.hex}30` }}>
         {fileChip}
         {pending}

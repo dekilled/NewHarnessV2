@@ -275,7 +275,7 @@ Duas peças, as duas guardadas no banco:
   - De fábrica: Chat (só a ação Chat) e Projeto (Chat → Planner → Build).
   - Modelos prontos: História, Aprendizado, Ideias, Código e Hacking.
 - **Cada projeto usa um modo** (`projects.mode`), escolhido no popup de novo projeto ou pelo menu do cartão na página Modos. O chat livre usa o modo Chat.
-- **O seletor** mostra as ações do modo (`/api/modes/current`). No celular é só isso, com swipe no composer.
+- **O seletor** mostra as ações do modo (`/api/modes/current`). No celular é uma linha acima da conversa, só com a Conversa fluida desligada. A barra de baixo fica sempre visível.
 - **O Workspace é um módulo, não uma ação.** Aparece só quando alguma ação do modo cria arquivos ou usa o terminal.
   - **No PC:** é a aba de sempre. O chat dele reproduz o modo inteiro numa janela menor (`wsAction`), com o arquivo aberto indo junto.
   - **No celular:** é a aba da navbar para navegar e editar. Com Build escolhido no Chat, o arquivo aberto vira um chip `📄 arquivo ✕` no composer e vai como contexto.
