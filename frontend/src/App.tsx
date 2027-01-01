@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import LoginPage from "@/pages/LoginPage";
 import { WakeWord } from "@/components/voice/WakeWord";
+import { AskFirst } from "@/components/common/AskFirst";
 import { ShortcutsDialog } from "@/components/shell/ShortcutsDialog";
 
 // Each screen is its own file, loaded when it is opened: the app starts by reading only the login and
@@ -67,6 +68,7 @@ export default function App() {
           <AuthProvider>
             <BrowserRouter>
               <AppRouter />
+              <AskFirst />
             </BrowserRouter>
             <Toaster theme="dark" position={TOAST_POSITION} richColors closeButton />
           </AuthProvider>

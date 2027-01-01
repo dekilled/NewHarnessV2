@@ -90,7 +90,7 @@ const PhoneSettings = ({ tab, setTab }: { tab: string; setTab: (k: string) => vo
   // Opened straight in an area (a link elsewhere in the app): back goes to where he was.
   const back = () => (fromList ? toList() : (window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate("/"));
   return (
-    <div className="lm h-[100dvh] flex flex-col overflow-hidden" data-testid="settings-page">
+    <div className="lm lm-page h-[100dvh] flex flex-col overflow-hidden" data-testid="settings-page">
       <header className="lm-head !items-center !justify-start !gap-3">
         <button className="lm-ib" onClick={back} aria-label="Voltar" data-testid="settings-back-link"><Ic n="volta" /></button>
         <h1 className="lm-tt min-w-0 truncate" data-testid="settings-title">{now ? now.label : "Ajustes"}</h1>

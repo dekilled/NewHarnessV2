@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Section } from "@/components/shell/Section";
+import { askFirst } from "@/components/common/AskFirst";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import type { Memory, MemoryKind } from "@/lib/types";
@@ -28,6 +29,16 @@ export const MemorySection = () => {
   useEffect(() => {
     load();
   }, [load, memoryVersion]);
+
+  const remove = async (m: Memory) => {
+    if (!(await askFirst({ title: "Apagar esta memória?", text: `“${m.content.length > 140 ? `${m.content.slice(0, 140)}…` : m.content}” A Emma deixa de lembrar disso neste projeto.` }))) return;
+    try {
+      await api.delete(`/memories/${m.id}`);
+      load();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
 
   const add = async () => {
     if (!text.trim() || !activeProject) return;
@@ -78,7 +89,7 @@ export const MemorySection = () => {
           <div key={m.id} className="group flex items-start gap-2 px-3 py-1 text-xs text-fg-soft" data-testid={`memory-item-${m.id}`}>
             <span className={`mt-0.5 shrink-0 px-1 rounded border text-[9.5px] uppercase ${KIND[m.kind]?.cls}`}>{KIND[m.kind]?.label}</span>
             <span className="flex-1 leading-snug">{m.content}</span>
-            <button data-testid={`memory-delete-${m.id}`} onClick={() => api.delete(`/memories/${m.id}`).then(load)} className="opacity-0 group-hover:opacity-100 text-fg-subtle hover:text-danger-300">
+            <button data-testid={`memory-delete-${m.id}`} aria-label="Apagar memória" onClick={() => remove(m)} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 max-md:-mt-3 text-fg-subtle hover:text-danger-300">
               <Trash2 className="w-3 h-3" />
             </button>
           </div>

@@ -270,3 +270,24 @@ def test_the_picture_and_the_taps_are_only_for_her():
     assert ap.photo
     ap.pictured("https://fora.example/x.jpg")
     assert ap.photo == ""
+
+
+@pytest.mark.parametrize("hours, up", [(3 / 3600, False), (0, True)])
+def test_app_time(client, site, hours, up):
+    """An app left running stops after the time he set, and says why; "until I stop it" leaves it up."""
+    p = site({"index.html": "<h1>Oi</h1>"})
+    before = client.get(f"{API}/settings").json()["tools"]
+    assert client.put(f"{API}/settings", json={"tools": {**before, "app_hours": hours}}).ok
+    try:
+        ap = client.post(f"{API}/projects/{p['id']}/processes", json={"command": "python3 -m http.server {PORT}"}).json()
+        assert ap["status"] == "running"
+        time.sleep(1.5)
+        now = lambda: next(x for x in client.get(f"{API}/projects/{p['id']}/processes").json() if x["id"] == ap["id"])  # noqa: E731
+        assert now()["status"] == "running"  # not before its time
+        time.sleep(3.5)
+        assert (now()["status"] == "running") is up
+        assert ("o tempo que você definiu" in client.get(f"{API}/processes/{ap['id']}/logs").text) is not up
+        if up:
+            client.post(f"{API}/processes/{ap['id']}/stop")
+    finally:
+        client.put(f"{API}/settings", json={"tools": before})

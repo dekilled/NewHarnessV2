@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ImageUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { askFirst } from "@/components/common/AskFirst";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Bar } from "@/components/common/Bar";
@@ -261,7 +262,12 @@ export const AppearanceSection = () => {
                 {t.builtin && <span className="ml-auto shrink-0 whitespace-nowrap text-[9px] uppercase tracking-wide text-fg-subtle">preset</span>}
               </div>
               {!t.builtin && (
-                <button data-testid={`theme-delete-${t.id}`} onClick={(e) => { e.stopPropagation(); deleteTheme(t.id); toast.message("Tema excluído"); }}
+                <button data-testid={`theme-delete-${t.id}`} aria-label={`Apagar o tema ${t.name}`} onClick={async (e) => {
+                  e.stopPropagation();
+                  if (!(await askFirst({ title: `Apagar o tema "${t.name}"?`, text: t.id === activeId ? "É o que está em uso: o app volta para o tema padrão. Não dá para desfazer." : "Não dá para desfazer." }))) return;
+                  deleteTheme(t.id);
+                  toast.message("Tema excluído");
+                }}
                   className="absolute top-1.5 right-1.5 p-1 rounded text-fg-subtle hover:text-danger-300 hover:bg-surface">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

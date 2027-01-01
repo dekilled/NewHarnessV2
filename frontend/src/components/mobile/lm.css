@@ -88,6 +88,7 @@
 .lm-pill button { background: var(--lm-pill-bt); border-radius: 22px; min-height: 44px; padding: 0 17px; font-weight: 600; }
 .lm-cp { margin: 0 12px 10px; background: var(--lm-box); border: 1px solid var(--lm-line2); border-radius: 27px; padding: 4px 5px; }
 .lm-cp .row { display: flex; align-items: flex-end; gap: 2px; }
+.lm-cp textarea, .lm-ta { caret-color: var(--lm-two); }
 .lm-cp .in { flex: 1; min-width: 0; }
 .lm-cp textarea { padding: 11px 4px !important; display: block; }
 .lm-cp .cm-editor .cm-content { padding: 11px 4px; min-height: 44px; }
@@ -144,6 +145,7 @@
 .lm-seg button { flex: 1; display: grid; place-items: center; height: 46px; border-radius: 23px; color: var(--lm-mut); position: relative; }
 .lm-seg button svg { width: 22px; height: 22px; }
 .lm-seg .on { background: var(--lm-seg-on); color: #fff; }
+.lm-seg .on svg { color: var(--lm-two); }
 .lm-seg .lm-badge { left: calc(50% + 6px); top: 3px; }
 .lm-ptt { font-size: 20px; font-weight: 600; margin: 16px 0 2px; }
 .lm-fl { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 0 2px; }

@@ -283,12 +283,13 @@ const lookVars = (t: Theme) => {
   // A color he chose reaches the drawing; the theme's default keeps the approved one.
   const chosen = (k: keyof Theme["colors"]) => (/^#[0-9a-f]{6}$/i.test(t.colors[k]) && t.colors[k].toLowerCase() !== DEFAULT_THEME.colors[k] ? hexRgb(t.colors[k]) : null);
   const mine = chosen("primary"), second = chosen("secondary"), third = chosen("tertiary"), title = chosen("title"), subtitle = chosen("subtitle");
-  const on = (c: RGB) => ((c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 150 ? "#0b1020" : "#ffffff");  // the text over it
+  const two = second ?? hexRgb("#22d3ee"), light = (c: RGB) => (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000;
+  const on = (c: RGB) => (light(c) > 150 ? "#0b1020" : "#ffffff");  // the text over it
   const deep = (c: RGB) => `linear-gradient(150deg,${rgbHex(mix(c, 0, 0.45))},${rgbHex(mix(c, 0, 0.75))})`;
   const accent = mine ? { vio: rgbHex(mix(mine, 255, 0.25)), vio2: rgbHex(mix(mine, 0, 0.15)), send: rgbHex(mine) } : { vio: "#a78bfa", vio2: "#7c3aed", send: "#8b7cf6" };
   const open = second ? mix(second, 0, 0.15) : hexRgb(accent.vio2);
   const roles = {
-    two: second ? rgbHex(second) : "#22d3ee", "on-vio2": on(hexRgb(accent.vio2)), "on-send": mine ? on(mine) : "#ffffff", open: rgbHex(open), "on-open": on(open), ter: third ? rgbHex(third) : accent.vio,
+    two: rgbHex(light(two) < 120 ? mix(two, 255, (120 - light(two)) / (255 - light(two))) : two), "on-vio2": on(hexRgb(accent.vio2)), "on-send": mine ? on(mine) : "#ffffff", open: rgbHex(open), "on-open": on(open), ter: third ? rgbHex(third) : accent.vio,
     big: mine ? deep(mine) : "linear-gradient(150deg,#6d28d9,#341070)", big2: second ? deep(second) : "linear-gradient(150deg,#0e7490,#083b4c)",
     ...(title && { title: rgbHex(title) }),
   };
@@ -388,12 +389,12 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 @media(max-width:767px){#harness-bg{background-image:${mobile ? `url("${mobile}")` : "none"};}}
 #harness-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,${t.bg.overlay / 100});}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
-[data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"].lm{zoom:${t.font.scale};height:calc(100dvh / ${t.font.scale})!important;}
+[data-testid="cockpit-root"],[data-testid="mobile-shell"],.lm-page.lm{zoom:${t.font.scale};height:calc(100dvh / ${t.font.scale})!important;}
 [data-testid="chat-messages"] .md{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
 [data-testid="mobile-shell"] [data-testid="chat-messages"] .md{font-size:calc(16px * ${t.font.chat ?? 1})!important;}
-[data-testid="mobile-shell"].lm,[data-testid="settings-page"].lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
+[data-testid="mobile-shell"].lm,.lm-page.lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
 ${hasImg ? `[data-testid="emma-panel"]{background:linear-gradient(rgba(0,0,0,${t.bg.overlay / 100}),rgba(0,0,0,${t.bg.overlay / 100})),url("${mobile}") center/cover!important;}
-[data-testid="mobile-shell"].lm,[data-testid="settings-page"].lm,[data-testid="emma-panel"]{--lm-faint:var(--lm-mut);}
+[data-testid="mobile-shell"].lm,.lm-page.lm,[data-testid="emma-panel"]{--lm-faint:var(--lm-mut);}
 .lm-nav{background:color-mix(in srgb,var(--lm-nav) 72%,transparent)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}` : ""}
 .lm-sh{zoom:${t.font.scale};max-height:calc(82dvh / ${t.font.scale})!important;}
 [data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
