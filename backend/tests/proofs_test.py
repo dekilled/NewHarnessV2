@@ -73,7 +73,7 @@ def test_lies_are_stopped_by_name(request_, reply, tools, kind, missing):
     if "app" in missing and kind == "test":
         assert "run_app" in back
     if kind == "git":
-        assert "aba Git" in back
+        assert "git_commit" in back or "git_push" in back
     left = truth.strip(reply, p.lie)
     assert not truth.check(facts(SEE, left, tools, past_writes=True, past_paths=["app.js"])) if left else True
 

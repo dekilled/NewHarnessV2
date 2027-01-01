@@ -27,7 +27,8 @@ Essa cobrança nasce junto com as primeiras ferramentas, na Fase 1. A tela bonit
 | Criar e editar arquivo do projeto | só sugere | sozinha | sozinha |
 | Rodar teste, lint e build do projeto | não roda | pede na primeira vez de cada comando, depois sozinha | igual à Dupla |
 | Instalar pacote, usar a internet pelo terminal, outros comandos | não roda | pede | pede; no PC com terminal isolado, aceita qualquer comando |
-| Apagar, enviar para o Git, mexer fora do projeto | não faz | sempre pede | sempre pede |
+| Commit e ramo, só no aparelho | não faz | faz sozinha | faz sozinha |
+| Apagar, trazer ou enviar pelo Git, criar repositório ou segredo, iniciar build, mexer fora do projeto | não faz | sempre pede | sempre pede |
 
 O normal será a **Dupla**. Celular, lembretes, luzes e busca na web continuam como hoje.
 

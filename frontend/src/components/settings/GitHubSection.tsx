@@ -5,13 +5,35 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 
+// GitHub fills the form from the address; "All repositories" is the one thing it can't fill.
+const NEW_TOKEN = "https://github.com/settings/personal-access-tokens/new?name=LUMNA&contents=write&administration=write&secrets=write&workflows=write&actions=write";
+const NEEDS: [string, string][] = [
+  ["Contents", "commits, enviar e trazer"], ["Workflows", "enviar o arquivo do build"], ["Actions", "acompanhar o build e baixar o APK"],
+  ["Administration", "criar repositório"], ["Secrets", "criar a chave de assinatura"],
+];
+type Secret = { id: string; repo: string; name: string; created_at: string };
 type Status = { connected: boolean; login: string; name: string };
 
 export const GitHubSection = () => {
   const [st, setSt] = useState<Status | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () => api.get("/github/status").then(({ data }) => setSt(data));
+  const [secrets, setSecrets] = useState<Secret[]>([]);
+  const [seen, setSeen] = useState<Record<string, string>>({});
+  const load = () => {
+    api.get("/github/status").then(({ data }) => setSt(data));
+    api.get<Secret[]>("/github/secrets").then(({ data }) => setSecrets(data)).catch(() => {});
+  };
+  const show = async (s: Secret) => {
+    if (seen[s.id]) return setSeen(({ [s.id]: _, ...rest }) => rest);
+    try {
+      const { data } = await api.get<{ value: string }>(`/github/secrets/${s.id}`);
+      setSeen((v) => ({ ...v, [s.id]: data.value }));
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  const copy = (value: string) => navigator.clipboard.writeText(value).then(() => toast.success("Copiado"), () => toast.error("Não deu para copiar"));
   useEffect(() => {
     load();
   }, []);
@@ -46,17 +68,34 @@ export const GitHubSection = () => {
         <div className="text-sm text-fg-muted" data-testid="github-disconnected">Nenhuma conta conectada.</div>
       )}
       <div className="text-sm text-fg-muted leading-relaxed space-y-1">
-        <p>Crie um <b className="text-fg">token fine-grained</b> limitado aos repositórios desejados, com permissões:</p>
-        <ul className="list-disc pl-5 text-xs font-mono text-fg-soft"><li>Contents: Read and write</li><li>Metadata: Read-only</li></ul>
-        <a className="inline-flex items-center gap-1 text-brand-300 underline text-xs" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
+        <p>Com um token, a Emma cria repositório, faz commit, envia, acompanha o build e traz o APK. O link já abre o formulário com as permissões, todas em <b className="text-fg">Read and write</b>:</p>
+        <ul className="list-disc pl-5 text-[12.5px] text-fg-soft" data-testid="github-needs">{NEEDS.map(([name, why]) => <li key={name}><span className="font-mono text-xs">{name}</span>: {why}</li>)}</ul>
+        <p>Em <b className="text-fg">Repository access</b>, escolha <b className="text-fg">All repositories</b>. Sem isso ela não consegue criar um repositório novo.</p>
+        <a className="inline-flex items-center gap-1 min-h-9 text-brand-300 underline text-[13px]" href={NEW_TOKEN} target="_blank" rel="noreferrer" data-testid="github-new-token">
           Criar token no GitHub <ExternalLink className="w-3 h-3" />
         </a>
-        <p className="text-xs text-fg-subtle">O token é criptografado no servidor e nunca aparece na tela, nos logs nem no .git/config. Hooks e scripts dos repositórios não são executados; todo push passa pela aprovação.</p>
+        <p className="text-xs text-fg-subtle">O token é criptografado no servidor e nunca aparece na tela, nos logs nem no .git/config. Hooks e scripts dos repositórios não são executados; enviar, criar repositório e criar segredo sempre pedem o seu OK.</p>
       </div>
       <Input data-testid="github-token-input" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={st?.connected ? "substituir token" : "github_pat_…"} />
       <Button data-testid="github-save-btn" disabled={busy || token.length < 20} onClick={save} className="bg-brand-500 hover:bg-brand-400 text-white">
         {busy && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />} Salvar e validar
       </Button>
+      {secrets.length > 0 && (
+        <section className="space-y-2 pt-2" data-testid="github-secrets">
+          <h3 className="text-sm font-semibold text-fg">Segredos que a Emma criou</h3>
+          <p className="text-xs text-fg-subtle">Guarde a chave de assinatura: sem ela, uma versão nova do app não instala por cima da antiga. A Emma não vê esses valores.</p>
+          {secrets.map((s) => (
+            <div key={s.id} className="rounded-lg border border-line px-3 py-2 text-[12.5px]">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1"><b className="font-mono text-fg break-all">{s.name}</b><span className="block text-fg-subtle break-all">{s.repo}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => show(s)} data-testid={`github-secret-${s.name}`}>{seen[s.id] ? "Esconder" : "Ver"}</Button>
+                {seen[s.id] && <Button variant="ghost" size="sm" onClick={() => copy(seen[s.id])}>Copiar</Button>}
+              </div>
+              {seen[s.id] && <code className="mt-1 block font-mono text-[12px] text-fg-soft break-all" data-testid="github-secret-value">{seen[s.id]}</code>}
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 };

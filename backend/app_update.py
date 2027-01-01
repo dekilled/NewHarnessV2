@@ -31,7 +31,7 @@ log = logging.getLogger("app_update")
 
 HARNESS_DIR = Path(os.environ.get("LUMNA_HARNESS_DIR") or Path(__file__).resolve().parent.parent)  # /opt/harness on the phone
 UPDATE_DIR = Path(os.environ.get("LUMNA_UPDATE_DIR") or (Path.home() / ".lumna-update"))  # the app's files/runtime/home/.lumna-update
-GH = os.environ.get("LUMNA_UPDATE_GH", "https://api.github.com")  # overridable for the tests only
+GH = os.environ.get("LUMNA_UPDATE_GH") or os.environ.get("LUMNA_GH_API", "https://api.github.com")  # overridable for the tests only
 DESKTOP = os.environ.get("LUMNA_DESKTOP", "")  # "linux" / "win32" in the PC app (desktop/main.js)
 # Which build to look for: the phone's APK, or the PC app of this system.
 if DESKTOP:
@@ -66,11 +66,11 @@ def free_mb() -> int:
     return shutil.disk_usage(UPDATE_DIR).free // (1024 * 1024)
 
 
-def cleanup(keep: Optional[str] = None) -> None:
-    """Old downloads go (the installed version no longer needs them)."""
+def cleanup(keep: Optional[str] = None, prefix: str = "") -> None:
+    """Old downloads go (the installed version no longer needs them); with a prefix, only those."""
     if UPDATE_DIR.is_dir():
         for f in UPDATE_DIR.iterdir():
-            if f.name != keep:
+            if f.name != keep and f.name.startswith(prefix):
                 f.unlink(missing_ok=True)
 
 
@@ -121,11 +121,14 @@ async def _latest_release(c: httpx.AsyncClient, repo: str, branch: str, token: s
     return best
 
 
-async def _download(repo: str, artifact_id: Optional[int], run: int, size_mb: int, asset_id: Optional[int] = None) -> None:
+async def _download(repo: str, artifact_id: Optional[int], run: int, size_mb: int, asset_id: Optional[int] = None, name: str = "", job: Optional[dict] = None) -> None:
+    """Also brings the APK of a project of his (git_tools.py): then with its own name ("app-…") and its own job."""
+    _job = job if job is not None else globals()["_job"]
+    name, ext = name or f"lumna-{run}", ".apk" if name else EXT
     token, _ = await _token()
-    zpath, apk = UPDATE_DIR / f"lumna-{run}.zip", UPDATE_DIR / f"lumna-{run}{EXT}"
+    zpath, apk = UPDATE_DIR / f"{name}.zip", UPDATE_DIR / f"{name}{ext}"
     try:
-        cleanup()
+        cleanup(prefix=name.split("-")[0] + "-")
         # Authorization only on GitHub: the redirect goes to blob storage, which must not get the token.
         # A release asset is the .apk itself; an artifact is a zip with it.
         url = f"{GH}/repos/{repo}/releases/assets/{asset_id}" if asset_id else f"{GH}/repos/{repo}/actions/artifacts/{artifact_id}/zip"
@@ -152,9 +155,9 @@ async def _download(repo: str, artifact_id: Optional[int], run: int, size_mb: in
 
         def extract():
             with zipfile.ZipFile(zpath) as z:
-                names = [n for n in z.namelist() if n.endswith(EXT) and "/" not in n.strip("/")]
+                names = [n for n in z.namelist() if n.endswith(ext) and (job is not None or "/" not in n.strip("/"))]
                 if not names:
-                    raise RuntimeError(f"o arquivo baixado não tem um {EXT}")
+                    raise RuntimeError(f"o arquivo baixado não tem um {ext}")
                 with z.open(names[0]) as src, open(apk, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
         await asyncio.to_thread(extract)

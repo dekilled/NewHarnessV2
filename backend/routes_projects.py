@@ -478,6 +478,9 @@ async def run_suggestions(pid: str):
     p = await get_project(pid)
     base = wr.project_root(p.folder)
     out = app_tools.suggest(p.folder)
+    cmd, sub = app_tools.the_app(p.folder)
+    if not out and cmd and sub:
+        out.append(cmd)  # the screens live deeper (an Android project): start_process finds the folder
     if (cmd := missing_deps(p.folder)):
         out.insert(0, cmd)
     if (base / "requirements.txt").is_file() and not (base / ".venv").exists():
@@ -522,7 +525,10 @@ async def start_task(pid: str, body: RunIn):
 async def start_process(pid: str, body: RunIn):
     p = await get_project(pid)
     s = await get_settings()
-    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile, sub=body.folder)
+    sub = body.folder
+    if body.command == app_tools.STATIC and not sub and not (wr.project_root(p.folder) / "index.html").is_file():
+        sub = app_tools.the_app(p.folder)[1]
+    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile, sub=sub)
     await audit("process", f"Iniciar app: {body.command}", pid, profile=s.sandbox_profile, denied=bool(reason), reason=reason)
     if reason:
         raise HTTPException(400, reason)

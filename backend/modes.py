@@ -866,7 +866,7 @@ async def _plan(mid: str) -> tuple[dict, Project, list[Action]]:
     msg = await db.messages.find_one({"_id": oid(mid)})
     if not msg or not msg.get("action_ids"):
         raise HTTPException(404, "Plano não encontrado")
-    acts = [Action.from_mongo(d) for d in await db.actions.find({"_id": {"$in": [oid(a) for a in msg["action_ids"]]}}).to_list(200)]
+    acts = [Action.from_mongo(d) for d in await db.actions.find({"_id": {"$in": [oid(a) for a in msg["action_ids"]]}}).to_list(1000)]
     order = {a: i for i, a in enumerate(msg["action_ids"])}
     acts.sort(key=lambda a: order.get(a.id, 0))
     p = await get_project(acts[0].project_id) if acts else None
@@ -968,15 +968,22 @@ async def undo_plan(mid: str):
     # An answer given in the Chat may have changed more than one project: each file goes back in its own.
     owners = {pid: Project.from_mongo(await db.projects.find_one({"_id": oid(pid)})) for pid in {a.project_id for a in acts}}
     for a in reversed(acts):
-        if a.status != "executed" or a.type not in ("edit", "delete"):
+        if a.status != "executed" or a.type not in ("edit", "delete", "move"):
             continue
         p = owners[a.project_id]
         if not p:  # the project itself is gone
             kept.append(a.path)
             continue
         try:
-            if a.type == "edit":
-                if wr.current_hash(p.folder, a.path) != wr.sha(a.new_content or ""):
+            if a.type == "move":  # a.command: where it was
+                if not wr.safe_path(p.folder, a.path).is_file() or wr.safe_path(p.folder, a.command).exists():
+                    kept.append(a.path)
+                    continue
+                wr.safe_path(p.folder, a.command).parent.mkdir(parents=True, exist_ok=True)
+                wr.own(wr.safe_path(p.folder, a.command).parent)
+                wr.safe_path(p.folder, a.path).rename(wr.safe_path(p.folder, a.command))
+            elif a.type == "edit":
+                if wr.current_hash(p.folder, a.path) != (a.now_hash or wr.sha(a.new_content or "")):
                     kept.append(a.path)
                     continue
                 if a.base_hash:

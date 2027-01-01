@@ -8,7 +8,7 @@ import type { Action, Message, ToolUse } from "@/lib/types";
 import { ReadFiles } from "./ReadFiles";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
-const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file"]);
+const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file", "copy_file", "move_file"]);
 // What she looked at in the project: the receipts behind "li", "procurei".
 const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal", "list_projects"]);
 
@@ -124,7 +124,7 @@ export const ActionLine = ({ a }: { a: Action }) => {
 /** While she works: ONE quiet line where her text paused (what she is doing right now), and the
  *  calls that wait for the user (deleting a file). Done work goes to the WorkBlock at the end. */
 const calling = (c: { name: string; path: string }) => {
-  const verb = { write_file: "Escrevendo", edit_file: "Editando", delete_file: "Apagando" }[c.name];
+  const verb = { write_file: "Escrevendo", edit_file: "Editando", delete_file: "Apagando", copy_file: "Copiando", move_file: "Movendo" }[c.name];
   return verb ? `${verb} ${c.path || "um arquivo"}` : "pensando no próximo passo";
 };
 export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: string | null }) => {
@@ -159,6 +159,15 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const FileRow = ({ a, d, start, project }: { a: Action; d: { add: number; del: number }; start: boolean; project?: string }) => {
   const [show, setShow] = useState(start);
   const back = a.status === "reverted";
+  if (a.type === "move") {
+    return (
+      <div className={`flex items-start gap-2 min-w-0 ${back ? "opacity-50" : ""}`} data-testid={`work-file-${a.path}`}>
+        <span className="w-4 text-center shrink-0 text-brand-300">→</span>
+        <span className="shrink-0">{back ? "desfeito" : "movi"}</span>
+        <code className={`font-mono text-[12px] leading-5 text-fg-soft min-w-0 break-all ${back ? "line-through" : ""}`}>{a.command} → {a.path}</code>
+      </div>
+    );
+  }
   const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
   return (
     <div className={back ? "opacity-50" : ""}>
@@ -206,12 +215,13 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   // In the Chat, outside projects, each file says whose it is.
   const nameOf = (a: Action) => (activeProject ? undefined : projects.find((p) => p.id === a.project_id)?.name);
   const b = msg.build;
-  const changes = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
+  const changes = actions.filter((a) => (a.type === "edit" || a.type === "delete" || a.type === "move") && (a.status === "executed" || a.status === "reverted")
     && (!b || b.applied.includes(a.path) || a.auto === "plan"));
+  const moved = new Set(changes.filter((a) => a.type === "move").map((a) => a.id));
   // Several changes in the same file are one: what it was before this answer, and what it became.
   const key = (a: Action) => `${a.project_id}/${a.path}`;
   const files = [...new Set(changes.map(key))].map((k) => {
-    const all = changes.filter((a) => key(a) === k);
+    const all = changes.filter((a) => key(a) === k && !(moved.has(a.id) && changes.some((b) => key(b) === k && !moved.has(b.id) && b.type === "edit")));
     return { ...all[all.length - 1], old_content: all[0].old_content };
   });
   const others: ToolUse[] = (msg.tools ?? []).filter((t) => t.status !== "confirm" && (!WRITE_TOOLS.has(t.name) || t.status === "error" || t.status === "denied"));
@@ -224,20 +234,21 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   const last = [...new Map(runs.map((t) => [t.run!.command, t.run!])).values()];
   if (!files.length && !others.length) return null;
   const undone = changes.length > 0 && changes.every((a) => a.status === "reverted");
-  const diffs = files.map((a) => (a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
+  const diffs = files.map((a) => (a.type === "move" ? { add: 0, del: 0 } : a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
   const add = diffs.reduce((n, d) => n + d.add, 0);
   const del = diffs.reduce((n, d) => n + d.del, 0);
   const made = files.filter((a) => a.type === "edit" && !a.old_content).length;
   const edited = files.filter((a) => a.type === "edit" && a.old_content).length;
   const gone = files.filter((a) => a.type === "delete").length;
-  const parts = [made && plural(made, "criado", "criados"), edited && plural(edited, "editado", "editados"), gone && plural(gone, "apagado", "apagados")].filter(Boolean);
+  const went = files.filter((a) => a.type === "move").length;
+  const parts = [made && plural(made, "criado", "criados"), edited && plural(edited, "editado", "editados"), went && plural(went, "movido", "movidos"), gone && plural(gone, "apagado", "apagados")].filter(Boolean);
   const pending = actions.filter((a) => (a.type === "edit" || a.type === "delete") && a.status === "pending");
   return (
     <>
     <div className="mt-3 rounded-lg border border-line/70 bg-surface-sunken/40 text-[12.5px]" data-testid={`work-block-${msg.id}`}>
       <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-muted hover:text-fg" data-testid={`work-block-toggle-${msg.id}`}>
         <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 leading-snug">
           {files.length > 0 && <b className="font-semibold text-fg-soft">{plural(files.length, "arquivo", "arquivos")}</b>}
           {files.length > 0 && parts.length > 0 && <span> · {parts.join(", ")}</span>}
           {files.length > 0 && others.length > 0 && <span> · </span>}
@@ -257,7 +268,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
             <div key={r.command} className="flex items-center gap-2 min-w-0 text-[12px]">
               <span className={`w-3.5 text-center shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.ok ? "✓" : "✕"}</span>
               <code className="font-mono text-fg-soft truncate">{r.command}</code>
-              <span className={`shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.kinds.includes("app") ? (r.ok ? "abriu" : "deu erro") : r.ok ? "passou" : "falhou"}</span>
+              <span className={`shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.kinds.includes("app") ? (r.ok ? "abriu" : "deu erro") : r.kinds.includes("git") ? (r.ok ? "feito" : "não deu") : r.ok ? "passou" : "falhou"}</span>
             </div>
           ))}
           {cut.slice(-2).map((t) => (
@@ -273,7 +284,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
         <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
           {files.map((a, i) => <FileRow key={key(a)} a={a} d={diffs[i]} start={files.length <= 2} project={nameOf(a)} />)}
           {others.map((t) => <ToolRow key={t.id} t={t} />)}
-          {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">Para voltar tudo, é só dizer “desfaz isso”.</p>}
+          {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">{runs.some((t) => t.run!.ok && /^(git push|github (repo|secret))/.test(t.run!.command)) ? "Para voltar os arquivos, é só dizer “desfaz isso”. O que foi para o GitHub continua lá." : "Para voltar tudo, é só dizer “desfaz isso”."}</p>}
         </div>
       )}
       {pending.map((a) => (

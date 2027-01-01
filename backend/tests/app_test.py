@@ -229,3 +229,12 @@ def test_the_door():
         assert not app.notes
         s.close(), door.close()
     asyncio.run(go())
+
+
+def test_the_screens_inside_an_android_project(client, site):
+    """An app whose screens are HTML packed in the Android project, with no index.html at the top: it opens here all the same."""
+    at = "android/app/src/main/assets"
+    page = FILES["index.html"].replace("s.css\"></head>", "s.css\"><script>window.Android.salvar('x')</script></head>")
+    p, on = site({f"{at}/index.html": page, f"{at}/s.css": FILES["s.css"], "android/build.gradle": "// gradle\n", "README.md": "# Receitas\n"}), eye([OPEN])
+    m, asked, evs, sid = work(client, p, "abre o app pra eu ver", [("run_app", {}), "O app abriu sem erro."], on=on)
+    assert not asked and m["content"] == "O app abriu sem erro." and "<header>Loja</header>" in on.pages[0] and m["app"]

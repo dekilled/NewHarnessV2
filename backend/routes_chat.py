@@ -23,6 +23,7 @@ import modes
 import nsfw_profile
 import terminal_log  # registers read_terminal
 import file_tools
+import git_tools
 from desk import NAMES as DESK_NAMES, Desk
 import tool_modes
 import shell_tools
@@ -45,7 +46,7 @@ from rag import retrieve
 
 router = APIRouter(prefix="/api")
 MODES = ("chat", "plan", "build", "workspace")
-DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *shell_tools.NAMES, *app_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
+DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *shell_tools.NAMES, *app_tools.NAMES, *git_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
 
 
 # ---- Sessions ----
@@ -550,7 +551,7 @@ async def chat(sid: str, body: ChatIn):
     if agent:
         system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
         if shell:
-            system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder) + "\n\n" + await asyncio.to_thread(app_tools.prompt, project)
+            system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder) + "\n\n" + await asyncio.to_thread(app_tools.prompt, project) + "\n\n" + git_tools.RULES
     elif desk:
         system += "\n\n" + desk.prompt(not observe)
     elif body.fluid and project and mode == "chat" and recipe:
@@ -613,7 +614,7 @@ async def chat(sid: str, body: ChatIn):
     if agent and not observe:
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
     if shell:
-        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile)
+        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile) + git_tools.make(project)
     can_run = any(t.name in shell_tools.NAMES for t in tool_list)
     max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
@@ -1171,11 +1172,12 @@ async def chat(sid: str, body: ChatIn):
             if book["claims"] or caught or checks or book["open"]:
                 am.proofs = {**book, "caught": caught, "spent": meter.out()}
                 am.app = _opened(trail)
-                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"proofs": am.proofs, "app": am.app}})
+                am.apk = next((t["run"]["apk"] for t in reversed(trail) if (t.get("run") or {}).get("apk")), None)
+                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"proofs": am.proofs, "app": am.app, "apk": am.apk}})
         if plan_msg:
             am.build = await _record_build(plan_msg, actions, project.folder)
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
-        elif (fluid_build or file_done) and any(a["type"] in ("edit", "delete") for a in actions):
+        elif (fluid_build or file_done) and any(a["type"] in ("edit", "delete", "move") for a in actions):
             # A build asked for in words, no plan: what it wrote, undone with this message ("desfaz isso").
             am.build = {"plan_id": am.id, "title": "", "applied": list(dict.fromkeys(a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed")),
                         "outside": [], "missing": []}

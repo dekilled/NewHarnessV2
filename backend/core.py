@@ -221,7 +221,8 @@ class Session(BaseDocument):
     # From the assistant panel (AIO) and still a single exchange: shown in the command log, not in the
     # sidebar. A second message from the user (a real conversation) clears it (see commands.py).
     assist_log: bool = False
-    work_project: str = ""  # a conversation outside projects: the one she is working on (desk.py)
+    work_project: str = ""  # a conversation outside projects: the one she is working on, where she writes (desk.py)
+    read_project: str = ""  # …and the last one she read there, while she hasn't changed any
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -242,6 +243,7 @@ class Message(BaseDocument):
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
     tools_offered: list[str] = []  # tools the model had for this answer
     proofs: Optional[dict] = None  # what she claimed and the receipt of each (truth.ledger): {claims, open, caught, spent}
+    apk: Optional[dict] = None  # the APK a GitHub build of hers made: the button "Instalar" ({repo, name, size_mb, asset_id | artifact_id, url})
     app: Optional[dict] = None  # the app she opened and that works: the button "Abrir o app" ({id, project_id, command, folder})
     check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
@@ -290,6 +292,7 @@ class Action(BaseDocument):
     old_content: Optional[str] = None
     new_content: Optional[str] = None
     base_hash: str = ""
+    now_hash: str = ""  # what the file became, when new_content doesn't tell (a picture copied, a file moved)
     status: str = "pending"
     result: str = ""
     origin: str = "ai"

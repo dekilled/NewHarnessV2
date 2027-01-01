@@ -19,7 +19,7 @@ from rag import index_project
 router = APIRouter(prefix="/api")
 log = logging.getLogger("github")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-GH = "https://api.github.com"
+GH = os.environ.get("LUMNA_GH_API", "https://api.github.com")  # overridable for the tests only
 # The token reaches askpass through an inherited pipe (never argv/env/disk); its fd number comes in
 # HARNESS_TOKEN_FD. Only the password prompt reads it: git asks for the username first.
 ASKPASS = """#!/usr/bin/python3

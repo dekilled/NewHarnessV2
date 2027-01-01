@@ -133,6 +133,8 @@ export interface Message {
   } | null;
   /** The app she opened in this answer and that worked: "Abrir o app". */
   app?: { id: string; project_id: string; command: string; folder: string } | null;
+  /** The APK a GitHub build of hers made: "Instalar o APK" (backend git_tools.py). */
+  apk?: { repo: string; name: string; size_mb: number; asset_id?: number; artifact_id?: number; url: string } | null;
   check?: string[]; // what the app itself says under the answer (backend/truth.py)
 }
 
@@ -155,8 +157,9 @@ export interface ToolUse {
 export interface Action {
   id: string;
   project_id: string;
-  type: "edit" | "delete" | "command" | "run" | "git_push";
+  type: "edit" | "delete" | "command" | "run" | "git_push" | "move";
   path: string;
+  /** The command; for a move, where the file was. */
   command: string;
   old_content?: string | null;
   new_content?: string | null;

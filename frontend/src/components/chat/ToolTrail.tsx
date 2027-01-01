@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, Play, Square, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { ArrowRight, Copy, GitCommitHorizontal, Github, Hammer, KeyRound, UploadCloud, DownloadCloud, AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, Play, Square, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -14,6 +14,8 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   list_files: FolderTree, read_file: FileText, write_file: FilePen, edit_file: FilePen, delete_file: Trash2,
   list_projects: FolderTree, create_project: FolderPlus,
   search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
+  copy_file: Copy, move_file: ArrowRight, git_commit: GitCommitHorizontal, git_branch: GitBranch, git_pull: DownloadCloud, git_push: UploadCloud,
+  github_repo: Github, github_secret: KeyRound, github_build: Hammer,
 };
 const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
 const host = (url: string) => {
@@ -22,6 +24,16 @@ const host = (url: string) => {
   } catch {
     return url;
   }
+};
+const DOING: Record<string, string> = {
+  git_commit: "Fazendo o commit…", git_branch: "Trocando de ramo…", git_pull: "Trazendo do GitHub…", git_push: "Enviando ao GitHub…",
+  github_repo: "Criando o repositório…", github_secret: "Criando o segredo…", github_build: "Acompanhando o build no GitHub…",
+};
+// What she asks for before doing, with the exact thing shown below it.
+const ASKS: Record<string, string> = {
+  run_command: "A Emma quer rodar:", run_app: "A Emma quer abrir o app:", git_commit: "A Emma quer fazer um commit:", git_branch: "A Emma quer trocar de ramo:",
+  git_pull: "A Emma quer trazer do GitHub:", git_push: "A Emma quer enviar ao GitHub:", github_repo: "A Emma quer um repositório no GitHub:",
+  github_secret: "A Emma quer criar um segredo no GitHub:", github_build: "A Emma quer iniciar um build no GitHub:",
 };
 // While a tool runs: what it is doing right now.
 export const running = (t: ToolUse) => {
@@ -44,18 +56,22 @@ export const running = (t: ToolUse) => {
   if (t.name === "write_file") return `Escrevendo ${pathOf(t)}…`;
   if (t.name === "delete_file") return `Apagando ${pathOf(t)}…`;
   if (t.name === "search_code") return `Procurando "${t.args.texto ?? ""}"…`;
+  if (t.name === "copy_file") return `Copiando ${t.args.de ?? "arquivos"}…`;
+  if (t.name === "move_file") return `Movendo ${t.args.de ?? "arquivos"}…`;
+  if (DOING[t.name]) return DOING[t.name];
   if (t.name.startsWith("git_")) return "Olhando o Git…";
   return "No celular…";
 };
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");
 const argsPreview = (t: ToolUse) => {
   const a = t.args;
+  if (ASKS[t.name]) return t.confirm?.shown || String(a.comando ?? a.nome ?? "");
   switch (t.name) {
     case "web_search": return `"${a.query ?? ""}"`;
     case "web_fetch": case "open_link": return String(a.url ?? "");
     case "open_app": return String(a.name ?? "");
     case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
-    case "run_command": case "run_app": return t.confirm?.shown || String(a.comando ?? "");
+    case "copy_file": case "move_file": return `${a.de ?? ""} → ${a.para ?? ""}`;
     case "pc_lock": return "bloquear a tela do computador";
     case "read_file": case "write_file": case "edit_file": return pathOf(t);
     case "delete_file": return `apagar ${pathOf(t)}${a.projeto ? ` do projeto ${a.projeto}` : ""}`;
@@ -75,7 +91,7 @@ const argsPreview = (t: ToolUse) => {
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
 export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
   const [busy, setBusy] = useState(false);
-  const command = t.name === "run_command" || t.name === "run_app";
+  const command = ASKS[t.name];
   const danger = !!t.confirm?.danger;
   const decide = async (allow: boolean, always = false) => {
     if (!sessionId) return;
@@ -94,7 +110,7 @@ export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | 
         <div className="min-w-0">
           {command ? (
             <>
-              <div>{t.name === "run_app" ? "A Emma quer abrir o app:" : "A Emma quer rodar:"}</div>
+              <div>{command}</div>
               <code className="mt-1 block rounded-md bg-surface-sunken/70 px-2 py-1.5 font-mono text-[12px] text-fg break-all whitespace-pre-wrap" data-testid="confirm-command">{argsPreview(t)}</code>
               {t.confirm?.reason && <div className={`mt-1 ${danger ? "text-danger-300" : "text-warn-300/70"}`}>{danger ? `Cuidado: ${t.confirm.reason}.` : `${t.confirm.reason.charAt(0).toUpperCase()}${t.confirm.reason.slice(1)}.`}</div>}
             </>

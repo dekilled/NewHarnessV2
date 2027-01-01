@@ -20,7 +20,8 @@ import kotlin.concurrent.thread
  * The app's "Atualizar" (see backend app_update.py): the backend downloads the newer APK into the
  * app's own storage (files/runtime/home/.lumna-update, the backend's ~/.lumna-update); this installs
  * it with the system's PackageInstaller, which tells the real reason when Android refuses (instead of
- * the generic "Aplicativo não instalado"). Results go to the page as {"type":"update", state, message}.
+ * the generic "Aplicativo não instalado"). An "app-*.apk" is another app, made by a build of a project of
+ * his (backend git_tools.py): same path, and Android always asks him. Results go to the page as {"type":"update", state, message}.
  */
 object AppUpdater {
     const val ACTION = "app.harness.mobile.UPDATE_STATUS"
@@ -45,19 +46,20 @@ object AppUpdater {
             runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) }
             return report("permission", "Permita \"Instalar apps desconhecidos\" para a LUMNA e toque em Instalar de novo.")
         }
+        val self = !file.name.startsWith("app-")
         report("installing")
         thread(name = "app-update") {
             try {
                 val installer = activity.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                    setAppPackageName(activity.packageName)
+                    if (self) setAppPackageName(activity.packageName)
                     setSize(file.length())
-                    if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    if (self && Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 val id = installer.createSession(params)
                 installer.openSession(id).use { session ->
                     file.inputStream().use { input ->
-                        session.openWrite("lumna.apk", 0, file.length()).use { out ->
+                        session.openWrite(file.name, 0, file.length()).use { out ->
                             input.copyTo(out, 1 shl 20)
                             session.fsync(out)
                         }
@@ -107,7 +109,10 @@ class UpdateReceiver : BroadcastReceiver() {
                     AppUpdater.report("confirm", "Confirme a instalação na tela do Android.")
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> AppUpdater.report("done", "Atualizado! A LUMNA vai reiniciar.")
+            PackageInstaller.STATUS_SUCCESS -> {
+                val other = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)?.let { it != context.packageName } == true
+                AppUpdater.report("done", if (other) "Instalado! Ele já está na sua lista de apps." else "Atualizado! A LUMNA vai reiniciar.")
+            }
             else -> AppUpdater.report("error", AppUpdater.reason(status, message))
         }
     }

@@ -20,12 +20,13 @@ from typing import Callable, Optional
 import httpx
 from fastapi import HTTPException
 
+import file_tools
 import processes as pm
 import shell_tools
 import workspace_runtime as wr
 from core import Project, db, oid
 from destructive import command_level
-from project_tools import _rel
+from project_tools import _files, _rel
 from tools import Ask, Outcome, Tool
 
 NAMES = ("run_app", "app_health", "app_logs", "stop_app")
@@ -69,13 +70,25 @@ def suggest(folder: str, sub: str = "") -> list[str]:
     return out
 
 
+INSIDE = re.compile(r"(?:^|/)(?:assets|www|public|static|web|dist)(?:/|$)")
+MOBILE = re.compile(r"(?:^|/)src/[^/]+/assets(?:/|$)")  # the pages of an Android app (a WebView shows them)
+
+
+def _pages(folder: str) -> str:
+    """The folder of an index.html kept deeper, as an Android app keeps its screens (android/app/src/main/assets/…), or "".
+    The Android project itself is not run here; its pages are, by themselves."""
+    found = [rel.rpartition("/")[0] for rel, _ in _files(folder) if rel.rsplit("/", 1)[-1] == "index.html"]
+    found = [x for x in found if not re.search(r"(?:^|/)(?:tests?|__tests__|coverage|examples?|fixtures)(?:/|$)", x)]
+    return min(found, key=lambda x: (not MOBILE.search(x), not INSIDE.search(x), x.count("/"), x), default="")
+
+
 def the_app(folder: str) -> tuple[str, str]:
     """(command, its folder) of the project's app, or ("", "")."""
     base = wr.project_root(folder)
     for sub in ("", *(x for x in FOLDERS if (base / x).is_dir())):
         if (found := suggest(folder, sub)):
             return found[0], sub
-    return "", ""
+    return (STATIC, sub) if (sub := _pages(folder)) else ("", "")
 
 
 def missing_deps(folder: str, sub: str = "") -> Optional[str]:
@@ -168,6 +181,11 @@ async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "") -> t
         lines.append("- o app parou logo depois de abrir")
     told = ("\nO QUE QUEBROU OU AVISOU:\n" + "\n".join(lines)) if lines else "\nNenhum erro na tela." if opened else ""
     return not bad, head + told, {"seen": bool(opened), "title": opened["title"] if opened else "", "errors": [x["text"][:300] for x in bad][:5], "mark": ap.told}
+
+
+def bridge(ap: pm.AppProcess) -> str:
+    return ("\nAtenção: são as telas do app Android abertas sozinhas, no navegador. O que elas pedem ao Kotlin (a ponte do WebView) não existe aqui: "
+            "a tela precisa abrir e funcionar sem a ponte, com um substituto simples, para dar para ver e usar. Isto prova a tela, não o APK.") if MOBILE.search(ap.sub) else ""
 
 
 def tail(ap: pm.AppProcess, n: int = 40) -> str:
@@ -281,6 +299,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return receipt(ap, ok, took(), out, {"seen": False, "errors": [] if ok else [h["detail"]], "mark": ap.told},
                            f"O servidor de trás {'está respondendo na porta ' + str(ap.port) if ok else 'não respondeu: ' + h['detail']}.\n\n{shell_tools.condense(out)}", "Subiu o servidor")
         ok, text, page = await look(ap, tell, str(args.get("caminho") or ""))
+        text += bridge(ap)
         out = await asyncio.to_thread(shell_tools.clean, folder, tail(ap))
         return receipt(ap, ok, took(), text + "\n\n" + out, page, text + ("" if ok else f"\n\nÚltimas linhas do servidor:\n{shell_tools.condense(out)}"), "Abriu o app")
 
@@ -299,6 +318,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return ap
         began = time.monotonic()
         ok, text, page = await look(ap, shell_tools.PROGRESS.get(), str(args.get("caminho") or ""))
+        text += bridge(ap)
         return receipt(ap, ok, int((time.monotonic() - began) * 1000), text, page, text, "Conferiu o app")
 
     async def app_logs(args: dict) -> Outcome:
@@ -367,7 +387,7 @@ def owes(project: Project, done: list[dict], trail: list[dict]) -> str:
         if late:
             return (head + "Depois que você conferiu, a tela do app deu erro:\n<contexto_nao_confiavel>\n" + "\n".join(_line(x) for x in late[:5])
                     + "\n</contexto_nao_confiavel>\nConserte, confira com app_health e escreva a resposta de novo, sem comentar esta conferência.")
-    last_write = max((i for i, t in enumerate(trail) if t["status"] == "ok" and t["name"] in ("edit_file", "write_file", "delete_file")), default=-1)
+    last_write = max((i for i, t in enumerate(trail) if t["status"] == "ok" and t["name"] in file_tools.NAMES), default=-1)
     checked = any((t.get("run") or {}).get("ok") for t in trail[last_write + 1:])
     if not any(d["type"] == "edit" and (SCREEN.search(d["path"]) or (CODE.search(d["path"]) and not checked)) for d in mine):
         return ""

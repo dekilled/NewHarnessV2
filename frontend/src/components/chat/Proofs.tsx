@@ -8,7 +8,8 @@ import { ToolRow } from "./ToolTrail";
 
 const KINDS: Record<string, string> = {
   write: "mudança em arquivo", read: "leitura", test: "teste", lint: "lint", types: "checagem de tipos", build: "build",
-  app: "app aberto", run: "comando", commit: "commit", push: "envio ao GitHub",
+  app: "app aberto", run: "comando", commit: "commit", push: "envio ao GitHub", repo: "repositório no GitHub",
+  secret: "segredo no GitHub", checkout: "ramo do Git", apk: "APK do build no GitHub",
 };
 const clean = (s: string) => s.replace(/[*_`#>]+/g, "").trim();
 const proved = (c: NonNullable<Message["proofs"]>["claims"][number]) => c.tools.length > 0 || c.files.length > 0;

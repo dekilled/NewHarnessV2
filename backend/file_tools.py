@@ -9,6 +9,7 @@ answer's changes back (modes.undo_plan, the same as a build).
 import difflib
 import re
 import unicodedata
+from typing import Callable, Optional
 
 from fastapi import HTTPException
 
@@ -17,9 +18,11 @@ from core import Action, Project, db
 from project_tools import _files, _rel, is_secret
 from tools import Outcome, Tool
 
-NAMES = ("edit_file", "write_file", "delete_file")  # reading is project_tools.py
+NAMES = ("edit_file", "write_file", "copy_file", "move_file", "delete_file")  # reading is project_tools.py
 
-RULES = """ARQUIVOS DO PROJETO: você trabalha direto nos arquivos com as ferramentas list_files, search_code, read_file, edit_file (troca só um trecho), write_file (arquivo novo ou reescrito inteiro) e delete_file (o usuário confirma antes).
+MAX_CARRY, MAX_CARRY_BYTES = 300, 50_000_000  # files copied or moved at once
+
+RULES = """ARQUIVOS DO PROJETO: você trabalha direto nos arquivos com as ferramentas list_files, search_code, read_file, edit_file (troca só um trecho), write_file (arquivo novo ou reescrito inteiro), copy_file e move_file (arquivo ou pasta inteira, sem reescrever) e delete_file (o usuário confirma antes).
 - Quando for só conversa, converse. Quando o usuário pedir algo ou concordar com algo que você propôs ("manda ver", "vai", "pode", "faz", "bora"), FAÇA na mesma resposta. Antes da primeira gravação, diga em uma ou duas frases o que entendeu e o que vai fazer (ele lê isso enquanto você trabalha); depois chame as ferramentas até terminar a tarefa inteira.
 - Para mudar um arquivo que já existe: leia o trecho (read_file) e troque só ele com edit_file, copiando o texto exato sem os números de linha. Use write_file num arquivo que já existe só quando for reescrever tudo.
 - Caminhos relativos à raiz do projeto, sem o nome da pasta do projeto.
@@ -100,16 +103,18 @@ def his_name(folder: str, request: str, path: str) -> str:
     return next((a for a in asked if len(stem(a)) > 3 and stem(a) in stem(name) and stem(a) not in have and a.rsplit(".", 1)[-1].lower() == name.rsplit(".", 1)[-1].lower()), "")
 
 
-def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list[str] = (), request: str = "") -> list[Tool]:
+def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list[str] = (), request: str = "", other: Optional[Callable[[str], Optional[Project]]] = None) -> list[Tool]:
     """The three tools for this project and answer; each change made is appended to `done` (Action.out()).
     `seen` is what she read in this answer (project_tools.SEEN): a whole file is only replaced by who saw it whole.
-    `editing`: files the user has open with changes not saved yet; those are theirs until they save."""
+    `editing`: files the user has open with changes not saved yet; those are theirs until they save.
+    `other`: finds another project by its name, to copy from it (only the Chat has it, desk.py)."""
     folder = project.folder
 
-    async def record(kind: str, path: str, old: dict | None, new: str | None) -> dict:
+    async def record(kind: str, path: str, old: dict | None, new: str | None, now: str = "", source: str = "") -> dict:
         a = Action(project_id=project.id, session_id=sid, type=kind, path=path, status="executed", auto="plan",
                    old_content=(old or {}).get("content", ""), new_content=new, base_hash=(old or {}).get("hash", ""),
-                   result="Gravado pela Emma" if kind == "edit" else "Apagado pela Emma (você confirmou)")
+                   command=source, now_hash=now,
+                   result="Gravado pela Emma" if kind == "edit" else "Movido pela Emma" if kind == "move" else "Apagado pela Emma (você confirmou)")
         res = await db.actions.insert_one(a.to_mongo())
         a.id = str(res.inserted_id)
         done.append(a.out())
@@ -225,6 +230,87 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
         verb = "Atualizou" if old else "Criou"
         return Outcome(f"OK: {path} {'atualizado' if old else 'criado'} ({n} linhas), conferido no disco.", f"{verb} {path} · {n} linhas")
 
+    def plan(args: dict, source: str) -> tuple[list[tuple[str, str]], list[str]] | Outcome:
+        """(from, to) of each file to copy or move, and the ones left out because they hold keys."""
+        src, raw = _rel(source, args.get("de")), str(args.get("para") or "").strip()
+        dst = _rel(folder, raw)
+        if not src or not raw:
+            return Outcome("Erro: diga \"de\" e \"para\".", "Faltou dizer de onde ou para onde", status="error")
+        a = wr.safe_path(source, src)
+        if not a.exists():
+            return Outcome(f"Erro: {src} não existe.", f"{src} não existe", status="error")
+        b = wr.safe_path(folder, dst)
+        if b.is_dir() and (a.is_file() or b != a):
+            dst = f"{dst}/{a.name}".lstrip("/")  # into a folder that is already there
+        elif a.is_file() and raw.endswith("/"):
+            dst = f"{dst}/{a.name}".lstrip("/")
+        if source == folder and (dst == src or dst.startswith(f"{src}/")):
+            return Outcome("Erro: a origem e o destino são o mesmo lugar.", "Origem e destino iguais", status="error")
+        pairs = [(src, dst)] if a.is_file() else [(rel, dst + rel[len(src):]) for rel, _ in _files(source, src)]
+        secret = [x for x, _ in pairs if is_secret(x)]
+        pairs = [x for x in pairs if x[0] not in secret]
+        if not pairs:
+            return Outcome(f"Erro: {src} " + ("guarda chaves e senhas: peça para ele levar." if secret else "não tem arquivos para levar."), f"Não levou {src}", status="error")
+        size = sum(wr.safe_path(source, x).stat().st_size for x, _ in pairs)
+        if len(pairs) > MAX_CARRY or size > MAX_CARRY_BYTES:
+            return Outcome(f"Erro: são {len(pairs)} arquivos ({size // 1_000_000} MB), demais para uma vez. Leve por partes.", f"{src} é grande demais para uma vez", status="error")
+        there = [y for _, y in pairs if wr.safe_path(folder, y).exists()]
+        if there:
+            return Outcome(f"Erro: já existe {', '.join(there[:8])}{'…' if len(there) > 8 else ''}; nada foi mudado. Escolha outro destino, ou apague antes o que não serve.", f"{there[0]} já existe", status="error")
+        return pairs, secret
+
+    def told(verb: str, pairs: list, secret: list, src: str, dst: str, whence: str = "") -> Outcome:
+        n = len(pairs)
+        names = ", ".join(y for _, y in pairs[:30]) + ("…" if n > 30 else "")
+        left = f" Ficou de fora, por guardar chaves: {', '.join(secret[:5])}." if secret else ""
+        what = f"{src}{whence} para {pairs[0][1] if n == 1 else dst}"
+        return Outcome(f"OK: {n} arquivo{'s' if n > 1 else ''}, conferido{'s' if n > 1 else ''} no disco: {names}.{left}", f"{verb} {what}" + (f" · {n} arquivos" if n > 1 else ""))
+
+    async def copy_file(args: dict) -> Outcome:
+        p = project
+        if (name := str(args.get("de_projeto") or "").strip()) and other:
+            if not (p := other(name)):
+                return Outcome(f"Erro: não há projeto \"{name}\".", f"Não achou o projeto {name}", status="error")
+        got = plan(args, p.folder)
+        if isinstance(got, Outcome):
+            return got
+        pairs, secret = got
+        for a, b in pairs:
+            data = wr.safe_path(p.folder, a).read_bytes()
+            wr.write_bytes(folder, b, data)
+            if wr.safe_path(folder, b).read_bytes() != data:
+                return Outcome(f"Erro: {b} não conferiu no disco. Avise o usuário.", f"{b} não conferiu no disco", status="error")
+            # (A picture has no text to show, but its hash is what "desfaz" checks before taking it away.)
+            await record("edit", b, None, data.decode("utf-8", "replace") if not wr.is_binary(data) else "", wr.current_hash(folder, b))
+        return told("Copiou", pairs, secret, _rel(p.folder, args["de"]), _rel(folder, args["para"]), f" (de {p.name})" if p.id != project.id else "")
+
+    async def move_file(args: dict) -> Outcome:
+        got = plan(args, folder)
+        if isinstance(got, Outcome):
+            return got
+        pairs, secret = got
+        if (mine := next((a for a, _ in pairs if a in editing), None)):
+            return blocked(mine, None)
+        for a, b in pairs:
+            src, dst = wr.safe_path(folder, a), wr.safe_path(folder, b)
+            before = wr.current_hash(folder, a)
+            base = wr.project_root(folder)
+            fresh = [d for d in [dst.parent, *dst.parent.parents] if base in d.parents and not d.exists()]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            for d in fresh:
+                wr.own(d)
+            src.rename(dst)
+            if src.exists() or wr.current_hash(folder, b) != before:
+                return Outcome(f"Erro: {b} não conferiu no disco. Avise o usuário.", f"{b} não conferiu no disco", status="error")
+            for d in [src.parent, *src.parent.parents]:  # a folder left empty goes too
+                if base not in d.parents or any(d.iterdir()):
+                    break
+                d.rmdir()
+            await record("move", b, None, None, before, a)
+            if a in seen:
+                seen[b] = seen.pop(a)
+        return told("Moveu", pairs, secret, _rel(folder, args["de"]), _rel(folder, args["para"]))
+
     async def delete_file(args: dict) -> Outcome:
         path = clean(args)
         old = current(path)
@@ -251,6 +337,14 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
         Tool("write_file", "Escrever arquivo", "Cria um arquivo, ou reescreve inteiro um que já existe (as pastas são criadas sozinhas). Para mudar só uma parte, use edit_file.",
              {"type": "object", "properties": {"caminho": path_prop, "conteudo": {"type": "string", "description": "O conteúdo COMPLETO e desenvolvido do arquivo, nunca um resumo ou um esqueleto no lugar dele"}},
               "required": ["caminho", "conteudo"]}, write_file, risk="act"),
+        Tool("copy_file", "Copiar arquivos", "Copia um arquivo ou uma pasta inteira, com imagens e tudo, sem você reescrever o conteúdo." + (" De outro projeto também." if other else ""),
+             {"type": "object", "properties": {
+                 "de": {"type": "string", "description": "Arquivo ou pasta de origem, a partir da raiz do projeto"},
+                 "para": {"type": "string", "description": "Destino neste projeto"},
+                 **({"de_projeto": {"type": "string", "description": "De qual projeto vem, quando é de outro"}} if other else {})}, "required": ["de", "para"]}, copy_file, risk="act"),
+        Tool("move_file", "Mover ou renomear", "Move ou renomeia um arquivo ou uma pasta dentro do projeto.",
+             {"type": "object", "properties": {"de": {"type": "string", "description": "O caminho de agora"}, "para": {"type": "string", "description": "O caminho novo"}}, "required": ["de", "para"]},
+             move_file, risk="act"),
         Tool("delete_file", "Apagar arquivo", "Apaga um arquivo do projeto (o usuário confirma antes).",
              {"type": "object", "properties": {"caminho": path_prop}, "required": ["caminho"]}, delete_file, risk="act", default="ask"),
     ]

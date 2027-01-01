@@ -173,10 +173,23 @@ Conferido com um projeto Vite de verdade, Chromium imitando o celular e modelo s
 
 Conferido: `proofs_test.py` com modelo simulado, mentiras e respostas honestas; os 89 testes de modos; a suíte inteira sem falha nova contra a beta. Não medido com modelo real.
 
-## Anotado para a Fase 6
+## Fase 6, o que travou no Receitas da Mãe (01/01/2027)
 
-Visto nos prints dele de 01/01 (observação nossa, ele não reclamou):
+Ele pediu um app Android a partir do Chat. Ela construiu, mas gravou na pasta do projeto que só leu como exemplo, não abriu o app, não criou repositório e não chegou ao APK.
 
-- Telas desenhadas com traços saem tortas no chat e no leitor. A descrição de `run_app` já oferece mostrar a tela de verdade; falta ver se o modelo real segue, e alinhar as que ainda vierem.
-- O Chat que criou um projeto continua mostrando "Chat livre", sem dizer qual projeto está em uso.
-- O resumo "2 arquivos, 1 criado..." é cortado na largura do celular.
+- **Onde ela grava (`desk.py`):** ler outro projeto não muda mais o projeto em uso. Se ele cita outro projeto na mensagem, a gravação só sai dizendo em qual.
+- **Abrir o app (`app_tools.py`):** sem `index.html` na raiz, procura mais fundo, primeiro nos `assets` do Android. Isso prova a tela, não o APK: a ponte em Kotlin não existe na página.
+- **`copy_file` e `move_file`:** arquivo ou pasta, também vindo de outro projeto; não sobrescrevem, deixam chaves de fora e entram no "desfaz isso".
+- **Git (`git_tools.py`):** commit e ramo rodam sozinhos. Trazer, enviar, criar repositório privado, criar segredo e iniciar build pedem o OK dele. O build é acompanhado até o fim: com erro, o trecho que falhou volta para ela; passou, o APK vira botão na resposta.
+- **Token:** só vai para o endereço do próprio GitHub. Permissões: Contents, Workflows, Actions, Administration e Secrets, em Read and write, com All repositories. O link em Configurações → GitHub já abre o formulário preenchido.
+- **Segredo:** sorteado pelo app; ela não vê o valor, ele vê em Configurações → GitHub.
+- **Verdade:** push, commit, repositório, segredo, ramo e APK só passam com o registro de cada um. Quando ele nega um pedido, a tarefa deixa de ser cobrada dela.
+
+**Por que o APK não é compilado no celular:** o `aapt2` oficial do Google não é publicado para Linux ARM64, que é o do PRoot. O único relato que achamos usa um `aapt2` de terceiros e uns 3 GB de memória (dev.to/kojiisd/termux-proot-to-avf-flutter-build-3a1m). O GitHub Actions é o caminho.
+
+Conferido: `git_test.py` com GitHub e modelo simulados, do projeto vazio ao APK; a suíte inteira sem falha nova; os 89 testes de modos; checagem de tipos e build da interface; telas em Chromium no tamanho do celular. Não testado: o GitHub real com o token dele, o modelo real, o aparelho, e a instalação de outro APK (`AppUpdater.kt`, que aqui não compila).
+
+## Para depois da Fase 6
+
+- Pedido dele: a conversa do Chat que vira projeto tem de ir para o modo projeto, com um layout melhor. Hoje continua em "Chat livre".
+- Observação nossa: telas desenhadas com traços saem tortas no chat e no leitor; respostas longas repetem muitos parágrafos de progresso.

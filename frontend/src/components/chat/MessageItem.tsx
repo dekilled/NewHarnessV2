@@ -13,6 +13,7 @@ import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import { ToolTrail } from "./ToolTrail";
 import { Proofs } from "./Proofs";
+import { ApkButton } from "./ApkButton";
 import { AppButton } from "@/components/app/AppScreen";
 import type { Action, BuildInfo, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
@@ -324,7 +325,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
           const id = msg.action_ids?.[p.index];
           const a = id ? actions[id] : undefined;
           if (a && inBuild(a)) return null;
-          if (a && plan?.fluid && (a.type === "edit" || a.type === "delete")) return null;  // in the work block at the end
+          if (a && (a.type === "move" || (plan?.fluid && (a.type === "edit" || a.type === "delete")))) return null;  // in the work block at the end
           if (a && plan?.fluid) return <ActionLine key={i} a={a} />;  // the approval floats over the composer
           return a ? <ActionCard key={i} action={a} onChange={onAction} inPlan={!!msg.plan && (a.type === "edit" || a.type === "delete")} /> : (
             <div key={i} className="my-2 rounded-md border border-line px-3 py-2 text-xs text-fg-muted font-mono">
@@ -358,6 +359,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       )}
       {plan?.quiet && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
       {msg.app && !msg.streaming && <div><AppButton app={msg.app} /></div>}
+      {msg.apk && !msg.streaming && <ApkButton apk={msg.apk} />}
       <Proofs msg={msg} />
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
