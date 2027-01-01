@@ -30,13 +30,13 @@ export const SaveDecisionDialog = ({ content, projectId, onClose }: { content: s
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-tone-panel border-slate-800" data-testid="save-decision-dialog">
+      <DialogContent className="bg-tone-panel border-line" data-testid="save-decision-dialog">
         <DialogHeader>
           <DialogTitle className="font-display">Registrar decisões</DialogTitle>
-          <DialogDescription className="text-xs text-slate-400">Uma decisão por linha. Ficam na memória do projeto e entram no contexto das próximas conversas.</DialogDescription>
+          <DialogDescription className="text-xs text-fg-muted">Uma decisão por linha. Ficam na memória do projeto e entram no contexto das próximas conversas.</DialogDescription>
         </DialogHeader>
         <Textarea data-testid="save-decision-textarea" rows={7} value={text} onChange={(e) => setText(e.target.value)} className="text-sm" />
-        <Button data-testid="save-decision-submit" onClick={save} className="bg-emerald-600 hover:bg-emerald-500 text-white">Salvar na memória</Button>
+        <Button data-testid="save-decision-submit" onClick={save} className="bg-ok-600 hover:bg-ok-500 text-white">Salvar na memória</Button>
       </DialogContent>
     </Dialog>
   );

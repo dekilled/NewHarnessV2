@@ -5,11 +5,14 @@ import local_voice
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ValidationError
 
-from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
+from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
-from llm import PRESETS, client_for, embed
+from llm import PRESETS, call_args, clean_key, client_for, embed, refused, why_failed
+import tool_modes
+import provider_options
 from workspace_runtime import PROFILES
 import tools as lumna_tools
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -20,15 +23,21 @@ class ProviderIn(BaseModel):
     base_url: str
     api_key: Optional[str] = None
     models: list[str] = []
+    options: Optional[dict] = None  # provider_options.py; None = keep what is stored
+    extra_json: Optional[str] = None
 
 
 class SettingsIn(BaseModel):
     routing: Optional[dict[str, RouteTarget]] = None
+    model_params: Optional[dict[str, Sampling]] = None
     embedding: Optional[dict] = None
     image_gen: Optional[dict] = None
     voice: Optional[dict] = None
     tools: Optional[dict] = None
     personality: Optional[str] = None
+    personality_sfw: Optional[str] = None
+    system_prompt_sfw: Optional[str] = None
+    nsfw_on_start: Optional[bool] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
 
@@ -50,14 +59,21 @@ def merged(current, patch: dict, cls):
     """current config updated with the known fields of patch (an empty api_key keeps the stored one)."""
     e = current.model_dump()
     for k, v in patch.items():
-        if k == "api_key" and not v:
-            continue
+        if k == "api_key":
+            v = clean_key(v)
+            if not v:
+                continue
         if k in e:
             e[k] = v
     try:
         return cls(**e)
     except ValidationError as err:
         raise HTTPException(400, f"Configuração inválida: {err.errors()[0]['msg']}")
+
+
+@router.get("/providers/options-schema")
+async def provider_options_schema():
+    return provider_options.schema()
 
 
 @router.get("/providers/presets")
@@ -74,7 +90,8 @@ async def list_providers():
 @router.post("/providers")
 async def create_provider(body: ProviderIn):
     assert_public_url(body.base_url)
-    p = Provider(**body.model_dump(exclude={"api_key"}), api_key=body.api_key or "")
+    opts, extra = provider_options.clean(provider_options.kind_of(body.preset, body.base_url), body.options or {}, body.extra_json or "")
+    p = Provider(**body.model_dump(exclude={"api_key", "options", "extra_json"}), api_key=clean_key(body.api_key or ""), options=opts, extra_json=extra)
     res = await db.providers.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
     await audit("config", f"Provider criado: {p.name}")
@@ -84,9 +101,14 @@ async def create_provider(body: ProviderIn):
 @router.patch("/providers/{pid}")
 async def update_provider(pid: str, body: ProviderIn):
     assert_public_url(body.base_url)
-    upd = body.model_dump(exclude={"api_key"})
-    if body.api_key:
-        upd["api_key"] = enc(body.api_key)
+    upd = body.model_dump(exclude={"api_key", "options", "extra_json"})
+    if body.options is not None or body.extra_json is not None:
+        cur = await _provider(pid)
+        upd["options"], upd["extra_json"] = provider_options.clean(provider_options.kind_of(body.preset, body.base_url),
+                                                                  cur.options if body.options is None else body.options,
+                                                                  cur.extra_json if body.extra_json is None else body.extra_json)
+    if clean_key(body.api_key or ""):
+        upd["api_key"] = enc(clean_key(body.api_key))
     await db.providers.update_one({"_id": oid(pid)}, {"$set": upd})
     await audit("config", f"Provider atualizado: {body.name}")
     return Provider.from_mongo(await db.providers.find_one({"_id": oid(pid)})).public()
@@ -110,9 +132,11 @@ async def provider_models(pid: str):
     p = await _provider(pid)
     try:
         res = await client_for(p).models.list()
+        # Venice and OpenRouter say which models take native tools: remembered for each (tool_modes.py).
+        await tool_modes.remember(p.id or "", {m.id: tool_modes.from_listing(m) for m in res.data}, "lista de modelos")
         return {"ok": True, "models": sorted(m.id for m in res.data)}
     except Exception as e:
-        return {"ok": False, "models": p.models, "error": str(e)[:300]}
+        return {"ok": False, "models": p.models, "error": refused(e, p.name) or str(e)[:300]}
 
 
 class TestIn(BaseModel):
@@ -126,10 +150,10 @@ async def test_provider(pid: str, body: TestIn):
     report = {"model": body.model}
     t = time.monotonic()
     try:
-        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}])
+        r = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "Responda apenas: ok"}], **await call_args(p, body.model))
         report.update(chat=True, latency_ms=int((time.monotonic() - t) * 1000), reply=(r.choices[0].message.content or "")[:80])
     except Exception as e:
-        return {**report, "chat": False, "error": str(e)[:300]}
+        return {**report, "chat": False, "error": refused(e, p.name) or str(e)[:300]}
     try:
         stream = await c.chat.completions.create(model=body.model, messages=[{"role": "user", "content": "diga oi"}], stream=True)
         async for _ in stream:
@@ -142,12 +166,22 @@ async def test_provider(pid: str, body: TestIn):
         report["json_mode"] = "ok" in (r.choices[0].message.content or "")
     except Exception:
         report["json_mode"] = False
+    # Native tools: ask it to call "ping" and see whether a real call comes back (tool_modes.py).
+    try:
+        r = await c.chat.completions.create(model=body.model, tools=[tool_modes.PING], **await call_args(p, body.model),
+                                            messages=[{"role": "user", "content": "Chame a ferramenta ping agora, sem escrever nada."}])
+        report["tools"] = bool(r.choices[0].message.tool_calls)
+    except Exception as e:
+        report["tools"] = False if why_failed(e) in ("unsupported", "bad_call") else None  # another error says nothing about tools
+    await tool_modes.remember(p.id or "", {body.model: report["tools"]}, "teste")
     return report
 
 
 @router.get("/settings")
 async def read_settings():
-    return public_settings(await get_settings())
+    # In the SFW profile the NSFW personality and guidelines never leave the server (someone may be
+    # looking at the screen); the page edits only the current profile's (nsfw_profile.py).
+    return nsfw_profile.mask(public_settings(await get_settings()), await nsfw_profile.nsfw())
 
 
 @router.put("/settings")
@@ -155,6 +189,9 @@ async def write_settings(body: SettingsIn):
     s = await get_settings()
     if body.routing is not None:
         s.routing = body.routing
+    if body.model_params is not None:
+        # Only what says something is kept (an all-empty entry is the provider's default anyway).
+        s.model_params = {k[:300]: v for k, v in body.model_params.items() if "::" in k and any(x is not None for x in v.model_dump().values())}
     if body.embedding is not None:
         s.embedding = merged(s.embedding, body.embedding, EmbeddingConfig)
         assert_public_url(s.embedding.base_url)
@@ -172,6 +209,12 @@ async def write_settings(body: SettingsIn):
             raise HTTPException(400, "Permissão inválida (auto, ask ou off)")
     if body.personality is not None:
         s.personality = body.personality
+    if body.personality_sfw is not None:
+        s.personality_sfw = body.personality_sfw
+    if body.system_prompt_sfw is not None:
+        s.system_prompt_sfw = body.system_prompt_sfw
+    if body.nsfw_on_start is not None:
+        s.nsfw_on_start = body.nsfw_on_start
     if body.system_prompt is not None:
         s.system_prompt = body.system_prompt
     if body.sandbox_profile is not None:
@@ -183,7 +226,7 @@ async def write_settings(body: SettingsIn):
     data.pop("_id", None)
     await db.settings.update_one({"key": "global"}, {"$set": data}, upsert=True)
     await audit("config", "Configurações atualizadas")
-    return public_settings(s)
+    return nsfw_profile.mask(public_settings(s), await nsfw_profile.nsfw())
 
 
 @router.post("/settings/embedding/test")

@@ -17,6 +17,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write # to publish the APK as a release (and delete the old ones)
     steps:
       - uses: actions/checkout@v4
 
@@ -78,13 +80,34 @@ jobs:
         working-directory: android
         env:
           HARNESS_VERSION_CODE: ${{ github.run_number }}
-          HARNESS_VERSION_NAME: 0.1.${{ github.run_number }}
+          HARNESS_VERSION_NAME: 0.1.${{ github.run_number }}${{ github.ref_name == 'beta' && '-beta' || '' }}
+          HARNESS_BETA: ${{ github.ref_name == 'beta' && '1' || '0' }}
         run: |
           ./gradlew --no-daemon testDebugUnitTest assembleRelease
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | grep -E "DN|SHA-256"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: harness-apk-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/*.apk
-          retention-days: 3 # only the latest APKs matter; old ones cost storage
+      # The APK goes out as a GitHub Release ("apk-<run>"), not an Actions artifact: releases don't
+      # count toward the artifact storage quota (which once blocked every upload). The app's
+      # "Atualizar" (backend/app_update.py) finds the newest release of its branch by the body's
+      # "branch:" line. Only the newest 3 APK releases are kept.
+      - name: Publish the APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          # The branch "beta" builds the separate app "LUMNA Beta": releases "beta-<run>", kept apart.
+          KIND: ${{ github.ref_name == 'beta' && 'beta' || 'apk' }}
+          NAME: ${{ github.ref_name == 'beta' && 'LUMNA Beta' || 'LUMNA' }}
+        run: |
+          cp android/app/build/outputs/apk/release/*.apk "lumna-$KIND-$RUN.apk"
+          gh release create "$KIND-$RUN" "lumna-$KIND-$RUN.apk" --repo "${{ github.repository }}" --target "$SHA" \
+            --title "$NAME $RUN" --notes "branch: $BRANCH
+          sha: $SHA" --prerelease
+          # Keep the newest 3 of this kind (stable and beta each keep their own 3).
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name | startswith(\"$KIND-\")) | .tag_name" \
+          | sort -t- -k2 -n -r | tail -n +4 | while read -r tag; do
+              echo "apagando release antiga $tag"
+              gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true
+            done

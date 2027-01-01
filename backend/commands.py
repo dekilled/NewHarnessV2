@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from core import db, oid
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("commands")
@@ -23,7 +24,7 @@ log = logging.getLogger("commands")
 async def list_commands(before: Optional[str] = None, limit: int = 60):
     """Newest first; `before` (a created_at) pages back."""
     limit = max(1, min(limit, 200))
-    sessions = [s for s in await db.sessions.find({"assist_log": True}).to_list(5000) if not before or s["created_at"] < before]
+    sessions = [s for s in await db.sessions.find(await nsfw_profile.scope({"assist_log": True})).to_list(5000) if not before or s["created_at"] < before]
     sessions.sort(key=lambda s: s["created_at"], reverse=True)
     page = sessions[:limit]
     ids = [str(s["_id"]) for s in page]
@@ -53,7 +54,7 @@ async def list_commands(before: Optional[str] = None, limit: int = 60):
 @router.post("/commands/{sid}/promote")
 async def promote(sid: str):
     """"Abrir como conversa": to the sidebar."""
-    if not await db.sessions.find_one({"_id": oid(sid)}):
+    if not await nsfw_profile.visible(await db.sessions.find_one({"_id": oid(sid)})):
         raise HTTPException(404, "Sessão não encontrada")
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": {"assist_log": False}})
     return {"ok": True}

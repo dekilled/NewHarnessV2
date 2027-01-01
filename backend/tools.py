@@ -57,7 +57,7 @@ class Tool:
     run: Optional[Callable[[dict], Awaitable[Outcome]]]  # None: runs on the client (the Android app)
     risk: str = "read"          # read | act
     default: str = "auto"
-    where: str = "server"       # server | android | pc (runs on the server, which is the user's computer)
+    where: str = "server"       # server | android | pc (runs on the server, which is the user's computer) | lumna (the LUMNA OS shell)
 
     def spec(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.params}}
@@ -331,15 +331,41 @@ DEFERRED_NOTE = ("Confirmado: {summary}. A ação acontece automaticamente assim
                  "Responda numa frase curta, com sua personalidade, como quem já está fazendo; não peça confirmação.")
 
 
-def permission(cfg, name: str) -> str:
-    tool = REGISTRY.get(name)
+def permission(cfg, name: str, tool: "Tool | None" = None) -> str:
+    tool = tool or REGISTRY.get(name)
+    if tool and tool.where == "lumna":
+        return tool.default  # the LUMNA OS decides (its own settings screen), not this server
     p = (cfg.permissions or {}).get(name) or (tool.default if tool else "off")
     return p if p in PERMISSIONS else "ask"
 
 
-def enabled_tools(cfg, client_tools: list[str] = ()) -> list[Tool]:
-    """Server tools always; phone tools only when the request comes from the app that can run them."""
-    return [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where != "android" or t.name in client_tools)]
+# ---------- LUMNA OS tools: defined by the shell for each answer and run by it ----------
+LUMNA_PREFIX = "lumna_"
+
+
+def lumna_tools(defs: list) -> list[Tool]:
+    """The actions the LUMNA OS shell offers in this request (apps, windows, modes, media, macros...).
+
+    They are not in REGISTRY: the shell sends its catalog with every message, so new actions and the
+    user's macros show up without touching the server. Each one runs on the shell (tool_client)."""
+    out = []
+    for d in defs:
+        if not d.name.startswith(LUMNA_PREFIX) or d.name in REGISTRY:
+            continue
+        out.append(Tool(d.name, d.label or d.name, d.description, d.params or {"type": "object", "properties": {}},
+                        None, risk=d.risk, default=d.default, where="lumna"))
+    return out
+
+
+def enabled_tools(cfg, client_tools: list[str] = (), lumna: list[Tool] = ()) -> list[Tool]:
+    """Server tools always; phone tools only when the request comes from the app that can run them.
+
+    With the LUMNA OS shell on the line, its own actions replace the pc_* tools (the shell does the same
+    and more, on the user's desktop)."""
+    tools = [t for t in REGISTRY.values() if permission(cfg, t.name) != "off" and (t.where != "android" or t.name in client_tools)]
+    if lumna:
+        tools = [t for t in tools if t.where != "pc"] + [t for t in lumna if t.default != "off"]
+    return tools
 
 
 def describe() -> list[dict]:
@@ -352,7 +378,7 @@ TOOL_RE = re.compile(r'<<<HARNESS:TOOL\s+name="([A-Za-z_][\w-]*)"\s*>>>\s*(.*?)\
 TOOL_TAG = "<<<HARNESS:TOOL"
 
 
-def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
+def system_prompt(tools: list[Tool], native: bool, now: str = "", family: str = "code") -> str:
     names = ", ".join(t.name for t in tools)
     lines = [
         f"MODO FULL — FERRAMENTAS ATIVAS NESTA CONVERSA: {names}.",
@@ -373,6 +399,12 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
         lines.append("- Você está no app LUMNA do celular Android do usuário e pode agir nele (abrir apps e links, despertador, timer, "
                      "agenda, lanterna, brilho, volume, configurações). Quando pedirem, faça direto, sem perguntar de novo, e "
                      "confirme em uma frase curta o que fez. Se a ferramenta falhar, explique o motivo.")
+    if any(t.where == "lumna" for t in tools):
+        lines.append("- Você está no LUMNA OS, o sistema do usuário (no computador ou no celular), e controla o aparelho com "
+                     "as ferramentas lumna_* (abrir qualquer programa instalado, os Ajustes e suas páginas, janelas, modos, som, "
+                     "mídia, arquivos, rede, macros e automações). \"Abre o X\" é um programa do aparelho: use lumna_apps_open. "
+                     "Para listas (apps, macros, janelas) chame a ferramenta de listar antes de chutar nomes. "
+                     "Faça direto o que pedirem e confirme em uma frase curta; o LUMNA pede confirmação sozinho quando precisa.")
     if any(t.name == "read_terminal" for t in tools):
         lines.append("- Quando o usuário falar de um erro, do build, de um comando que falhou ou do que apareceu no terminal, "
                      "chame read_terminal ANTES de responder e baseie a explicação no que está lá (cite a linha do erro). "
@@ -382,9 +414,24 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
                      "timer, bloquear a tela, volume, abrir programas e links, notificação). O usuário confirma cada uma antes; "
                      "\"abre o X\" aqui é um programa do computador.")
     example = _example(tools)
+    files = any(t.name == "write_file" for t in tools)
     if native:
-        lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "
-                     f"```tool_code``` (ex.: {example}) e pare de escrever: o resultado chega na mensagem seguinte.")
+        if family == "claude":
+            lines.append("- Chame as ferramentas pelo mecanismo de funções (tool use). Nunca escreva no texto que leu, olhou, "
+                         "criou ou fez algo: isso não executa nada; só a chamada de verdade executa.")
+        else:
+            lines.append("- Chame as ferramentas pelo mecanismo de funções. Se isso não for possível, escreva a chamada num bloco "
+                         f"```tool_code``` (ex.: {example}) e pare de escrever: o resultado chega na mensagem seguinte.")
+    elif family == "claude":
+        catalog = "\n".join(f"- {_signature(t)}: {t.description}" for t in tools)
+        lines += [
+            "",
+            "Para usar uma ferramenta, escreva SÓ este bloco e PARE de escrever (o app executa e o resultado chega na próxima mensagem):",
+            call_text(*_example_call(tools), family="claude"),
+            "Uma ferramenta por vez. Escrever no texto que leu, olhou ou criou algo NÃO executa nada: só este bloco executa. "
+            "Ferramentas disponíveis:",
+            catalog,
+        ]
     else:
         catalog = "\n".join(f"- {_signature(t)}: {t.description}" for t in tools)
         lines += [
@@ -396,6 +443,10 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "") -> str:
             "Uma ferramenta por vez, com os argumentos pelo nome. Ferramentas disponíveis:",
             catalog,
         ]
+    if files:
+        # One conversation (file_tools.py): the last thing she reads.
+        from file_tools import FINAL_RULE
+        lines += ["", FINAL_RULE]
     return "\n".join(lines)
 
 
@@ -406,10 +457,28 @@ def _signature(t: Tool) -> str:
     return f"{t.name}({args})"
 
 
-def _example(tools: list[Tool]) -> str:
-    samples = {"open_app": 'open_app(name="Spotify")', "web_search": 'web_search(query="previsão do tempo amanhã")', "flashlight": "flashlight(on=True)"}
+SAMPLE_CALLS = [("read_file", {"caminho": "historia/guia.md"}), ("open_app", {"name": "Spotify"}),
+                ("web_search", {"query": "previsão do tempo amanhã"}), ("flashlight", {"on": True})]
+
+
+def _example_call(tools: list[Tool]) -> tuple[str, dict]:
     offered = {t.name for t in tools}
-    return next((s for name, s in samples.items() if name in offered), f"{tools[0].name}()")
+    return next(((n, a) for n, a in SAMPLE_CALLS if n in offered), (tools[0].name, {}))
+
+
+def call_text(name: str, args: dict, family: str = "code") -> str:
+    """A call written the way a model of this family writes it (the text protocol, and the history)."""
+    if family == "claude":
+        params = "".join(f'<parameter name="{k}">{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}</parameter>\n'
+                         for k, v in args.items())
+        return f'<function_calls>\n<invoke name="{name}">\n{params}</invoke>\n</function_calls>'
+    py = ", ".join(f"{k}={v!r}" for k, v in args.items())
+    return f"```tool_code\n{name}({py})\n```"
+
+
+def _example(tools: list[Tool]) -> str:
+    name, args = _example_call(tools)
+    return f"{name}(" + ", ".join(f"{k}={v!r}" if not isinstance(v, str) else f'{k}="{v}"' for k, v in args.items()) + ")"
 
 
 def parse_args(raw: str) -> tuple[dict, str]:
@@ -433,7 +502,24 @@ JSON_LINE_RE = re.compile(r'(?m)^[ \t]*(\{[^\n]*"(?:name|tool|tool_name|function
 PY_LINE_RE = re.compile(r"(?m)^[ \t]*((?:print\()?[A-Za-z_][\w.]*\(.*\)\)?)[ \t]*$")
 CALL_FENCES = {"tool_code", "tool_call", "tool", "python", "py", "json", ""}
 HOLD_FENCES = {"tool_code", "tool_call", "tool", "json"}
-STARTS = (TOOL_TAG, "<|tool_call>")
+# Claude's own way of writing a call when it isn't using the native mechanism: a <function_calls>
+# block with <invoke name="..."> and <parameter name="..."> inside (sometimes with a namespace
+# prefix on the tags). Without this the call stays plain text and nothing runs.
+INVOKE_RE = re.compile(r'(?:<(?:[\w-]+:)?function_calls>\s*)?<(?:[\w-]+:)?invoke\s+name="([A-Za-z_][\w.-]*)"\s*>(.*?)</(?:[\w-]+:)?invoke>(?:\s*</(?:[\w-]+:)?function_calls>)?', re.S)
+PARAM_RE = re.compile(r'<(?:[\w-]+:)?parameter\s+name="([^"]+)"\s*>(.*?)</(?:[\w-]+:)?parameter>', re.S)
+STARTS = (TOOL_TAG, "<|tool_call>", "<function_calls>", "<invoke ")
+
+
+def _invoke_args(body: str) -> dict:
+    """The parameters of an invoke: JSON values when they parse (numbers, booleans, lists), else the text."""
+    out = {}
+    for k, v in PARAM_RE.findall(body):
+        v = v.strip("\n")
+        try:
+            out[k] = json.loads(v) if v.strip()[:1] in "[{0123456789-" or v.strip() in ("true", "false", "null") else v
+        except json.JSONDecodeError:
+            out[k] = v
+    return out
 
 
 def _gemma_args(raw: str) -> dict:
@@ -500,6 +586,8 @@ def find_call(text: str, names: set[str], start: int = 0) -> Optional[tuple[str,
     if (m := TOOL_RE.search(text, start)) and m.group(1) in names:
         args, bad = parse_args(m.group(2))
         found.append((m.start(), m.end(), m.group(1), args, bad))
+    if (m := INVOKE_RE.search(text, start)) and m.group(1).split(".")[-1] in names:
+        found.append((m.start(), m.end(), m.group(1).split(".")[-1], _invoke_args(m.group(2)), ""))
     if (m := GEMMA_RE.search(text, start)) and m.group(1).split(".")[-1] in names:
         try:
             found.append((m.start(), m.end(), m.group(1).split(".")[-1], _gemma_args(m.group(2)), ""))

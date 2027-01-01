@@ -80,6 +80,7 @@ feita à mão: a página manda mensagens por um `WebMessagePort` e o Kotlin resp
 | `VoiceBridge.kt` | reconhecimento de fala do sistema + motores de voz do Android (o do sistema ou um escolhido, ex.: PocketTTS) | um plugin |
 | `BargeIn.kt` | interromper a Emma falando por cima dela (só mede o volume, com o cancelamento de eco) | — |
 | `WakeWord.kt` | "Oi Emma": serviço que ouve só o nome dela (Vosk, offline) e abre o painel do assistente; um usuário do microfone por vez (`Mic`) | um plugin |
+| `WakeTile.kt` | Botão "Oi Emma" nas configurações rápidas (barra de notificação): liga e desliga o microfone dela; para ligar passa por uma tela invisível (Android 14+ só deixa o microfone começar com o app em primeiro plano); na primeira vez abre o app para pedir o microfone e baixar a voz | um plugin |
 | `BiometricLogin.kt` | entrar com digital (Keystore + BiometricPrompt) | um plugin |
 | `LumnaAssistant.kt` | registra o LUMNA como **assistente digital** do Android (gesto da borda) | — |
 | `AssistPanel.kt` | o **AIO**: WebView transparente com `/assistant`, por cima de qualquer app | — |
@@ -249,6 +250,67 @@ Em **Configurações → Sandbox → Ferramentas da Lumna** elas aparecem em blo
 backend roda direto no PC). O que não funciona no aparelho atual fica oculto, com um aviso de onde
 aparece. Cada bloco tem um controle que muda todas as ferramentas dele de uma vez.
 
+## Modos e ações (página Modos, `backend/modes.py`)
+
+Duas peças, as duas guardadas no banco:
+
+- **Ação** (`actions_defs`, rotas `/api/action-defs`): uma coisa que a Emma faz.
+  - Tem uma base (Chat, Planner ou Build), instruções e o que pode mexer: arquivos, terminal, contexto do projeto e perguntas.
+  - Chat, Planner e Build são as de base: dá para editar, mas não apagar. Cada uma tem a sua cor, e o Build é turquesa `#22d3ee`.
+  - Outras ações derivam delas, como o modelo pronto Revisão.
+- **Modo** (`mode_sets`, rotas `/api/modes`): um conjunto de ações, na ordem do fluxo.
+  - Tem um **foco**, que vale para todas as ações. Ela recusa com carinho o que foge dele ("Amor, foco! Estamos desenvolvendo uma história aqui!").
+  - Tem as **ferramentas** liberadas e um ícone e uma cor.
+  - O Build exige o Planner no mesmo modo.
+  - De fábrica: Chat (só a ação Chat) e Projeto (Chat → Planner → Build).
+  - Modelos prontos: História, Aprendizado, Ideias, Código e Hacking.
+- **Cada projeto usa um modo** (`projects.mode`), escolhido no popup de novo projeto ou pelo menu do cartão na página Modos. O chat livre usa o modo Chat.
+- **O seletor** mostra as ações do modo (`/api/modes/current`). No celular é só isso, com swipe no composer.
+- **O Workspace é um módulo, não uma ação.** Aparece só quando alguma ação do modo cria arquivos ou usa o terminal.
+  - **No PC:** é a aba de sempre. O chat dele reproduz o modo inteiro numa janela menor (`wsAction`), com o arquivo aberto indo junto.
+  - **No celular:** é a aba da navbar para navegar e editar. Com Build escolhido no Chat, o arquivo aberto vira um chip `📄 arquivo ✕` no composer e vai como contexto.
+- **Migração automática** (`modes.migrate`, uma vez): os modos personalizados antigos viram modos, e cada projeto fica com o modo do personalizado que tinha, ou Projeto.
+- **Na conversa:** a página manda `mode_id` (a ação). Sem ele, tudo funciona como antes, e o app do Android e o assistente não mandam.
+- **O loop de ferramentas não muda.** A ação e o modo só fazem três coisas:
+  - filtram as ferramentas oferecidas;
+  - acrescentam texto ao prompt;
+  - escolhem quais blocos viram ações. Um modo sem terminal, por exemplo, nunca propõe comandos.
+
+  Tudo o que vem abaixo acontece depois do loop.
+
+### Planner → aprovação única → Build
+
+0. **Chat → Planner sozinha:** num modo com Planner, o Chat conversa e faz o brainstorm, mas não escreve o plano.
+   - Quando o usuário pede o plano ou concorda que está pronto, ela responde numa frase e termina com `<<<HARNESS:PLANNER>>>`.
+   - O backend tira o bloco do texto e marca `message.handoff`. A página troca para o Planner e manda "Manda o plano do que conversamos."
+   - Cada modo tem o toggle **"Trocar de ação sozinha"** (`mode.auto_switch`, ligado por padrão). Desligado, ela não recebe a regra, e um bloco que venha mesmo assim só sai do texto.
+1. **Planner:** termina com um bloco `<<<HARNESS:PLAN>>>`. O backend tira esse bloco do texto e guarda em `message.plan_doc` (passos e arquivos, sem conteúdo), que aparece como cartão.
+   - Perguntas vêm só antes do plano, nunca junto.
+   - O cartão tem **Rejeitar** e **Aprovar e construir**. Rejeitar (`POST /plans/{id}/decline`) marca `rejected` e volta ao Chat, com o composer pronto ("Rejeitei o plano porque…").
+   - Uma mensagem no próprio Planner pedindo mudança faz ela mandar o plano de novo. O novo substitui o anterior (`superseded`).
+2. **"Aprovar e construir":** chama `POST /plans/{id}/accept`, e a página manda o turno de Build com `approved_plan`.
+   - O prompt leva o plano.
+   - Os arquivos do plano são gravados sem pedir, com `auto: "plan"` e o mesmo `execute_action` do botão Aprovar.
+   - Um arquivo fora do plano espera uma aprovação.
+   - `message.build` guarda aplicados, fora do plano e faltando.
+   - O cartão de construção tem checklist, "Ouvir" por arquivo, Desfazer (`/plans/{id}/undo`) e "Continuar construção" quando falta algo.
+   - Quando a construção termina (nenhum arquivo do plano faltando e nada esperando aprovação), o seletor volta sozinho ao Chat, a não ser que o toggle "Trocar de ação sozinha" do modo esteja desligado. Não manda nenhuma mensagem.
+3. **Build sem plano aprovado:** as mudanças de arquivo da resposta são aprovadas juntas (`/plans/{id}/approve`).
+4. **Comandos:** o cartão tem Negar, Permitir e Permitir sempre.
+   - Permitir sempre guarda o comando exato em `projects.allowed_commands`; dali em diante ele roda sozinho, com `auto: "always"`, sempre pela sandbox.
+   - Para listar ou tirar: `/projects/{id}/allowed-commands`.
+5. **Voz:** a leitura nunca inclui conteúdo de arquivo nem os blocos especiais (`speakable`). Cada arquivo tem o seu botão "Ouvir".
+
+### Perguntas com opções (cartão de slides)
+
+Os modos com a capacidade **Perguntas** ligada podem terminar a resposta com um bloco `<<<HARNESS:ASK>>>` em JSON. Saem ligados de fábrica: Planejar, Construir, História, Aprendizado, Ideias e Código.
+
+- **No backend:** `modes.extract_questions` tira o bloco do texto e guarda em `message.questions`, com no máximo 3 perguntas e de 2 a 4 opções cada.
+- **No app:** a página mostra o cartão em slides (`QuestionCard.tsx`), com uma pergunta por tela e o campo "Outra resposta".
+- **Ao enviar:** as respostas são marcadas na mensagem (`POST /api/messages/{id}/answers`) e seguem como a próxima mensagem, no mesmo modo.
+- **Fora do loop:** não é uma ferramenta e não passa pelo loop. Funciona com qualquer modelo, sem o Modo Full, e o cartão fica no histórico para responder depois.
+- **Na voz:** ela nunca lê os blocos especiais (`lib/speakable.ts`).
+
 ## O que o projeto NÃO usa (e já pareceu que usava)
 
 | Não usa | Usa no lugar |
@@ -283,3 +345,15 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
 - **Windows:** o terminal da sandbox roda sem os limites POSIX (CPU/memória) e sem troca de usuário.
 - **Rodar sem empacotar:** `cd frontend && yarn build`, `desktop/scripts/prepare.sh linux`,
   `cd desktop && npm i && npm start`.
+
+
+## Perfil comum e perfil privado (SFW / NSFW, `backend/nsfw_profile.py`)
+
+- **A tag:** cada conversa e cada memória de projeto tem `nsfw` (o perfil em que nasceu). Um check único filtra tudo pelo perfil atual: `scope(query)` nas listas e `visible(doc)` ao abrir por id. O que é do outro perfil responde 404, como se não existisse.
+- **O que é filtrado:** a lista de conversas, as mensagens, o chat, a geração de imagem, as memórias, a busca e o registro de comandos.
+- **Migração:** uma vez só, tudo o que existia antes vira privado (NSFW).
+- **Persona:** `personality` e `system_prompt` valem pro privado; `personality_sfw` e `system_prompt_sfw` pro comum. Com o comum vazio, entra uma Emma apropriada (`SFW_PERSONALITY`). O `GET /settings` nunca manda os textos do outro perfil (`mask`).
+- **Troca:** `POST /api/profile`. Ir pro privado pede a senha; no Android, a digital libera a senha salva pelo "Entrar com digital". Depois de 5 erros, trava por 5 minutos. Voltar pro comum é livre.
+- **Ao abrir o app:** `POST /api/profile/boot` volta pro comum, a não ser que "Abrir sempre no perfil privado" (`nsfw_on_start`) esteja ligado. Isso roda uma vez por carregamento da página.
+- **Configurações:** o `GET /settings` diz em que perfil foi lido (`profile_nsfw`), e a página busca de novo a cada troca. A tela de Persona só preenche e só salva quando essa marca bate com o perfil atual.
+- **Tela:** o cadeado (`ProfileButton`) fica no topo; a interface fala "perfil comum" e "perfil privado". Cada perfil tem a sua própria **lista de temas** e o seu tema escolhido (`lib/theme`): wallpapers e edições de um nunca aparecem no outro. O comum começa nos temas de fábrica, sem wallpaper, e é esse visual que aparece enquanto o perfil ainda não carregou.

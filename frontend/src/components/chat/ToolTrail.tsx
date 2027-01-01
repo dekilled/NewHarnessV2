@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -11,7 +11,9 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
   light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
   read_terminal: SquareTerminal,
+  list_files: FolderTree, read_file: FileText, write_file: FilePen, delete_file: Trash2,
 };
+const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
 const host = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -20,13 +22,17 @@ const host = (url: string) => {
   }
 };
 // While a tool runs: what it is doing right now.
-const running = (t: ToolUse) => {
+export const running = (t: ToolUse) => {
   if (t.name === "web_search") return `Pesquisando "${t.args.query ?? ""}"…`;
   if (t.name === "web_fetch") return `Lendo ${host(String(t.args.url ?? ""))}…`;
   if (t.name === "open_app") return `Abrindo ${t.args.name ?? "app"}…`;
   if (t.name.startsWith("pc_")) return "No computador…";
   if (t.name.startsWith("light_")) return "Falando com a lâmpada…";
   if (t.name === "read_terminal") return "Lendo o terminal…";
+  if (t.name === "list_files") return "Olhando os arquivos…";
+  if (t.name === "read_file") return `Lendo ${pathOf(t)}…`;
+  if (t.name === "write_file") return `Escrevendo ${pathOf(t)}…`;
+  if (t.name === "delete_file") return `Apagando ${pathOf(t)}…`;
   return "No celular…";
 };
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");
@@ -38,6 +44,9 @@ const argsPreview = (t: ToolUse) => {
     case "open_app": return String(a.name ?? "");
     case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
     case "pc_lock": return "bloquear a tela do computador";
+    case "read_file": case "write_file": return pathOf(t);
+    case "delete_file": return `apagar ${pathOf(t)}`;
+    case "list_files": return String(a.pasta || "o projeto");
     case "pc_volume": return [a.percent != null ? `volume em ${a.percent}%` : "", a.mute === true ? "mudo" : a.mute === false ? "tirar do mudo" : ""].filter(Boolean).join(", ");
     case "pc_open": return a.url ? String(a.url) : `abrir ${a.name ?? "programa"} no computador`;
     case "pc_notify": return `"${a.text ?? ""}"`;
@@ -49,7 +58,7 @@ const argsPreview = (t: ToolUse) => {
 };
 
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
-const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
+export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
   const [busy, setBusy] = useState(false);
   const decide = async (allow: boolean) => {
     if (!sessionId) return;
@@ -62,19 +71,19 @@ const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null })
     }
   };
   return (
-    <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-xs" data-testid={`tool-confirm-${t.id}`}>
-      <div className="flex items-start gap-2 text-amber-200">
+    <div className="rounded-lg border border-warn-500/40 bg-warn-500/5 px-3 py-2.5 text-xs" data-testid={`tool-confirm-${t.id}`}>
+      <div className="flex items-start gap-2 text-warn-200">
         <ShieldQuestion className="w-4 h-4 shrink-0 mt-0.5" />
         <div className="min-w-0">
           <div>
-            A Lumna quer usar <b>{t.confirm?.label ?? t.name}</b>: <span className="font-mono break-all text-amber-100/90">{argsPreview(t)}</span>
+            A Lumna quer usar <b>{t.confirm?.label ?? t.name}</b>: <span className="font-mono break-all text-warn-100/90">{argsPreview(t)}</span>
           </div>
-          {t.confirm?.reason && <div className="text-amber-300/70 mt-0.5">Pedindo sua confirmação porque {t.confirm.reason}.</div>}
+          {t.confirm?.reason && <div className="text-warn-300/70 mt-0.5">Pedindo sua confirmação porque {t.confirm.reason}.</div>}
         </div>
       </div>
       <div className="flex gap-2 mt-2 justify-end">
-        <button data-testid="tool-deny-btn" disabled={busy} onClick={() => decide(false)} className="px-3 h-8 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-50">Negar</button>
-        <button data-testid="tool-allow-btn" disabled={busy} onClick={() => decide(true)} className="px-3 h-8 rounded-md bg-amber-500/90 hover:bg-amber-400 text-slate-950 font-medium disabled:opacity-50 inline-flex items-center gap-1.5">
+        <button data-testid="tool-deny-btn" disabled={busy} onClick={() => decide(false)} className="px-3 h-8 rounded-md text-fg-soft hover:bg-surface-raised disabled:opacity-50">Negar</button>
+        <button data-testid="tool-allow-btn" disabled={busy} onClick={() => decide(true)} className="px-3 h-8 rounded-md bg-warn-500/90 hover:bg-warn-400 text-fg-inverse font-medium disabled:opacity-50 inline-flex items-center gap-1.5">
           {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Permitir
         </button>
       </div>
@@ -82,14 +91,14 @@ const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null })
   );
 };
 
-const ToolRow = ({ t }: { t: ToolUse }) => {
+export const ToolRow = ({ t }: { t: ToolUse }) => {
   const [open, setOpen] = useState(false);
   const Icon = t.status === "denied" ? Ban : t.status === "error" ? AlertTriangle : TOOL_ICONS[t.name] ?? Wrench;
-  const color = t.status === "error" ? "text-rose-300" : t.status === "denied" ? "text-amber-300" : "text-slate-400";
+  const color = t.status === "error" ? "text-danger-300" : t.status === "denied" ? "text-warn-300" : "text-fg-muted";
   const sources = t.sources ?? [];
   return (
     <div data-testid={`tool-row-${t.name}`}>
-      <button type="button" onClick={() => sources.length && setOpen(!open)} className={`group/tool flex items-center gap-1.5 max-w-full text-left text-xs ${color} ${sources.length ? "hover:text-slate-200" : "cursor-default"}`}>
+      <button type="button" onClick={() => sources.length && setOpen(!open)} className={`group/tool flex items-center gap-1.5 max-w-full text-left text-xs ${color} ${sources.length ? "hover:text-fg" : "cursor-default"}`}>
         {t.status === "running" ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Icon className="w-3.5 h-3.5 shrink-0" />}
         <span className="truncate">{t.status === "running" ? running(t) : t.summary}</span>
         {sources.length > 0 && <ChevronRight className={`w-3 h-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
@@ -98,8 +107,8 @@ const ToolRow = ({ t }: { t: ToolUse }) => {
         <ol className="mt-1 mb-1.5 ml-5 space-y-1" data-testid="tool-sources">
           {sources.map((s, i) => (
             <li key={i} className="text-xs leading-snug">
-              <a href={s.url} target="_blank" rel="noreferrer" className="text-slate-300 hover:text-indigo-200 hover:underline break-words">{s.title}</a>
-              <span className="text-slate-500"> · {host(s.url)}</span>
+              <a href={s.url} target="_blank" rel="noreferrer" className="text-fg-soft hover:text-brand-200 hover:underline break-words">{s.title}</a>
+              <span className="text-fg-subtle"> · {host(s.url)}</span>
             </li>
           ))}
         </ol>

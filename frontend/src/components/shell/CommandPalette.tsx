@@ -5,7 +5,7 @@ import { Loader2, MessageSquareText } from "lucide-react";
 import { api } from "@/lib/api";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { useApp } from "@/context/AppContext";
-import { MODE_LIST } from "@/lib/modes";
+import { useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
 
@@ -27,7 +27,7 @@ const Marked = ({ text, marks }: { text: string; marks: [number, number][] }) =>
   let at = 0;
   marks.forEach(([s, e], i) => {
     if (s > at) parts.push(<Fragment key={`t${i}`}>{text.slice(at, s)}</Fragment>);
-    parts.push(<mark key={`m${i}`} className="bg-indigo-500/30 text-indigo-100 rounded-sm px-0.5">{text.slice(s, e)}</mark>);
+    parts.push(<mark key={`m${i}`} className="bg-brand-500/30 text-brand-100 rounded-sm px-0.5">{text.slice(s, e)}</mark>);
     at = e;
   });
   parts.push(<Fragment key="end">{text.slice(at)}</Fragment>);
@@ -68,6 +68,7 @@ const useConversationSearch = (query: string, enabled: boolean) => {
 
 export const CommandPalette = () => {
   const { paletteOpen, setPaletteOpen, projects, activeProject, setActiveProjectId, setMode, sessions, setActiveSessionId, setFocusMessageId, skills, togglePanel, setBottomTab } = useApp();
+  const modeItems = useSwitchItems();
   const [skill, setSkill] = useState<Skill | null>(null);
   const [query, setQuery] = useState("");
   const { hits, loading } = useConversationSearch(query, paletteOpen);
@@ -113,15 +114,15 @@ export const CommandPalette = () => {
                   // The query is part of the value so cmdk's own filter always keeps backend hits.
                   <CommandItem key={`${h.kind}-${h.message_id ?? h.session_id}`} value={`conversa ${h.kind} ${h.message_id ?? h.session_id} ${query}`} onSelect={() => openHit(h)}
                     data-testid={`palette-hit-${h.message_id ?? h.session_id}`} className="items-start gap-2">
-                    <MessageSquareText className="!w-4 !h-4 mt-0.5 shrink-0 text-slate-500" />
+                    <MessageSquareText className="!w-4 !h-4 mt-0.5 shrink-0 text-fg-subtle" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span className="text-slate-300 truncate">{h.session_title}</span>
+                      <div className="flex items-center gap-1.5 text-[11px] text-fg-subtle">
+                        <span className="text-fg-soft truncate">{h.session_title}</span>
                         {h.project_name && <span className="truncate shrink-[2]">· {h.project_name}</span>}
                         <span className="ml-auto shrink-0">{when(h.created_at)}</span>
                       </div>
-                      <div className="text-[12.5px] leading-snug text-slate-400 line-clamp-2 break-words">
-                        {h.role && <span className="text-slate-500">{h.role === "user" ? "Você: " : "Lumna: "}</span>}
+                      <div className="text-[12.5px] leading-snug text-fg-muted line-clamp-2 break-words">
+                        {h.role && <span className="text-fg-subtle">{h.role === "user" ? "Você: " : "Lumna: "}</span>}
                         <Marked text={h.snippet} marks={h.marks} />
                       </div>
                     </div>
@@ -130,9 +131,9 @@ export const CommandPalette = () => {
               </CommandGroup>
             )}
             <CommandGroup heading="Modos">
-              {MODE_LIST.map((m) => (
-                <CommandItem key={m.key} value={`modo ${m.name} ${m.label}`} onSelect={() => go(() => setMode(m.key))} data-testid={`palette-mode-${m.key}`}>
-                  <m.icon className={`w-4 h-4 mr-2 ${m.text}`} /> {m.name}
+              {modeItems.map((m) => (
+                <CommandItem key={m.key} value={`modo ${m.label} ${m.tagline}`} onSelect={() => go(() => setMode(m.engine, m.key === "workspace" ? null : m.key))} data-testid={`palette-mode-${m.key}`}>
+                  <m.icon className="w-4 h-4 mr-2" style={{ color: m.color }} /> {m.label}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -160,6 +161,7 @@ export const CommandPalette = () => {
               <CommandItem value="ação alternar painel contexto rag" onSelect={() => go(() => togglePanel("right"))}>Alternar painel de contexto</CommandItem>
               <CommandItem value="ação configuração config" onSelect={() => go(() => navigate("/config"))} data-testid="palette-open-config">Abrir configuração</CommandItem>
               <CommandItem value="ação atalhos teclado keyboard" onSelect={() => go(openShortcuts)} data-testid="palette-open-shortcuts">Atalhos do teclado</CommandItem>
+              <CommandItem value="ação modos painel criar modo" onSelect={() => go(() => navigate("/modos"))} data-testid="palette-open-modes">Modos</CommandItem>
               <CommandItem value="ação comandos assistente registro" onSelect={() => go(() => navigate("/comandos"))} data-testid="palette-open-commands">Comandos do assistente</CommandItem>
             </CommandGroup>
           </CommandList>

@@ -3,18 +3,24 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, Ro
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { API, api, errMsg } from "@/lib/api";
+import { LogActions } from "@/components/bottom/LogActions";
 import { STATUS_CLS, useProcessControls } from "@/components/bottom/ProcessLogs";
 
 type Health = { ok: boolean; status: number | null; detail: string; port?: number };
 
 const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
-  const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab } = useApp();
+  const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab, processes } = useApp();
   const [cmd, setCmd] = useState("");
   const [sugs, setSugs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
   const control = useProcessControls();
-  const safe = settings?.sandbox_profile !== "build";
+  // Build and Full run apps (Full is Build with more); only Safe, read-only, doesn't.
+  const safe = settings?.sandbox_profile === "safe";
+  // A Node project without node_modules: "Instalar e rodar" installs (a task), then starts the app.
+  const [deps, setDeps] = useState<{ missing: boolean; install: string | null }>({ missing: false, install: null });
+  const [installing, setInstalling] = useState<{ id: string; then: string | null } | null>(null);
+  const install = installing && processes.find((p) => p.id === installing.id);
 
   useEffect(() => {
     if (!activeProject) return;
@@ -23,6 +29,33 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
       setCmd((c) => c || data.find((s: string) => s.includes("{PORT}") || / (dev|start)$/.test(s)) || "");
     });
   }, [activeProject]);
+
+  useEffect(() => {
+    if (!activeProject) return;
+    api.get(`/projects/${activeProject.id}/deps-status`).then(({ data }) => setDeps(data)).catch(() => {});
+  }, [activeProject, processes.length, install?.status]);
+
+  // The install ended: on success start the app it was for; on failure the crashed bar says so.
+  useEffect(() => {
+    if (!installing || !install || install.status === "running" || install.status === "starting") return;
+    const then = installing.then;
+    setInstalling(null);
+    if (install.status === "exited" && then) launch(then);
+    else if (install.status !== "exited") toast.error("A instalação das dependências falhou — veja o log");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [install?.status]);
+
+  const installDeps = async (then: string | null) => {
+    if (!activeProject || !deps.install) return;
+    try {
+      const { data } = await api.post(`/projects/${activeProject.id}/tasks`, { command: deps.install });
+      setInstalling({ id: data.id, then });
+      toast.message(`Instalando as dependências (${deps.install})…`);
+      await refreshProcesses();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
 
   useEffect(() => {
     setHealth(null);
@@ -43,11 +76,11 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
     };
   }, [liveProcess?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const start = async () => {
-    if (!activeProject || !cmd.trim()) return;
+  const launch = async (command: string) => {
+    if (!activeProject || !command.trim()) return;
     setBusy(true);
     try {
-      await api.post(`/projects/${activeProject.id}/processes`, { command: cmd });
+      await api.post(`/projects/${activeProject.id}/processes`, { command });
       toast.success("App iniciando…");
       await refreshProcesses();
     } catch (e) {
@@ -57,41 +90,73 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
     }
   };
 
+  const start = () => (deps.missing ? installDeps(cmd) : launch(cmd));
+
+  if (installing) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line text-[11.5px]" data-testid="run-bar-installing">
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-brand2-300" />
+        <span className="text-fg-soft">Instalando as dependências</span>
+        <code className="font-mono text-fg-subtle truncate">{deps.install}</code>
+        {installing.then && <span className="text-fg-subtle hidden sm:inline">· depois roda o app</span>}
+        <button onClick={() => setBottomTab("processes")} className="ml-auto text-fg-subtle underline">ver log</button>
+      </div>
+    );
+  }
+
   if (liveProcess) {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-800 text-[11.5px]" data-testid="run-bar-live">
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line text-[11.5px]" data-testid="run-bar-live">
         <span className={`inline-flex items-center gap-1 ${STATUS_CLS[liveProcess.status]}`}><span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" /> {liveProcess.status}</span>
-        <code className="font-mono text-slate-300 truncate max-w-[40%]">{liveProcess.command}</code>
-        <span className="font-mono text-slate-500">:{health?.port ?? liveProcess.port}</span>
+        <code className="font-mono text-fg-soft truncate max-w-[40%]">{liveProcess.command}</code>
+        <span className="font-mono text-fg-subtle">:{health?.port ?? liveProcess.port}</span>
         {health && (
-          <span className={`inline-flex items-center gap-1 ${health.ok ? "text-emerald-300" : "text-rose-300"}`} data-testid="run-bar-health">
+          <span className={`inline-flex items-center gap-1 ${health.ok ? "text-ok-300" : "text-danger-300"}`} data-testid="run-bar-health">
             {health.ok ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />} {health.detail}
           </span>
         )}
         {liveProcess.errors > 0 && (
-          <button data-testid="run-bar-errors" onClick={() => setBottomTab("processes")} className="text-rose-300 underline">{liveProcess.errors} erros nos logs</button>
+          <button data-testid="run-bar-errors" onClick={() => setBottomTab("processes")} className="text-danger-300 underline">{liveProcess.errors} erros nos logs</button>
         )}
         <div className="ml-auto flex gap-1.5">
-          <button data-testid="run-bar-restart-btn" onClick={() => control(liveProcess, "restart")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:bg-slate-800"><RotateCw className="w-3 h-3" /> reiniciar</button>
-          <button data-testid="run-bar-stop-btn" onClick={() => control(liveProcess, "stop")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-rose-700/50 text-rose-200 hover:bg-rose-900/40"><Square className="w-3 h-3" /> parar</button>
+          <button data-testid="run-bar-restart-btn" onClick={() => control(liveProcess, "restart")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-line-strong text-fg-soft hover:bg-surface-raised"><RotateCw className="w-3 h-3" /> reiniciar</button>
+          <button data-testid="run-bar-stop-btn" onClick={() => control(liveProcess, "stop")} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-danger-700/50 text-danger-200 hover:bg-danger-900/40"><Square className="w-3 h-3" /> parar</button>
         </div>
       </div>
     );
   }
 
+  // The last app stopped with an error: it leaves the bar, so say so here, with its log one tap away.
+  const crashed = processes.find((p) => p.project_id === activeProject?.id);
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-800" data-testid="run-bar">
-      <Play className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-      <input data-testid="run-command-input" list="run-sugs" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="comando do app — use {PORT}" className="flex-1 bg-transparent font-mono text-xs text-slate-200 focus:outline-none" />
+    <>
+    {crashed?.status === "crashed" && (
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-danger-900/50 bg-danger-950/30 text-[11.5px]" data-testid="run-bar-crashed">
+        <AlertTriangle className="w-3.5 h-3.5 text-danger-300 shrink-0" />
+        <span className="text-danger-200">O app parou com erro{crashed.exit_code !== null && crashed.exit_code !== undefined ? ` (código ${crashed.exit_code})` : ""}</span>
+        <code className="font-mono text-fg-subtle truncate max-w-[40%]">{crashed.command}</code>
+        <span className="ml-auto inline-flex gap-1.5">
+          {deps.missing && (
+            <button onClick={() => installDeps(crashed.kind === "task" ? null : crashed.command)} data-testid="run-bar-install-deps"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-brand2-500/50 text-brand2-200 hover:bg-brand2-500/10">Instalar dependências</button>
+          )}
+          <LogActions process={crashed} compact />
+        </span>
+      </div>
+    )}
+    <div className="flex items-center gap-2 px-3 py-1.5 border-b border-line" data-testid="run-bar">
+      <Play className="w-3.5 h-3.5 text-brand2-400 shrink-0" />
+      <input data-testid="run-command-input" list="run-sugs" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="comando do app — use {PORT}" className="flex-1 bg-transparent font-mono text-xs text-fg focus:outline-none" />
       <datalist id="run-sugs">{sugs.map((s) => <option key={s} value={s} />)}</datalist>
       {safe ? (
-        <span className="text-[11px] text-amber-300" data-testid="run-bar-safe-note">Ative o perfil Build em Config → Sandbox para rodar apps</span>
+        <span className="text-[11px] text-warn-300" data-testid="run-bar-safe-note">Ative o perfil Build ou Full em Ajustes → Sandbox para rodar apps</span>
       ) : (
-        <button data-testid="run-start-btn" disabled={busy || !cmd.trim()} onClick={start} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs disabled:opacity-40">
-          {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} Rodar app
+        <button data-testid="run-start-btn" disabled={busy || !cmd.trim()} onClick={start} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand2-600 hover:bg-brand2-500 text-white text-xs disabled:opacity-40">
+          {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} {deps.missing ? "Instalar e rodar" : "Rodar app"}
         </button>
       )}
     </div>
+    </>
   );
 };
 
@@ -160,21 +225,21 @@ export const PreviewPane = () => {
   return (
     <div className="h-full flex flex-col" data-testid="preview-pane">
       <RunBar onHealth={setAppHealth} />
-      <div className="h-9 flex items-center gap-2 px-3 border-b border-slate-800 shrink-0">
-        <div className="flex rounded border border-slate-800 overflow-hidden text-[11px]">
+      <div className="h-9 flex items-center gap-2 px-3 border-b border-line shrink-0">
+        <div className="flex rounded border border-line overflow-hidden text-[11px]">
           {(["static", "live"] as const).map((s) => (
-            <button key={s} data-testid={`preview-source-${s}`} disabled={s === "live" && !liveProcess} onClick={() => setSource(s)} className={`px-2 py-0.5 transition-colors disabled:opacity-40 ${source === s ? "bg-cyan-500/15 text-cyan-300" : "text-slate-400"}`}>
+            <button key={s} data-testid={`preview-source-${s}`} disabled={s === "live" && !liveProcess} onClick={() => setSource(s)} className={`px-2 py-0.5 transition-colors disabled:opacity-40 ${source === s ? "bg-brand2-500/15 text-brand2-300" : "text-fg-muted"}`}>
               {s === "static" ? "Estático" : "App ao vivo"}
             </button>
           ))}
         </div>
-        <span className="text-[11px] text-slate-500 font-mono">/</span>
-        <input data-testid="preview-path-input" value={path} placeholder={source === "live" ? "(raiz do app)" : "index.html"} onChange={(e) => setPath(e.target.value)} className="flex-1 bg-transparent font-mono text-xs text-slate-200 focus:outline-none" />
-        <button data-testid="preview-reload-btn" onClick={() => setKey((k) => k + 1)} className="text-slate-400 hover:text-slate-100"><RefreshCw className="w-3.5 h-3.5" /></button>
-        <a data-testid="preview-open-external" href={src} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-slate-100"><ExternalLink className="w-3.5 h-3.5" /></a>
+        <span className="text-[11px] text-fg-subtle font-mono">/</span>
+        <input data-testid="preview-path-input" value={path} placeholder={source === "live" ? "(raiz do app)" : "index.html"} onChange={(e) => setPath(e.target.value)} className="flex-1 bg-transparent font-mono text-xs text-fg focus:outline-none" />
+        <button data-testid="preview-reload-btn" onClick={() => setKey((k) => k + 1)} className="text-fg-muted hover:text-fg-strong"><RefreshCw className="w-3.5 h-3.5" /></button>
+        <a data-testid="preview-open-external" href={src} target="_blank" rel="noreferrer" className="text-fg-muted hover:text-fg-strong"><ExternalLink className="w-3.5 h-3.5" /></a>
       </div>
       {live && !appReady ? (
-        <div className="flex-1 grid place-items-center text-sm text-slate-400" data-testid="preview-waiting">
+        <div className="flex-1 grid place-items-center text-sm text-fg-muted" data-testid="preview-waiting">
           <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Aguardando o app responder na porta {appPort}…</span>
         </div>
       ) : (

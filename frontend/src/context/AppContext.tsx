@@ -1,11 +1,16 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
 import { MODES } from "@/lib/modes";
-import type { AppProcess, LastRun, Mode, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
+import { bootProfile, useProfile } from "@/lib/profile";
+import type { AppProcess, LastRun, Mode, ModeRecipe, ModeSet, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
 
 type Panels = { left: boolean; right: boolean; bottom: boolean; explorer: boolean };
 type Tabs = { pid: string | null; open: string[]; active: string | null };
+
+// (Named types: the hooks lint reads the fields of an inline generic as dependencies.)
+type CurrentMode = { mode: ModeSet; actions: ModeRecipe[] };
+type ActionsListing = { actions: ModeRecipe[] };
 
 const LAYOUT_KEY = "lumna.layout";
 const tabsKey = (pid: string) => `lumna.tabs.${pid}`;
@@ -43,7 +48,20 @@ interface Ctx {
   setActiveSessionId: (id: string | null) => void;
   refreshSessions: () => Promise<void>;
   mode: Mode;
-  setMode: (m: Mode) => void;
+  /** m: the engine; recipe: the action (modes.py) — by default the factory one of that engine. */
+  setMode: (m: Mode, recipe?: string | null) => void;
+  /** The action chosen in the switcher (sent with each message as mode_id); null in Workspace. */
+  modeId: string | null;
+  /** The actions of the mode where the chat is now (the project's mode, or Chat in chat livre), in order. */
+  recipes: ModeRecipe[];
+  /** That mode: its name, focus, look. */
+  projectMode: ModeSet | null;
+  /** Every action (old messages keep the look of the action they were written in). */
+  actionDefs: ModeRecipe[];
+  refreshRecipes: () => Promise<void>;
+  /** The action the Workspace's own chat (PC) uses: the whole mode, in a smaller window. */
+  wsAction: string | null;
+  setWsAction: (k: string) => void;
   skills: Skill[];
   refreshSkills: () => Promise<void>;
   settings: Settings | null;
@@ -90,6 +108,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [mode, setModeRaw] = useState<Mode>("chat");
+  const [modeId, setModeId] = useState<string | null>("chat");
+  const [recipes, setRecipes] = useState<ModeRecipe[]>([]);
+  const [projectMode, setProjectMode] = useState<ModeSet | null>(null);
+  const [actionDefs, setActionDefs] = useState<ModeRecipe[]>([]);
+  const [wsActionRaw, setWsAction] = useState<string | null>(null);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -157,10 +180,53 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // SFW / NSFW (lib/profile): the app opens in SFW; switching profile shows the other profile's
+  // conversations and memories only (the backend filters them), so the open one is closed.
+  const profile = useProfile();
+  const nsfw = profile ? profile.nsfw : null;
+  useEffect(() => {
+    bootProfile().catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (nsfw === null) return;
+    setActiveSessionId(null);
+    setMV((v) => v + 1);
+    refreshConfigRef.current();  // the settings carry the current profile's personality and guidelines
+  }, [nsfw]);
+
   const refreshSessions = useCallback(async () => {
+    if (nsfw === null) return;  // not before the profile is known
     const { data } = await api.get<Session[]>("/sessions", { params: { project_id: activeProjectId ?? "none" } });
     setSessions(data);
+  }, [activeProjectId, nsfw]);
+
+  const refreshRecipes = useCallback(async () => {
+    try {
+      const [cur, all] = await Promise.all([
+        api.get<CurrentMode>("/modes/current", { params: activeProjectId ? { project_id: activeProjectId } : {} }),
+        api.get<ActionsListing>("/action-defs"),
+      ]);
+      setRecipes(cur.data.actions);
+      setProjectMode(cur.data.mode);
+      setActionDefs(all.data.actions);
+    } catch {
+      setRecipes([]);
+      setProjectMode(null);
+    }
   }, [activeProjectId]);
+  useEffect(() => {
+    refreshRecipes();
+  }, [refreshRecipes]);
+  // The chosen action isn't in this project's mode: its first one of the same base, else its first.
+  useEffect(() => {
+    if (!recipes.length || !modeId) return;
+    if (recipes.some((r) => r.key === modeId)) return;
+    const first = recipes.find((r) => r.engine === mode) ?? recipes[0];
+    setModeRaw(first.engine as Mode);
+    setModeId(first.key);
+  }, [recipes, modeId, mode]);
+  // The Workspace's chat starts at the mode's build action (where the open file matters).
+  const wsAction = recipes.some((r) => r.key === wsActionRaw) ? wsActionRaw : (recipes.find((r) => r.engine === "build") ?? recipes[0])?.key ?? null;
 
   const refreshSkills = useCallback(async () => {
     const { data } = await api.get<Skill[]>("/skills");
@@ -172,6 +238,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setSettings(s.data);
     setProviders(p.data);
   }, []);
+  const refreshConfigRef = useRef(refreshConfig);
+  refreshConfigRef.current = refreshConfig;
 
   useEffect(() => {
     refreshProjects();
@@ -199,17 +267,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [activeProjectId]);
 
-  const liveProcess = processes.find((p) => p.status === "running" || p.status === "starting") ?? null;
+  // The app being previewed: a task (an install from the Deps tab or "Instalar e rodar") is not an app.
+  const running = (p: AppProcess) => p.status === "running" || p.status === "starting";
+  const liveProcess = processes.find((p) => p.kind !== "task" && running(p)) ?? null;
+  const busyProcess = processes.some(running);
 
   useEffect(() => {
     refreshProcesses();
   }, [refreshProcesses, actionsVersion]);
 
   useEffect(() => {
-    if (!liveProcess) return;
-    const t = setInterval(refreshProcesses, 4000);
+    if (!busyProcess) return;
+    const t = setInterval(refreshProcesses, 3000);
     return () => clearInterval(t);
-  }, [liveProcess, refreshProcesses]);
+  }, [busyProcess, refreshProcesses]);
 
   useEffect(() => {
     if (!activeProjectId) return setPendingCount(0);
@@ -225,16 +296,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setProjectIdRaw(id);
     setActiveSessionId(null);
     setLastRun(null);
-    if (!id) setModeRaw((m) => (MODES[m].requiresProject ? "chat" : m));
+    if (!id) {
+      setModeRaw((m) => (MODES[m].requiresProject ? "chat" : m));
+      setModeId((k) => k ?? "chat");
+    }
   }, []);
 
   const setMode = useCallback(
-    (m: Mode) => {
+    (m: Mode, recipe?: string | null) => {
       if (MODES[m].requiresProject && !activeProjectId) {
         toast.warning("Selecione um projeto para usar Build/Workspace. Fora do projeto, apenas chat livre.");
         return;
       }
       setModeRaw(m);
+      setModeId(m === "workspace" ? null : recipe ?? m);
     },
     [activeProjectId],
   );
@@ -253,7 +328,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       projects, activeProject, setActiveProjectId, refreshProjects,
       sessions, activeSessionId, setActiveSessionId, refreshSessions,
-      mode, setMode, skills, refreshSkills, settings, providers, refreshConfig,
+      mode, setMode, modeId, recipes, projectMode, actionDefs, refreshRecipes, wsAction, setWsAction, skills, refreshSkills, settings, providers, refreshConfig,
       lastRun, setLastRun, actionsVersion, bumpActions: () => setAV((v) => v + 1),
       memoryVersion, bumpMemory: () => setMV((v) => v + 1),
       panels, togglePanel,
@@ -261,7 +336,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, setPaletteOpen,
       focusMessageId, setFocusMessageId,
     }),
-    [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, skills,
+    [projects, activeProject, setActiveProjectId, refreshProjects, sessions, activeSessionId, refreshSessions, mode, setMode, modeId, recipes, projectMode, actionDefs, refreshRecipes, wsAction, skills,
       refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, togglePanel, bottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, focusMessageId],
   );
 

@@ -1,0 +1,208 @@
+// Fluid conversation (lib/fluid.ts): the Planner's plan and the build of it, as part of the text.
+// No buttons: the user answers in words ("pode construir", "continua", "desfaz isso").
+import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import type { Action, Message, ToolUse } from "@/lib/types";
+import { ConfirmCard, ToolRow, running } from "./ToolTrail";
+
+const FILE_TOOLS = new Set(["list_files", "read_file", "write_file", "delete_file"]);
+
+/** Lines added and removed, counted by content (good enough for a one-line summary). */
+export const lineDiff = (before = "", after = "") => {
+  if (!before) return { add: after ? after.split("\n").length : 0, del: 0 };
+  const left = new Map<string, number>();
+  for (const l of before.split("\n")) left.set(l, (left.get(l) || 0) + 1);
+  let add = 0;
+  for (const l of after.split("\n")) {
+    const c = left.get(l) || 0;
+    if (c) left.set(l, c - 1);
+    else add++;
+  }
+  let del = 0;
+  left.forEach((v) => (del += v));
+  return { add, del };
+};
+
+const STATE: Record<string, string> = {
+  proposed: "Quando quiser, é só dizer “pode construir”.",
+  approved: "Aprovado.",
+  superseded: "Substituído por um ajuste.",
+  rejected: "Deixado de lado.",
+};
+
+export const PlanText = ({ msg }: { msg: Message }) => {
+  const plan = msg.plan_doc!;
+  const st = msg.plan_doc_status || "proposed";
+  const old = st === "superseded" || st === "rejected";
+  return (
+    <div className={`mt-3 space-y-2 text-[13.5px] leading-relaxed ${old ? "opacity-55" : ""}`} data-testid={`plan-text-${msg.id}`}>
+      {plan.title && <p className="font-semibold text-fg-strong">{plan.title}</p>}
+      {plan.summary && <p className="text-fg-soft">{plan.summary}</p>}
+      {!!plan.steps.length && (
+        <ol className="list-decimal ml-5 space-y-1 text-fg marker:text-fg-subtle">
+          {plan.steps.map((s, i) => <li key={i}>{s}</li>)}
+        </ol>
+      )}
+      {!!plan.files.length && (
+        <p className="text-[12px] text-fg-subtle">
+          {plan.files.length === 1 ? "Arquivo: " : "Arquivos: "}
+          {plan.files.map((f, i) => (
+            <span key={f.path}>{i > 0 && ", "}<code className="font-mono text-fg-muted">{f.path}</code></span>
+          ))}
+        </p>
+      )}
+      <p className="text-[12px] text-fg-subtle italic" data-testid={`plan-text-state-${msg.id}`}>{STATE[st] || ""}</p>
+    </div>
+  );
+};
+
+export const BuildLines = ({ msg, actions }: { msg: Message; actions: Action[] }) => {
+  const b = msg.build!;
+  const files = actions.filter((a) => a.type === "edit" || a.type === "delete");
+  const applied = files.filter((a) => b.applied.includes(a.path));
+  const outside = files.filter((a) => b.outside.includes(a.path) && a.status === "pending");
+  const undone = applied.length > 0 && applied.every((a) => a.status === "reverted");
+  return (
+    <div className="mt-3 space-y-1 text-[12.8px] text-fg-muted" data-testid={`build-lines-${msg.id}`}>
+      {applied.map((a) => {
+        const gone = a.status === "reverted";
+        const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
+        const d = a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "");
+        return (
+          <div key={a.id} className={`flex items-center gap-2 min-w-0 ${gone ? "opacity-50" : ""}`}>
+            <span className={`w-4 text-center shrink-0 ${verb === "criei" ? "text-ok-300" : verb === "apaguei" ? "text-danger-300" : "text-warn-300"}`}>{verb === "criei" ? "+" : verb === "apaguei" ? "−" : "✎"}</span>
+            <span className="shrink-0">{gone ? "desfeito" : verb}</span>
+            <code className={`font-mono text-[12px] text-fg-soft truncate ${gone ? "line-through" : ""}`}>{a.path}</code>
+            {!gone && !!d.add && <span className="font-mono text-[11.5px] text-ok-300 shrink-0">+{d.add}</span>}
+            {!gone && !!d.del && <span className="font-mono text-[11.5px] text-danger-300 shrink-0">−{d.del}</span>}
+          </div>
+        );
+      })}
+      {outside.map((a) => (
+        <div key={a.id} className="flex items-center gap-2 min-w-0 text-warn-200/90">
+          <span className="w-4 text-center shrink-0">?</span>
+          <code className="font-mono text-[12px] truncate">{a.path}</code>
+          <span className="text-[11.5px] text-fg-subtle shrink-0">fora do plano · espera sua aprovação</span>
+        </div>
+      ))}
+      {!undone && !!b.missing.length && (
+        <p className="pt-1 text-[12px] text-fg-subtle italic">Faltam {b.missing.join(", ")}. É só dizer “continua”.</p>
+      )}
+      {undone && <p className="pt-1 text-[12px] text-fg-subtle italic">Os arquivos voltaram a como estavam.</p>}
+    </div>
+  );
+};
+
+/** A command or file change, as one quiet line in the text (the approval itself floats over the composer). */
+export const ActionLine = ({ a }: { a: Action }) => {
+  const cmd = a.type === "command" || a.type === "run";
+  const what = cmd ? a.command : a.path;
+  const danger = a.level === "danger";
+  const state =
+    a.status === "pending" ? "aguardando você"
+      : a.status === "executed" ? (a.auto === "free" ? "" : a.auto === "always" ? "permitido sempre" : a.auto === "plan" ? "" : "você permitiu")
+        : a.status === "rejected" ? "você negou" : a.status === "blocked" ? "bloqueado pelo sandbox" : a.status === "failed" ? "falhou" : a.status === "reverted" ? "desfeito" : a.status;
+  const verb = cmd
+    ? (a.status === "executed" ? (a.type === "run" ? "iniciei" : "rodei") : a.type === "run" ? "quer iniciar" : "quer rodar")
+    : a.type === "delete" ? (a.status === "executed" ? "apaguei" : "quer apagar") : (a.status === "executed" ? "gravei" : "quer gravar");
+  return (
+    <div className={`my-1.5 flex items-center gap-2 min-w-0 text-[12.8px] ${a.status === "pending" ? (danger ? "text-danger-300" : "text-warn-200") : "text-fg-muted"}`} data-testid={`action-line-${a.id}`}>
+      <span className="w-4 text-center shrink-0">{danger ? "⚠" : cmd ? "›" : "✎"}</span>
+      <span className="shrink-0">{verb}</span>
+      <code className="font-mono text-[12px] text-fg-soft truncate">{what}</code>
+      {state && <span className="text-[11.5px] text-fg-subtle shrink-0">· {state}</span>}
+    </div>
+  );
+};
+
+
+/** While she works: ONE quiet line where her text paused (what she is doing right now), and the
+ *  calls that wait for the user (deleting a file). Done work goes to the WorkBlock at the end. */
+export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: string | null }) => {
+  const tools = msg.tools ?? [];
+  const waiting = tools.filter((t) => t.status === "confirm");
+  const now = msg.streaming ? [...tools].reverse().find((t) => t.status === "running") : undefined;
+  // Between two tools the model is thinking: still working while no new text came after the last one.
+  const between = !now && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
+  const written = tools.filter((t) => t.name === "write_file" && t.status === "ok").length;
+  if (!now && !between && !waiting.length) return null;
+  return (
+    <div className="my-2 space-y-2" data-testid={`working-${msg.id}`}>
+      {(now || between) && (
+        <div className="flex items-center gap-2 text-[12.5px] text-fg-subtle min-w-0" data-testid="working-line">
+          <span className="w-1.5 h-1.5 rounded-full bg-brand-300 animate-pulse shrink-0" />
+          <span className="truncate">{now ? running(now).replace(/…$/, "") : "pensando no próximo passo"}</span>
+          {now?.name === "write_file" && <span className="shrink-0 text-fg-faint">· {written + 1}º arquivo</span>}
+          {!now && written > 0 && <span className="shrink-0 text-fg-faint">· {written} {written === 1 ? "arquivo pronto" : "arquivos prontos"}</span>}
+        </div>
+      )}
+      {waiting.map((t) => <ConfirmCard key={t.id} t={t} sessionId={sessionId} />)}
+    </div>
+  );
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What she did in this answer, in one block at the end, closed until the user opens it:
+ *  the files (created / edited / deleted, +/−) and the other tools (searches, phone, PC). */
+export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] }) => {
+  const [open, setOpen] = useState(false);
+  if (msg.streaming) return null;
+  const b = msg.build;
+  const files = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
+    && (!b || b.applied.includes(a.path) || a.auto === "plan"));
+  const others: ToolUse[] = (msg.tools ?? []).filter((t) => !FILE_TOOLS.has(t.name) && t.status !== "confirm");
+  if (!files.length && !others.length) return null;
+  const undone = files.length > 0 && files.every((a) => a.status === "reverted");
+  const diffs = files.map((a) => (a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
+  const add = diffs.reduce((n, d) => n + d.add, 0);
+  const del = diffs.reduce((n, d) => n + d.del, 0);
+  const made = files.filter((a) => a.type === "edit" && !a.old_content).length;
+  const edited = files.filter((a) => a.type === "edit" && a.old_content).length;
+  const gone = files.filter((a) => a.type === "delete").length;
+  const parts = [made && plural(made, "criado", "criados"), edited && plural(edited, "editado", "editados"), gone && plural(gone, "apagado", "apagados")].filter(Boolean);
+  const pending = actions.filter((a) => (a.type === "edit" || a.type === "delete") && a.status === "pending");
+  return (
+    <div className="mt-3 rounded-lg border border-line/70 bg-surface-sunken/40 text-[12.5px]" data-testid={`work-block-${msg.id}`}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2 text-left text-fg-muted hover:text-fg" data-testid={`work-block-toggle-${msg.id}`}>
+        <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        <span className="min-w-0 truncate">
+          {files.length > 0 && <b className="font-semibold text-fg-soft">{plural(files.length, "arquivo", "arquivos")}</b>}
+          {files.length > 0 && parts.length > 0 && <span> · {parts.join(", ")}</span>}
+          {files.length > 0 && others.length > 0 && <span> · </span>}
+          {others.length > 0 && <span>{plural(others.length, "outra ação", "outras ações")}</span>}
+          {undone && <span className="italic"> · desfeito</span>}
+        </span>
+        {!undone && !!add && <span className="ml-auto font-mono text-[11.5px] text-ok-300 shrink-0">+{add}</span>}
+        {!undone && !!del && <span className={`${add ? "" : "ml-auto "}font-mono text-[11.5px] text-danger-300 shrink-0`}>−{del}</span>}
+      </button>
+      {open && (
+        <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
+          {files.map((a, i) => {
+            const back = a.status === "reverted";
+            const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
+            const d = diffs[i];
+            return (
+              <div key={a.id} className={`flex items-center gap-2 min-w-0 ${back ? "opacity-50" : ""}`}>
+                <span className={`w-4 text-center shrink-0 ${verb === "criei" ? "text-ok-300" : verb === "apaguei" ? "text-danger-300" : "text-warn-300"}`}>{verb === "criei" ? "+" : verb === "apaguei" ? "−" : "✎"}</span>
+                <span className="shrink-0">{back ? "desfeito" : verb}</span>
+                <code className={`font-mono text-[12px] text-fg-soft truncate ${back ? "line-through" : ""}`}>{a.path}</code>
+                {!back && !!d.add && <span className="font-mono text-[11.5px] text-ok-300 shrink-0">+{d.add}</span>}
+                {!back && !!d.del && <span className="font-mono text-[11.5px] text-danger-300 shrink-0">−{d.del}</span>}
+              </div>
+            );
+          })}
+          {others.map((t) => <ToolRow key={t.id} t={t} />)}
+          {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">Para voltar tudo, é só dizer “desfaz isso”.</p>}
+        </div>
+      )}
+      {pending.map((a) => (
+        <div key={a.id} className="px-3 pb-2 flex items-center gap-2 min-w-0 text-warn-200/90">
+          <span className="w-4 text-center shrink-0">?</span>
+          <code className="font-mono text-[12px] truncate">{a.path}</code>
+          <span className="text-[11.5px] text-fg-subtle shrink-0">espera sua aprovação</span>
+        </div>
+      ))}
+    </div>
+  );
+};

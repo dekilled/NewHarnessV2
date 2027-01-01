@@ -1,4 +1,8 @@
 export type Mode = "chat" | "plan" | "build" | "workspace";
+/** A card of questions she ends an answer with (backend modes.extract_questions). */
+export type AskOption = { label: string; description?: string };
+export type AskQuestion = { question: string; context?: string; options: AskOption[]; multiple?: boolean };
+export type AskAnswer = { question: string; choices: string[]; other: string };
 export type MemoryKind = "preference" | "decision" | "fact";
 
 export interface Project {
@@ -13,13 +17,62 @@ export interface Project {
   indexed_at: string | null;
   chunk_count: number;
   embedded: boolean;
+  mode?: string | null;
+  allowed_commands?: string[];
+  /** Who leads the story (backend/story.py); empty: the type's default (História: autor). */
+  rein?: "" | "autor" | "parceria" | "livre";
 }
+
+/** An action: one thing the Lumna does (Chat, Planner, Build, or one derived from them; backend modes.py). */
+export interface ModeRecipe {
+  key: string;
+  name: string;
+  tagline: string;
+  icon: string;
+  color: string;
+  engine: "chat" | "plan" | "build";
+  instructions: string;
+  files: boolean;
+  terminal: boolean;
+  context: boolean;
+  ask: boolean;
+  approval: "plan" | "file";
+  builtin: boolean;
+  template: string;
+  /** In the listing: the modes that use it. */
+  modes?: string[];
+}
+export type ActionDef = ModeRecipe;
+/** A mode: a set of actions with a focus, its tools and look. Each project uses one. */
+export interface ModeSet {
+  key: string;
+  name: string;
+  tagline: string;
+  icon: string;
+  color: string;
+  focus: string;
+  actions: string[];
+  tools: string[];
+  /** She may pass the turn between actions by herself (Chat → Planner). */
+  auto_switch: boolean;
+  builtin: boolean;
+  template: string;
+  /** In the listing: the projects that use it. */
+  projects?: string[];
+}
+export interface ModeSetTemplate { key: string; name: string; tagline: string; icon: string; color: string; actions: string[]; needs: string; added: boolean }
+export interface ActionTemplate { key: string; name: string; tagline: string; icon: string; color: string; engine: ModeRecipe["engine"]; added: boolean }
+export type PlanFile = { path: string; op: "create" | "edit" | "delete"; why?: string };
+export type PlanDoc = { title: string; summary: string; steps: string[]; files: PlanFile[] };
+export type BuildInfo = { plan_id: string; title: string; applied: string[]; outside: string[]; missing: string[] };
 
 export interface Session {
   id: string;
   project_id: string | null;
   title: string;
+  pinned?: boolean;
   mode: Mode;
+  mode_id?: string | null;
   system_prompt: string;
   updated_at: string;
 }
@@ -40,6 +93,21 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   mode: Mode;
+  mode_id?: string | null;
+  plan?: boolean;
+  plan_status?: string;
+  plan_doc?: PlanDoc | null;
+  plan_doc_status?: "" | "proposed" | "approved" | "superseded" | "rejected";
+  /** The Chat passed the turn to this action (the Planner): the page switches and asks for the plan. */
+  handoff?: string | null;
+  /** Sent by the app for the user (asking the plan, building it): drawn as a step marker. */
+  marker?: "plan" | "build" | "continue" | "offer" | null;
+  /** Fluid conversation: the action she offered to do; "vai" (or "Fazer") builds it (backend intent.py). */
+  offer?: string;
+  plan_done?: string[];
+  build?: BuildInfo | null;
+  questions?: AskQuestion[];
+  answers?: AskAnswer[] | null;
   model?: string;
   provider?: string;
   task?: string;
@@ -50,6 +118,8 @@ export interface Message {
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
+  /** While streaming: how long the text was when her last tool started or ended (she is still working if it didn't grow). */
+  paused_at?: number;
   error?: string;
   tools?: ToolUse[];
   tools_offered?: string[];
@@ -80,6 +150,14 @@ export interface Action {
   result: string;
   origin: string;
   created_at: string;
+  /** Ran without asking: a file of the approved plan, a command allowed for good, or a harmless one. */
+  auto?: "plan" | "always" | "free" | "";
+  session_id?: string | null;
+  message_id?: string | null;
+  /** Commands and deletes (backend/destructive.py): runs by itself, waits for approval, or always waits. */
+  level?: "free" | "ask" | "danger" | "";
+  /** Why a "danger" one needs a careful look. */
+  danger?: string;
 }
 
 export interface Memory {
@@ -114,6 +192,7 @@ export interface AppProcess {
   errors: number;
   profile: string;
   uptime_s: number | null;
+  kind?: "app" | "task";
 }
 
 export interface Provider {
@@ -124,6 +203,10 @@ export interface Provider {
   models: string[];
   has_key: boolean;
   api_key_masked: string;
+  /** venice, gemini, groq, openrouter, openai, claude, ollama or custom (backend provider_options.py) */
+  kind?: string;
+  options?: Record<string, string | number | boolean>;
+  extra_json?: string;
 }
 
 export interface RouteTarget {
@@ -131,15 +214,44 @@ export interface RouteTarget {
   model: string;
 }
 
+/** A model's sampling (Ajustes → Roteamento); null/absent = the provider's default. */
+export interface Sampling {
+  temperature?: number | null;
+  top_p?: number | null;
+  frequency_penalty?: number | null;
+  presence_penalty?: number | null;
+  /** How this model uses tools (backend tool_modes.py): auto (what was detected), native or text. */
+  tools_mode?: "auto" | "native" | "text" | null;
+}
+
+/** What was found about a model (backend Settings.model_caps). */
+export interface ModelCaps {
+  native_tools: boolean;
+  source: string;
+  at: string;
+}
+
 export interface Settings {
   routing: Record<string, RouteTarget>;
+  /** "provider_id::model" -> Sampling */
+  model_params?: Record<string, Sampling>;
+  /** "provider_id::model" -> what was detected */
+  model_caps?: Record<string, ModelCaps>;
   embedding: { enabled: boolean; base_url: string; model: string; has_key: boolean; api_key_masked: string };
   image_gen: { enabled: boolean; base_url: string; model: string; size: string; has_key: boolean; api_key_masked: string };
   voice: { voice_id: string; tts_model: string; asr_model: string; language: string; auto_read: boolean; has_key: boolean; api_key_masked: string;
     tts_engine: "fish" | "local"; stt_engine: "fish" | "local"; whisper_model: string; local_voice: string;
     /** the server can speak / hear: Fish with its key, or the PC's local engines */ server_tts: boolean; server_stt: boolean };
+  /** The NSFW profile's (empty while in SFW: the server never sends it then). */
   personality: string;
   system_prompt: string;
+  /** The SFW profile's (empty while in NSFW). */
+  personality_sfw: string;
+  system_prompt_sfw: string;
+  /** The profile these settings were read in (its texts are the ones filled in). */
+  profile_nsfw: boolean;
+  /** "Abrir sempre no perfil privado". */
+  nsfw_on_start: boolean;
   sandbox_profile: string;
   tools: { protocol: "auto" | "native" | "text"; permissions: Record<string, "auto" | "ask" | "off"> };
 }

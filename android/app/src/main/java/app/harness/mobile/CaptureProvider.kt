@@ -39,7 +39,7 @@ class CaptureProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
 
     companion object {
-        const val AUTHORITY = "app.harness.mobile.capture"
+        const val AUTHORITY = "${BuildConfig.APPLICATION_ID}.capture"
         private val NAME = Regex("foto-[0-9]+\\.jpg")
 
         fun dir(context: Context) = File(context.cacheDir, "camera").apply { mkdirs() }

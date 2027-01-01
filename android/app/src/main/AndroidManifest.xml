@@ -58,7 +58,7 @@
         <!-- Photo target for the camera app (attach a photo straight from the camera). -->
         <provider
             android:name=".CaptureProvider"
-            android:authorities="app.harness.mobile.capture"
+            android:authorities="${applicationId}.capture"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -76,6 +76,28 @@
             android:name=".WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- The "Oi Emma" switch in the quick settings (WakeTile.kt). -->
+        <service
+            android:name=".WakeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mic"
+            android:label="@string/wake_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <activity
+            android:name=".WakeTileActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- "Manter a LUMNA ativa": the backend starts with the phone and after an update (see KeepAlive). -->
         <receiver

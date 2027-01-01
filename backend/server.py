@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
-from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, origin_ok, seed_admin  # noqa: E402
+from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, ensure_local_key, origin_ok, seed_admin  # noqa: E402
 
 TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
@@ -29,6 +29,10 @@ from commands import migrate as migrate_commands, router as commands_router  # n
 import yeelight  # noqa: E402
 import app_update  # noqa: E402
 import wake  # noqa: E402
+import modes  # noqa: E402
+import nsfw_profile  # noqa: E402
+import intent  # noqa: E402
+import story  # noqa: E402
 import local_voice  # noqa: E402
 from seed import seed  # noqa: E402
 from voice import router as voice_router  # noqa: E402
@@ -60,6 +64,10 @@ app.include_router(commands_router)
 app.include_router(yeelight.router)
 app.include_router(app_update.router)
 app.include_router(wake.router)
+app.include_router(modes.router)
+app.include_router(nsfw_profile.router)
+app.include_router(intent.router)
+app.include_router(story.router)
 app.include_router(local_voice.router)
 
 # Serves the built frontend (yarn build) from the backend itself, e.g. inside the Android app where
@@ -118,6 +126,7 @@ async def startup():
     if env_file.exists():
         os.chmod(env_file, 0o600)
     await seed_admin()
+    await ensure_local_key()
     await seed()
     await migrate_commands()
     app_update.on_start()
@@ -125,6 +134,11 @@ async def startup():
     app.state.light_scheduler = asyncio.create_task(yeelight.run_scheduler())
     await encrypt_secrets_at_rest()
     own_tree(ROOT)
+    await nsfw_profile.migrate()  # everything before the SFW/NSFW profiles is NSFW (once)
+    await modes.migrate()  # the old per-project lists of "modes" become modes of actions (once)
+    await modes.refresh_templates()  # unedited Aprendizado/Ideias follow the new focus
+    import search
+    asyncio.create_task(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)
 
 
 @app.on_event("shutdown")

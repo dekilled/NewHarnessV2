@@ -206,30 +206,38 @@ class Collection:
         if not _NAME_RE.match(name):
             raise ValueError(f"Nome de coleção inválido: {name}")
         self.store, self.name, self.table = store, name, f"c_{name}"
+        self.version = 0  # bumped on every write: caches built from this collection know when to rebuild
         store._execute(f'CREATE TABLE IF NOT EXISTS "{self.table}" (id TEXT PRIMARY KEY, doc TEXT NOT NULL)')
 
     # SQL pre-filter for plain equality / _id lookups; _matches() re-checks every row anyway.
-    def _where(self, flt: Optional[dict]) -> tuple[str, list]:
-        clauses, params = [], []
+    # exact: every condition went to SQL, so SQL may also sort and limit (see Cursor.to_list).
+    def _where(self, flt: Optional[dict]) -> tuple[str, list, bool]:
+        clauses, params, exact = [], [], True
         for k, v in (flt or {}).items():
             if k == "_id":
                 if isinstance(v, dict) and set(v) == {"$in"}:
                     ids = [_id_key(i) for i in v["$in"]]
                     if not ids:
-                        return "0", []
+                        return "0", [], True
                     clauses.append(f"id IN ({','.join('?' * len(ids))})")
                     params += ids
                 elif not isinstance(v, dict):
                     clauses.append("id = ?")
                     params.append(_id_key(v))
+                else:
+                    exact = False
+            elif v is None and _NAME_RE.match(k):
+                clauses.append(f"json_extract(doc, '$.{k}') IS NULL")  # null or missing, like _eq
             elif isinstance(v, (str, int, float)) and _NAME_RE.match(k):
                 clauses.append(f"json_extract(doc, '$.{k}') = ?")
                 params.append(int(v) if isinstance(v, bool) else v)
-        return (" AND ".join(clauses) or "1"), params
+            else:
+                exact = False
+        return (" AND ".join(clauses) or "1"), params, exact
 
-    def _rows(self, flt: Optional[dict]) -> Iterable[dict]:
-        where, params = self._where(flt)
-        for key, raw in self.store._query(f'SELECT id, doc FROM "{self.table}" WHERE {where}', params):
+    def _rows(self, flt: Optional[dict], tail: str = "", tail_params: Iterable = ()) -> Iterable[dict]:
+        where, params, _ = self._where(flt)
+        for key, raw in self.store._query(f'SELECT id, doc FROM "{self.table}" WHERE {where}{tail}', [*params, *tail_params]):
             doc = _loads(raw)
             doc["_id"] = _id_value(key)
             if _matches(doc, flt):
@@ -248,6 +256,7 @@ class Collection:
 
     def _write(self, key: str, doc: dict, insert: bool):
         body = _dumps({k: v for k, v in doc.items() if k != "_id"})
+        self.version += 1
         try:
             if insert:
                 self.store._execute(f'INSERT INTO "{self.table}" (id, doc) VALUES (?, ?)', [key, body])
@@ -290,6 +299,8 @@ class Collection:
             ids = [_id_key(d["_id"]) for d in self._rows(filter)]
             if not many:
                 ids = ids[:1]
+            if ids:
+                self.version += 1
             for i in range(0, len(ids), 500):
                 chunk = ids[i:i + 500]
                 self.store._execute(f'DELETE FROM "{self.table}" WHERE id IN ({",".join("?" * len(chunk))})', chunk)
@@ -300,6 +311,22 @@ class Collection:
 
     def delete_many(self, filter: Optional[dict] = None) -> DeleteResult:
         return self._delete(filter, many=True)
+
+    def prune(self, field: str, keep: int, before: Optional[str] = None) -> int:
+        """Keeps only the newest `keep` documents by `field` (and none older than `before`). For logs
+        that would otherwise grow forever."""
+        if not _NAME_RE.match(field):
+            raise ValueError(f"Campo inválido: {field}")
+        col = f"json_extract(doc, '$.{field}')"
+        with self.store._lock:
+            gone = 0
+            if before is not None:
+                gone += self.store._conn.execute(f'DELETE FROM "{self.table}" WHERE {col} < ?', [before]).rowcount
+            gone += self.store._conn.execute(
+                f'DELETE FROM "{self.table}" WHERE id NOT IN (SELECT id FROM "{self.table}" ORDER BY {col} DESC LIMIT ?)', [keep]).rowcount
+            if gone:
+                self.version += 1
+            return gone
 
     def create_index(self, keys, unique: bool = False, **_) -> str:
         fields = [k for k, _ in _normalize_sort(keys)]
@@ -323,6 +350,14 @@ class Cursor:
         return iter(self.to_list())
 
     def to_list(self, length: Optional[int] = None) -> list[dict]:
+        _, _, exact = self.coll._where(self.flt)
+        if exact and all(_NAME_RE.match(f) for f, _ in self._sort):
+            # SQLite sorts and stops at the limit: only the rows asked for are read and parsed. Same
+            # order as below (missing/null first, then numbers, then text; ties in insertion order).
+            order = "".join(f"json_extract(doc, '$.{f}') {'DESC' if d < 0 else 'ASC'}, " for f, d in self._sort) + "rowid"
+            tail = f" ORDER BY {order}" + (" LIMIT ?" if length is not None else "")
+            docs = list(self.coll._rows(self.flt, tail, [length] if length is not None else []))
+            return [_project(d, self.projection) for d in docs]
         docs = list(self.coll._rows(self.flt))
         for field, direction in reversed(self._sort):
             docs.sort(key=lambda d: _sort_key(_get(d, field)), reverse=direction < 0)
@@ -385,6 +420,7 @@ class DocStore:
             for name, rows in rows_by_collection.items():
                 self._conn.execute(f'DELETE FROM "{tables[name]}"')
                 self._conn.executemany(f'INSERT INTO "{tables[name]}" (id, doc) VALUES (?, ?)', rows)
+                self[name].version += 1
 
     def close(self):
         self._conn.close()

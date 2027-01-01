@@ -1,3 +1,4 @@
+import asyncio
 import html
 import logging
 import math
@@ -81,7 +82,9 @@ async def index_project(project: Project):
     try:
         chunks = _file_chunks(project)
         await db.rag_chunks.delete_many({"project_id": pid, "source_type": "file"})
+        forget(pid)
         embedded = await _store(chunks)
+        forget(pid)
         total = await db.rag_chunks.count_documents({"project_id": pid})
         await db.projects.update_one({"_id": oid(pid)}, {"$set": {"index_status": "ready", "indexed_at": now_iso(), "chunk_count": total, "embedded": embedded}})
     except Exception as e:
@@ -115,8 +118,10 @@ async def ingest_url(project: Project, url: str) -> int:
     text = _html_to_text(r.text) if "html" in ctype else r.text
     text = text[:MAX_FILE]
     await db.rag_chunks.delete_many({"project_id": project.id, "source": url})
+    forget(project.id)
     chunks = [Chunk(project_id=project.id, source=url, source_type="url", idx=i, text=t, suspicious=bool(SUSPICIOUS.search(t))) for i, t in enumerate(chunk_text(text))]
     await _store(chunks)
+    forget(project.id)
     total = await db.rag_chunks.count_documents({"project_id": project.id})
     await db.projects.update_one({"_id": oid(project.id)}, {"$set": {"chunk_count": total}})
     return len(chunks)
@@ -143,25 +148,89 @@ def _bm25(query: str, docs: list[dict], k1=1.5, b=0.75) -> list[float]:
     return scores
 
 
-async def retrieve(project_id: str, query: str, k: int = 6) -> list[dict]:
+class _Index:
+    """A project's chunks ready to search: the texts (without their vectors), an inverted index for
+    BM25 and the normalized embedding matrix. Built once and kept until the chunks change, instead of
+    reading and parsing every chunk (vectors included) on every message."""
+
+    def __init__(self, docs: list[dict], k1: float = 1.5, b: float = 0.75):
+        self.k1, self.b = k1, b
+        self.docs = [{k: v for k, v in d.items() if k != "embedding"} for d in docs]
+        self.n = len(docs)
+        toks = [[t.lower() for t in TOKEN.findall(d["text"])] for d in docs]
+        self.lens = [len(t) for t in toks]
+        self.avg = sum(self.lens) / max(self.n, 1)
+        self.postings: dict[str, list[tuple[int, int]]] = {}
+        for i, t in enumerate(toks):
+            for term, tf in Counter(t).items():
+                self.postings.setdefault(term, []).append((i, tf))
+        vec = [(i, d["embedding"]) for i, d in enumerate(docs) if d.get("embedding")]
+        self.vec_docs = [self.docs[i] for i, _ in vec]
+        self.matrix = None
+        if vec:
+            m = np.array([v for _, v in vec], dtype=np.float32)
+            self.matrix = m / (np.linalg.norm(m, axis=1, keepdims=True) + 1e-9)
+
+    def bm25(self, query: str) -> list[float]:
+        """The same scores as _bm25(query, docs), touching only the chunks that have a query term."""
+        scores = [0.0] * self.n
+        for term in (t.lower() for t in TOKEN.findall(query)):
+            post = self.postings.get(term)
+            if not post:
+                continue
+            df = len(post)
+            idf = math.log(1 + (self.n - df + 0.5) / (df + 0.5))
+            for i, tf in post:
+                scores[i] += idf * tf * (self.k1 + 1) / (tf + self.k1 * (1 - self.b + self.b * self.lens[i] / max(self.avg, 1)))
+        return scores
+
+
+_INDEX: dict[str, tuple[tuple, _Index]] = {}
+_MAX_INDEXES = 4
+
+
+def _fingerprint() -> int:
+    """Any write to the chunks (any project; this process is their only writer) bumps it."""
+    return db.sync["rag_chunks"].version
+
+
+def forget(project_id: str):
+    """The chunks were rewritten (reindex, URL): the next search rebuilds the index."""
+    _INDEX.pop(project_id, None)
+
+
+async def _index(project_id: str) -> _Index:
+    fp = _fingerprint()
+    hit = _INDEX.get(project_id)
+    if hit and hit[0] == fp:
+        return hit[1]
     docs = await db.rag_chunks.find({"project_id": project_id}, {"text": 1, "source": 1, "source_type": 1, "idx": 1, "embedding": 1, "suspicious": 1}).to_list(20000)
-    if not docs:
+    idx = await asyncio.to_thread(_Index, docs)
+    _INDEX.pop(project_id, None)
+    _INDEX[project_id] = (fp, idx)
+    while len(_INDEX) > _MAX_INDEXES:
+        _INDEX.pop(next(iter(_INDEX)))  # the least recently built
+    return idx
+
+
+async def retrieve(project_id: str, query: str, k: int = 6) -> list[dict]:
+    index = await _index(project_id)
+    if not index.n:
         return []
     method = "bm25"
     scores = None
+    docs = index.docs
     settings = await get_settings()
-    with_vec = [d for d in docs if d.get("embedding")]
-    if settings.embedding.enabled and with_vec:
+    if settings.embedding.enabled and index.matrix is not None:
         try:
             qv = (await embed([query]))[0]
-            mat = np.array([d["embedding"] for d in with_vec], dtype=np.float32)
             qa = np.array(qv, dtype=np.float32)
-            sims = mat @ qa / (np.linalg.norm(mat, axis=1) * np.linalg.norm(qa) + 1e-9)
-            docs, scores, method = with_vec, sims.tolist(), "embedding"
+            sims = index.matrix @ (qa / (np.linalg.norm(qa) + 1e-9))
+            docs, scores, method = index.vec_docs, sims.tolist(), "embedding"
         except Exception as e:
             log.warning("query embedding failed: %s", e)
     if scores is None:
-        scores = _bm25(query, docs)
+        scores = index.bm25(query)
     ranked = sorted(zip(scores, docs), key=lambda x: x[0], reverse=True)[:k]
     return [
         {"source": d["source"], "source_type": d.get("source_type", "file"), "idx": d.get("idx", 0), "text": d["text"], "score": round(float(s), 4), "suspicious": d.get("suspicious", False), "method": method}

@@ -126,7 +126,7 @@ export const EditorPane = () => {
   };
 
   const tabBar = openFiles.length > 0 && (
-    <div className="h-8 flex items-stretch border-b border-slate-800 bg-slate-950/40 overflow-x-auto overflow-y-hidden no-scrollbar shrink-0" data-testid="editor-tabs" role="tablist"
+    <div className="h-8 flex items-stretch border-b border-line bg-surface-sunken/40 overflow-x-auto overflow-y-hidden no-scrollbar shrink-0" data-testid="editor-tabs" role="tablist"
       onWheel={(e) => { if (!e.deltaX && e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}>
       {openFiles.map((p, i) => {
         const active = p === activeFile;
@@ -149,28 +149,28 @@ export const EditorPane = () => {
                 onClick={() => setActiveFile(p)}
                 onMouseDown={(e) => e.button === 1 && e.preventDefault()}
                 onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(p); } }}
-                className={`group relative flex items-center gap-1.5 pl-3 pr-1 text-xs border-r border-slate-800 cursor-pointer whitespace-nowrap select-none ${
-                  active ? "bg-tone-panel text-slate-100" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
-                } ${dragOver === p ? "bg-indigo-500/15" : ""}`}
+                className={`group relative flex items-center gap-1.5 pl-3 pr-1 text-xs border-r border-line cursor-pointer whitespace-nowrap select-none ${
+                  active ? "bg-tone-panel text-fg-strong" : "text-fg-muted hover:text-fg hover:bg-surface-raised/40"
+                } ${dragOver === p ? "bg-brand-500/15" : ""}`}
               >
-                {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-cyan-500" />}
+                {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-brand2-500" />}
                 <span className="font-mono">{baseName(p)}</span>
-                {twin && dirName(p) && <span className="text-[10.5px] text-slate-500 max-w-[120px] truncate">{dirName(p)}</span>}
+                {twin && dirName(p) && <span className="text-[10.5px] text-fg-subtle max-w-[120px] truncate">{dirName(p)}</span>}
                 <button
                   data-testid={`editor-tab-close-${p}`}
                   aria-label={`Fechar ${baseName(p)}`}
                   onClick={(e) => { e.stopPropagation(); close(p); }}
-                  className="w-5 h-5 grid place-items-center rounded hover:bg-slate-700/70"
+                  className="w-5 h-5 grid place-items-center rounded hover:bg-surface-hover/70"
                 >
-                  {tabDirty && <span className="text-amber-300 text-[10px] leading-none group-hover:hidden" data-testid={`editor-tab-dirty-${p}`}>●</span>}
+                  {tabDirty && <span className="text-warn-300 text-[10px] leading-none group-hover:hidden" data-testid={`editor-tab-dirty-${p}`}>●</span>}
                   <X className={`w-3 h-3 ${tabDirty ? "hidden group-hover:block" : active ? "" : "opacity-0 group-hover:opacity-100"}`} />
                 </button>
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent className="w-44 bg-tone-panel border-slate-800">
+            <ContextMenuContent className="w-44 bg-tone-panel border-line">
               <ContextMenuItem data-testid="editor-tab-menu-close" onSelect={() => close(p)}>Fechar</ContextMenuItem>
               <ContextMenuItem data-testid="editor-tab-menu-close-others" disabled={openFiles.length < 2} onSelect={() => closeOthers(p)}>Fechar as outras</ContextMenuItem>
-              <ContextMenuSeparator className="bg-slate-800" />
+              <ContextMenuSeparator className="bg-surface-raised" />
               <ContextMenuItem onSelect={() => navigator.clipboard?.writeText(p).then(() => toast.success("Caminho copiado"), () => {})}>Copiar caminho</ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
@@ -180,26 +180,26 @@ export const EditorPane = () => {
   );
 
   const body = (() => {
-    if (!activeFile) return <div className="h-full grid place-items-center text-xs text-slate-500" data-testid="editor-empty">Selecione um arquivo na árvore.</div>;
-    if (!entry || !file) return <div className="h-full grid place-items-center"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>;
+    if (!activeFile) return <div className="h-full grid place-items-center text-xs text-fg-subtle" data-testid="editor-empty">Selecione um arquivo na árvore.</div>;
+    if (!entry || !file) return <div className="h-full grid place-items-center"><Loader2 className="w-4 h-4 animate-spin text-fg-subtle" /></div>;
     if (file.binary && IMAGE_FILE.test(file.path) && pid) return <div className="h-full flex flex-col"><ImageFileView projectId={pid} path={file.path} /></div>;
-    if (file.binary || file.too_large) return <div className="p-4 text-xs text-slate-400" data-testid="editor-unsupported">{file.binary ? "Arquivo binário" : "Arquivo grande demais"} ({file.size} bytes) — não editável aqui.</div>;
+    if (file.binary || file.too_large) return <div className="p-4 text-xs text-fg-muted" data-testid="editor-unsupported">{file.binary ? "Arquivo binário" : "Arquivo grande demais"} ({file.size} bytes) — não editável aqui.</div>;
     return (
       <div className="h-full flex flex-col" data-testid="editor-pane">
-        <div className="h-9 flex items-center gap-2 px-3 border-b border-slate-800 shrink-0 text-xs [container-type:inline-size]">
-          <span className="font-mono text-slate-300 truncate min-w-0" data-testid="editor-file-path" title={file.path}>{file.path}</span>
-          {dirty ? <span className="text-amber-300 shrink-0 whitespace-nowrap" data-testid="editor-dirty-indicator">●<span className="hidden [@container(min-width:460px)]:inline"> modificado</span></span> : <span className="text-slate-600 inline-flex items-center gap-1 shrink-0"><Check className="w-3 h-3" /><span className="hidden [@container(min-width:460px)]:inline">salvo</span></span>}
+        <div className="h-9 flex items-center gap-2 px-3 border-b border-line shrink-0 text-xs [container-type:inline-size]">
+          <span className="font-mono text-fg-soft truncate min-w-0" data-testid="editor-file-path" title={file.path}>{file.path}</span>
+          {dirty ? <span className="text-warn-300 shrink-0 whitespace-nowrap" data-testid="editor-dirty-indicator">●<span className="hidden [@container(min-width:460px)]:inline"> modificado</span></span> : <span className="text-fg-faint inline-flex items-center gap-1 shrink-0"><Check className="w-3 h-3" /><span className="hidden [@container(min-width:460px)]:inline">salvo</span></span>}
           {entry.stale && (
             <button data-testid="editor-stale-reload" onClick={() => reloadFromDisk(file.path)} title="O arquivo mudou no disco enquanto você editava. Recarregar descarta seu rascunho."
-              className="inline-flex items-center gap-1 shrink-0 px-1.5 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10">
+              className="inline-flex items-center gap-1 shrink-0 px-1.5 py-0.5 rounded border border-warn-500/40 text-warn-300 hover:bg-warn-500/10">
               <AlertTriangle className="w-3 h-3" /><span className="hidden [@container(min-width:560px)]:inline">Mudou no disco ·</span> recarregar
             </button>
           )}
           <div className="ml-auto flex gap-1.5 shrink-0">
-            <button data-testid="editor-revert-btn" title="Reverter" disabled={!dirty} onClick={() => setDraft(file.path, file.content)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 text-slate-300 disabled:opacity-40 hover:bg-slate-800">
+            <button data-testid="editor-revert-btn" title="Reverter" disabled={!dirty} onClick={() => setDraft(file.path, file.content)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-line-strong text-fg-soft disabled:opacity-40 hover:bg-surface-raised">
               <RotateCcw className="w-3 h-3" /><span className="hidden [@container(min-width:520px)]:inline">Reverter</span>
             </button>
-            <button data-testid="editor-review-save-btn" disabled={!dirty} onClick={() => setReview(true)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-40">
+            <button data-testid="editor-review-save-btn" disabled={!dirty} onClick={() => setReview(true)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-brand2-600 hover:bg-brand2-500 text-white disabled:opacity-40">
               <Save className="w-3 h-3" /><span className="hidden [@container(min-width:380px)]:inline whitespace-nowrap">Revisar diff e salvar</span><span className="[@container(min-width:380px)]:hidden">Salvar</span>
             </button>
           </div>
@@ -223,8 +223,8 @@ export const EditorPane = () => {
           title="Aprovar edição manual"
           footer={
             <div className="flex justify-end gap-2">
-              <button onClick={() => setReview(false)} className="px-3 py-1.5 rounded-md text-sm bg-slate-800 text-slate-200 border border-slate-700">Cancelar</button>
-              <button data-testid="editor-apply-btn" onClick={apply} disabled={saving} className="px-3 py-1.5 rounded-md text-sm bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+              <button onClick={() => setReview(false)} className="px-3 py-1.5 rounded-md text-sm bg-surface-raised text-fg border border-line-strong">Cancelar</button>
+              <button data-testid="editor-apply-btn" onClick={apply} disabled={saving} className="px-3 py-1.5 rounded-md text-sm bg-ok-600 hover:bg-ok-500 text-white font-semibold">
                 {saving ? "Aplicando…" : "Aprovar e aplicar"}
               </button>
             </div>

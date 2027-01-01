@@ -1,12 +1,13 @@
 import json
 import os
 import re
+from destructive import command_level
 from typing import Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import processes as pm
 import terminal_log
@@ -14,6 +15,7 @@ import workspace_runtime as wr
 from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
+import nsfw_profile
 
 router = APIRouter(prefix="/api")
 
@@ -22,6 +24,7 @@ class ProjectIn(BaseModel):
     name: str
     folder: Optional[str] = None
     description: str = ""
+    mode: Optional[str] = None  # the project's mode (see modes.py); none: Projeto
 
 
 class ProjectPatch(BaseModel):
@@ -29,6 +32,8 @@ class ProjectPatch(BaseModel):
     description: Optional[str] = None
     system_prompt: Optional[str] = None
     personality: Optional[str] = None
+    mode: Optional[str] = None
+    rein: Optional[str] = Field(default=None, pattern=r"^(autor|parceria|livre|)$")  # story.py
 
 
 def slug(s: str) -> str:
@@ -58,6 +63,8 @@ async def create_project(body: ProjectIn, bg: BackgroundTasks):
     p = Project(name=body.name, folder=folder, description=body.description)
     res = await db.projects.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
+    import modes
+    p.mode = await modes.set_project_mode(p.id, body.mode or modes.DEFAULT_MODE)
     await audit("project", f"Projeto conectado: {p.name} ({folder})", p.id)
     bg.add_task(index_project, p)
     return p.out()
@@ -71,7 +78,10 @@ async def read_project(pid: str):
 @router.patch("/projects/{pid}")
 async def patch_project(pid: str, body: ProjectPatch):
     await get_project(pid)
-    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    upd = {k: v for k, v in body.model_dump().items() if v is not None and k != "mode"}
+    if body.mode is not None:
+        import modes
+        await modes.set_project_mode(pid, body.mode)
     if upd:
         await db.projects.update_one({"_id": oid(pid)}, {"$set": upd})
     return (await get_project(pid)).out()
@@ -144,7 +154,7 @@ class MemoryIn(BaseModel):
 
 @router.get("/projects/{pid}/memories")
 async def list_memories(pid: str):
-    docs = await db.memories.find({"project_id": pid}).sort("created_at", -1).to_list(500)
+    docs = await db.memories.find(await nsfw_profile.scope({"project_id": pid})).sort("created_at", -1).to_list(500)
     return [Memory.from_mongo(d).out() for d in docs]
 
 
@@ -153,7 +163,7 @@ async def add_memory(pid: str, body: MemoryIn):
     await get_project(pid)
     if body.kind not in ("preference", "decision", "fact"):
         raise HTTPException(400, "Tipo inválido")
-    m = Memory(project_id=pid, **body.model_dump())
+    m = Memory(project_id=pid, **body.model_dump(), nsfw=await nsfw_profile.nsfw())
     res = await db.memories.insert_one(m.to_mongo())
     m.id = str(res.inserted_id)
     await audit("memory", f"Memória adicionada [{m.kind}]", pid, content=m.content)
@@ -162,12 +172,16 @@ async def add_memory(pid: str, body: MemoryIn):
 
 @router.patch("/memories/{mid}")
 async def patch_memory(mid: str, body: MemoryIn):
+    if not await nsfw_profile.visible(await db.memories.find_one({"_id": oid(mid)})):
+        raise HTTPException(404, "Memória não encontrada")
     await db.memories.update_one({"_id": oid(mid)}, {"$set": {"kind": body.kind, "content": body.content}})
     return Memory.from_mongo(await db.memories.find_one({"_id": oid(mid)})).out()
 
 
 @router.delete("/memories/{mid}")
 async def delete_memory(mid: str):
+    if not await nsfw_profile.visible(await db.memories.find_one({"_id": oid(mid)})):
+        raise HTTPException(404, "Memória não encontrada")
     await db.memories.delete_one({"_id": oid(mid)})
     return {"ok": True}
 
@@ -350,6 +364,7 @@ async def actions_by_ids(ids: str):
 class ApproveIn(BaseModel):
     remember: bool = False
     note: str = ""
+    always: bool = False  # a command: "Permitir sempre" in this project (exact command)
 
 
 async def _pending(aid: str) -> Action:
@@ -366,17 +381,15 @@ async def _finish(a: Action, status: str, result: str):
     a.status, a.result = status, result
 
 
-@router.post("/actions/{aid}/approve")
-async def approve(aid: str, body: ApproveIn):
-    a = await _pending(aid)
-    p = await get_project(a.project_id)
+async def execute_action(a: Action, p: Project):
+    """Runs one approved action (a card's "Aprovar", or each file of an approved plan)."""
     try:
         if a.type == "edit":
             cur = wr.current_hash(p.folder, a.path)
             if cur != a.base_hash:
                 await _finish(a, "conflict", "O arquivo mudou após a proposta. Peça uma nova proposta.")
                 await audit("action", f"Conflito em {a.path}", p.id, action_id=a.id)
-                return a.out()
+                return
             wr.write_file(p.folder, a.path, a.new_content or "")
             await _finish(a, "executed", "Arquivo gravado")
         elif a.type == "delete":
@@ -399,10 +412,39 @@ async def approve(aid: str, body: ApproveIn):
     except HTTPException as e:
         await _finish(a, "failed", str(e.detail))
     await audit("action", f"Aprovado: {a.type} {a.path or a.command}", p.id, action_id=a.id, status=a.status)
+
+
+@router.post("/actions/{aid}/approve")
+async def approve(aid: str, body: ApproveIn):
+    a = await _pending(aid)
+    p = await get_project(a.project_id)
+    if body.always and a.type == "command" and a.command and a.command not in p.allowed_commands and command_level(a.command)[0] != "danger":
+        p.allowed_commands = [*p.allowed_commands, a.command][-200:]
+        await db.projects.update_one({"_id": oid(p.id)}, {"$set": {"allowed_commands": p.allowed_commands}})
+        await audit("action", f"Permitido sempre: {a.command}", p.id, action_id=a.id)
+    await execute_action(a, p)
     if body.remember and a.status == "executed":
         text = body.note or f"Mudança aprovada ({a.type}): {a.path or a.command}"
-        await db.memories.insert_one(Memory(project_id=p.id, kind="decision", content=text, source="approval").to_mongo())
+        await db.memories.insert_one(Memory(project_id=p.id, kind="decision", content=text, source="approval", nsfw=await nsfw_profile.nsfw()).to_mongo())
     return a.out()
+
+
+@router.get("/projects/{pid}/allowed-commands")
+async def allowed_commands(pid: str):
+    return {"commands": (await get_project(pid)).allowed_commands}
+
+
+class CommandIn(BaseModel):
+    command: str = Field(max_length=2000)
+
+
+@router.post("/projects/{pid}/allowed-commands/remove")
+async def forget_command(pid: str, body: CommandIn):
+    p = await get_project(pid)
+    left = [c for c in p.allowed_commands if c != body.command]
+    await db.projects.update_one({"_id": oid(p.id)}, {"$set": {"allowed_commands": left}})
+    await audit("action", f"Deixou de permitir sempre: {body.command}", p.id)
+    return {"commands": left}
 
 
 @router.post("/actions/{aid}/reject")
@@ -469,6 +511,22 @@ async def deps_suggestions(pid: str):
         if (base / "requirements.txt").is_file():
             out.append({"label": "pip install -r requirements.txt", "command": ".venv/bin/pip install -r requirements.txt"})
     return out
+
+
+def missing_deps(folder: str) -> Optional[str]:
+    """The install command a Node project still needs (package.json and no node_modules), or None.
+    The Preview offers "Instalar e rodar" with it, and Emma is told before she proposes a RUN."""
+    base = wr.project_root(folder)
+    if not (base / "package.json").is_file() or (base / "node_modules").is_dir():
+        return None
+    return "yarn install" if (base / "yarn.lock").exists() else "pnpm install" if (base / "pnpm-lock.yaml").exists() else "npm install"
+
+
+@router.get("/projects/{pid}/deps-status")
+async def deps_status(pid: str):
+    p = await get_project(pid)
+    cmd = missing_deps(p.folder)
+    return {"missing": bool(cmd), "install": cmd}
 
 
 @router.post("/projects/{pid}/tasks")

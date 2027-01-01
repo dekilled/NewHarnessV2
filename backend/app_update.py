@@ -5,9 +5,10 @@ On the PC (LUMNA_DESKTOP set by desktop/main.js) the build is the AppImage (Linu
 
 The build records where it comes from (/opt/harness/SOURCE: "owner/repo@branch") and its number
 (/opt/harness/BUILD: "<run number>-<sha>"; the APK's versionCode is the run number). With the GitHub
-token saved in Config → GitHub, this finds the newest successful build of that branch whose APK
-artifact still exists, lists the commits since the installed one, downloads the artifact (a zip with
-the .apk) into the app's own storage — checking free space first — and leaves the .apk ready for the
+token saved in Config → GitHub, this finds the newest build of that branch — on the phone a GitHub
+Release "apk-<run>" (android.yml; its body says "branch: …" and "sha: …"), else, as before, a
+successful run whose artifact still exists — lists the commits since the installed one, downloads
+the .apk (the release asset, or the artifact's zip) into the app's own storage — checking free space first — and leaves the .apk ready for the
 Android side (AppUpdater.kt), which installs it with the system's PackageInstaller and tells the real
 reason when Android refuses. The file is removed after the update (and on the next start).
 """
@@ -54,7 +55,7 @@ async def _gh(client: httpx.AsyncClient, path: str, token: str, **params):
     r = await client.get(GH + path, params=params, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                                                               "X-GitHub-Api-Version": "2022-11-28"})
     if r.status_code in (401, 403, 404):
-        raise HTTPException(400, "O token do GitHub não tem acesso às Actions deste repositório (precisa de \"Actions: read\" ou do escopo \"repo\").")
+        raise HTTPException(400, "O token do GitHub não tem acesso a este repositório (precisa de \"Contents: read\" e \"Actions: read\", ou do escopo \"repo\").")
     if r.status_code >= 400:
         raise HTTPException(502, f"GitHub respondeu {r.status_code}")
     return r.json()
@@ -83,8 +84,8 @@ async def check():
         return {**out, "reason": "Esta versão não sabe de onde veio (instale uma versão nova uma vez pelo GitHub)."}
     token, _ = await _token()
     async with httpx.AsyncClient(timeout=20) as c:
-        runs = (await _gh(c, f"/repos/{me['repo']}/actions/workflows/{WORKFLOW}/runs", token, branch=me["branch"], status="success", per_page=10))["workflow_runs"]
-        latest = None
+        latest = None if DESKTOP else await _latest_release(c, me["repo"], me["branch"], token)
+        runs = [] if latest else (await _gh(c, f"/repos/{me['repo']}/actions/workflows/{WORKFLOW}/runs", token, branch=me["branch"], status="success", per_page=10))["workflow_runs"]
         for run in runs:
             arts = [a for a in (await _gh(c, f"/repos/{me['repo']}/actions/runs/{run['id']}/artifacts", token))["artifacts"]
                     if a["name"].startswith(ARTIFACT) and not a["expired"]]
@@ -102,15 +103,35 @@ async def check():
     return {**out, "latest": latest, "available": bool(latest and latest["run"] > me["run"]), "changes": changes, "free_mb": free_mb()}
 
 
-async def _download(repo: str, artifact_id: int, run: int, size_mb: int) -> None:
+async def _latest_release(c: httpx.AsyncClient, repo: str, branch: str, token: str) -> Optional[dict]:
+    """The newest APK release ("apk-<run>", or "beta-<run>" for the Beta) built from this branch, with its .apk asset."""
+    best = None
+    for rel in await _gh(c, f"/repos/{repo}/releases", token, per_page=30):
+        m = re.fullmatch(r"(?:apk|beta)-(\d+)", rel.get("tag_name") or "")
+        body = rel.get("body") or ""
+        b = re.search(r"^branch:\s*(\S+)", body, re.M)
+        sha = re.search(r"^sha:\s*([0-9a-f]{7,40})", body, re.M)
+        asset = next((a for a in rel.get("assets") or [] if a["name"].endswith(EXT)), None)
+        if not (m and b and b.group(1) == branch and asset):
+            continue
+        run = int(m.group(1))
+        if not best or run > best["run"]:
+            best = {"run": run, "sha": (sha.group(1) if sha else "")[:7], "asset_id": asset["id"],
+                    "size_mb": asset["size"] // (1024 * 1024), "created_at": rel.get("created_at")}
+    return best
+
+
+async def _download(repo: str, artifact_id: Optional[int], run: int, size_mb: int, asset_id: Optional[int] = None) -> None:
     token, _ = await _token()
     zpath, apk = UPDATE_DIR / f"lumna-{run}.zip", UPDATE_DIR / f"lumna-{run}{EXT}"
     try:
         cleanup()
         # Authorization only on GitHub: the redirect goes to blob storage, which must not get the token.
+        # A release asset is the .apk itself; an artifact is a zip with it.
+        url = f"{GH}/repos/{repo}/releases/assets/{asset_id}" if asset_id else f"{GH}/repos/{repo}/actions/artifacts/{artifact_id}/zip"
+        accept = "application/octet-stream" if asset_id else "application/vnd.github+json"
         async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=120), follow_redirects=False) as c:
-            r = await c.get(f"{GH}/repos/{repo}/actions/artifacts/{artifact_id}/zip",
-                            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+            r = await c.get(url, headers={"Authorization": f"Bearer {token}", "Accept": accept})
             if r.status_code != 302 or "location" not in r.headers:
                 raise RuntimeError(f"GitHub não entregou o arquivo (código {r.status_code})")
             async with c.stream("GET", r.headers["location"]) as s:
@@ -118,11 +139,15 @@ async def _download(repo: str, artifact_id: int, run: int, size_mb: int) -> None
                     raise RuntimeError(f"download falhou (código {s.status_code})")
                 total = int(s.headers.get("content-length") or size_mb * 1024 * 1024) or 1
                 got = 0
-                with open(zpath, "wb") as f:
+                with open(apk if asset_id else zpath, "wb") as f:
                     async for chunk in s.aiter_bytes(1 << 20):
                         f.write(chunk)
                         got += len(chunk)
                         _job["progress"] = min(99, got * 100 // total)
+        if asset_id:
+            _job.update(state="ready", progress=100, file=apk.name if DESKTOP else f".lumna-update/{apk.name}")
+            log.info("atualização %s pronta (%d MB)", run, apk.stat().st_size // (1024 * 1024))
+            return
         _job.update(state="extracting")
 
         def extract():
@@ -151,12 +176,12 @@ async def download():
     latest = info["latest"]
     if not info["available"] or not latest:
         raise HTTPException(400, info.get("reason") or "Você já está na versão mais nova.")
-    need = latest["size_mb"] * 2 + 250  # the zip, the .apk extracted from it, and room for Android to install it
+    need = latest["size_mb"] * (1 if latest.get("asset_id") else 2) + 250  # the zip, the .apk extracted from it, and room for Android to install it
     if info["free_mb"] is not None and info["free_mb"] < need:
         raise HTTPException(400, f"Pouco espaço livre no celular: {info['free_mb']} MB livres, a atualização precisa de uns {need} MB. "
                                  "Apague arquivos (APKs antigos em Downloads, por exemplo) e tente de novo.")
     _job.update(state="downloading", run=latest["run"], progress=0, error="", file=None)
-    asyncio.create_task(_download(info["current"]["repo"], latest["artifact_id"], latest["run"], latest["size_mb"]))
+    asyncio.create_task(_download(info["current"]["repo"], latest.get("artifact_id"), latest["run"], latest["size_mb"], latest.get("asset_id")))
     return _job
 
 

@@ -100,26 +100,26 @@ export default function CommandsPage() {
   };
 
   return (
-    <div className="grain min-h-screen bg-tone-app text-slate-200" data-testid="commands-page">
+    <div className="grain min-h-screen bg-tone-app text-fg" data-testid="commands-page">
       <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-6 md:py-10">
-        <Link to="/" data-testid="commands-back-link" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-100">
+        <Link to="/" data-testid="commands-back-link" className="inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-fg-strong">
           <ArrowLeft className="w-3.5 h-3.5" /> voltar ao cockpit
         </Link>
-        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight mt-6">Comandos<span className="text-indigo-400">.</span></h1>
-        <p className="text-sm text-slate-400 mt-2 max-w-xl">
+        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight mt-6">Comandos<span className="text-brand-400">.</span></h1>
+        <p className="text-sm text-fg-muted mt-2 max-w-xl">
           O que você pediu à Lumna pelo assistente: o pedido, a resposta e o que ela executou. Quando você continua conversando no assistente, a conversa vai para a barra lateral.
         </p>
 
         <div className="mt-6 flex flex-col sm:flex-row gap-2 sm:items-center">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-fg-subtle absolute left-3 top-1/2 -translate-y-1/2" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nos comandos…" data-testid="commands-search"
-              className="w-full h-10 rounded-lg bg-slate-950/70 border border-slate-800 pl-9 pr-3 text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500" />
+              className="w-full h-10 rounded-lg bg-surface-sunken/70 border border-line pl-9 pr-3 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-brand-500" />
           </div>
           <div className="flex gap-1 overflow-x-auto">
             {FILTERS.map((f) => (
               <button key={f.key} onClick={() => setFilter(f.key)} data-testid={`commands-filter-${f.key}`}
-                className={`shrink-0 px-3 h-9 rounded-lg text-xs transition-colors ${filter === f.key ? "bg-indigo-500/20 text-indigo-200 border border-indigo-500/40" : "text-slate-400 border border-slate-800 hover:text-slate-200"}`}>
+                className={`shrink-0 px-3 h-9 rounded-lg text-xs transition-colors ${filter === f.key ? "bg-brand-500/20 text-brand-200 border border-brand-500/40" : "text-fg-muted border border-line hover:text-fg"}`}>
                 {f.label}
               </button>
             ))}
@@ -128,34 +128,34 @@ export default function CommandsPage() {
 
         <div className="mt-6 space-y-6">
           {items === null ? (
-            <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+            <Loader2 className="w-5 h-5 animate-spin text-fg-subtle" />
           ) : !shown.length ? (
-            <p className="text-sm text-slate-500" data-testid="commands-empty">{items.length ? "Nada com esse filtro." : "Nenhum comando ainda. Abra o assistente (gesto da borda) e peça algo."}</p>
+            <p className="text-sm text-fg-subtle" data-testid="commands-empty">{items.length ? "Nada com esse filtro." : "Nenhum comando ainda. Abra o assistente (gesto da borda) e peça algo."}</p>
           ) : (
             groups.map((g) => (
               <section key={g.day} className="space-y-2">
-                <h2 className="text-xs uppercase tracking-wider text-slate-500 capitalize">{g.day}</h2>
+                <h2 className="text-xs uppercase tracking-wider text-fg-subtle capitalize">{g.day}</h2>
                 {g.entries.map((e) => {
                   const expanded = open === e.session_id;
                   return (
-                    <article key={e.session_id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 space-y-2" data-testid="command-entry">
+                    <article key={e.session_id} className="rounded-xl border border-line bg-surface-sunken/40 p-3 space-y-2" data-testid="command-entry">
                       <div className="flex items-start gap-3">
-                        <span className="text-[11px] text-slate-500 font-mono pt-0.5 shrink-0">{time(e.at)}</span>
-                        <p className="flex-1 text-sm text-slate-100 font-medium" data-testid="command-user">{e.user}</p>
+                        <span className="text-[11px] text-fg-subtle font-mono pt-0.5 shrink-0">{time(e.at)}</span>
+                        <p className="flex-1 text-sm text-fg-strong font-medium" data-testid="command-user">{e.user}</p>
                       </div>
                       {!!e.tools.length && <div className="pl-12"><ToolTrail tools={e.tools} sessionId={e.session_id} /></div>}
                       {e.answer && (
                         <button onClick={() => setOpen(expanded ? null : e.session_id)} className="block w-full text-left pl-12" aria-expanded={expanded}>
-                          <div className={`text-sm text-slate-400 leading-relaxed ${expanded ? "" : "line-clamp-2"}`} data-testid="command-answer">
+                          <div className={`text-sm text-fg-muted leading-relaxed ${expanded ? "" : "line-clamp-2"}`} data-testid="command-answer">
                             <Markdown>{e.answer}</Markdown>
                           </div>
                         </button>
                       )}
                       <div className="pl-12 flex items-center gap-1">
-                        <button onClick={() => promote(e)} data-testid="command-promote" className="inline-flex items-center gap-1.5 text-xs text-indigo-300 hover:text-indigo-200 px-2 py-1 rounded hover:bg-indigo-500/10">
+                        <button onClick={() => promote(e)} data-testid="command-promote" className="inline-flex items-center gap-1.5 text-xs text-brand-300 hover:text-brand-200 px-2 py-1 rounded hover:bg-brand-400/10">
                           <MessageSquare className="w-3.5 h-3.5" /> Abrir como conversa
                         </button>
-                        <button onClick={() => remove(e)} data-testid="command-delete" aria-label="Apagar" title="Apagar" className="ml-auto w-8 h-8 grid place-items-center rounded text-slate-600 hover:text-rose-300">
+                        <button onClick={() => remove(e)} data-testid="command-delete" aria-label="Apagar" title="Apagar" className="ml-auto w-8 h-8 grid place-items-center rounded text-fg-faint hover:text-danger-300">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -166,7 +166,7 @@ export default function CommandsPage() {
             ))
           )}
           {more && (
-            <button onClick={() => load(next)} disabled={loading} className="w-full h-10 rounded-lg border border-slate-800 text-sm text-slate-400 hover:text-slate-200" data-testid="commands-more">
+            <button onClick={() => load(next)} disabled={loading} className="w-full h-10 rounded-lg border border-line text-sm text-fg-muted hover:text-fg" data-testid="commands-more">
               {loading ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : "Carregar mais"}
             </button>
           )}

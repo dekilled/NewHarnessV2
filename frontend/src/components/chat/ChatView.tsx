@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { remindersChanged } from "@/lib/reminders";
 import { readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { Brain } from "lucide-react";
@@ -7,17 +7,27 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
+import { speakable } from "@/lib/speakable";
 import { speak, stopSpeaking } from "@/lib/voice";
 import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
-import { MessageItem } from "./MessageItem";
+import { MessageItem, type PlanHandlers } from "./MessageItem";
+import { modeIcon } from "@/lib/modeIcons";
 import { useVoiceEngine } from "@/lib/voiceMode";
 import { Composer, IMAGE_CMD } from "./Composer";
+
+// "desfaz isso", "reverte", "volta como estava": the one thing the gate (backend intent.py) still reads.
+const UNDO_RE = /\b(desfa[zç]\w*|reverte\w*|volta (como|do jeito que) (era|estava))\b/i;
 import { ModeBanner } from "./ModeBanner";
 import { ExtractMemoryDialog } from "./ExtractMemoryDialog";
-import type { Action, Message, Mode } from "@/lib/types";
+import { FluidAsk } from "./FluidAsk";
+import { FluidApproval } from "./FluidApproval";
+import { onSeedChat, takeSeed } from "@/lib/seed";
+import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
+import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 export const ChatView = ({ compact = false }: { compact?: boolean }) => {
-  const { activeSessionId, setActiveSessionId, activeProject, mode, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
+  const { activeSessionId, setActiveSessionId, activeProject, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [busy, setBusy] = useState(false);
@@ -107,8 +117,19 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     stopReading();
   }, []);
 
-  const send = useCallback(async (content: string, opts: { mode?: Mode; skill_id?: string; attachments?: string[]; replace_from?: string } = {}) => {
+  const look = useLook();
+  // The file open in the Workspace goes along with a build (a chip in the composer; ✕ leaves it out).
+  // In the Workspace's own chat (PC) it always goes.
+  const engineNow = mode === "workspace" ? "workspace" : recipes.find((r) => r.key === modeId)?.engine ?? mode;
+  const [dropped, setDropped] = useState<string | null>(null);
+  const chipFile = activeFile && activeProject && (compact || engineNow === "build") && dropped !== activeFile ? activeFile : null;
+  const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
+
+  const send = useCallback(async (content: string, opts: { mode?: Mode; mode_id?: string | null; skill_id?: string; attachments?: string[]; replace_from?: string; approved_plan?: string; marker?: Message["marker"]; offer_of?: string } = {}) => {
     const m = opts.mode || mode;
+    // The action (modes.py): the one asked for, the chosen one, or the one the resent turn had.
+    // The Workspace's chat uses its own action (wsAction): the whole mode in a smaller window.
+    const mid = opts.mode_id !== undefined ? opts.mode_id : m === "workspace" ? wsAction : !opts.mode || opts.mode === mode ? modeId : opts.mode;
     let sid = activeSessionId;
     try {
       if (!sid) {
@@ -123,6 +144,17 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     const n = ++tmpSeq.current;
     const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
     const patchTmp = (fn: (m: Message) => Message) => patch(aId, fn);
+    // The text that streams in is drawn once per frame, not once per token (a fast model sends dozens a second).
+    let pending = "";
+    let frame = 0;
+    const flush = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pending) return;
+      const piece = pending;
+      pending = "";
+      patchTmp((x) => ({ ...x, content: x.content + piece }));
+    };
     // Edit / retry / regenerate: the old turn leaves the screen; the server drops it too, unless it
     // never got stored (a placeholder id: the request failed before reaching the history).
     const replace_from = opts.replace_from && !opts.replace_from.startsWith("tmp-") ? opts.replace_from : undefined;
@@ -130,7 +162,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       const i = prev.findIndex((x) => x.id === opts.replace_from);
       return i >= 0 ? prev.slice(0, i) : prev;
     });
-    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, skill_id: opts.skill_id, attachments: opts.attachments }, { id: aId, role: "assistant", content: "", mode: m, streaming: true }]);
+    setMessages((prev) => [...prev, { id: uId, role: "user", content, mode: m, mode_id: mid, skill_id: opts.skill_id, attachments: opts.attachments, marker: opts.marker }, { id: aId, role: "assistant", content: "", mode: m, mode_id: mid, streaming: true }]);
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -155,19 +187,28 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     reader.current = voice;
     readingSession.current = sid ?? null;
     let spoken = 0; // how much of the answer was handed to the voice
+    const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, use_rag: useRag, skill_id: opts.skill_id, active_file: activeFile,
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(),
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
+        if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
         } else if (ev.type === "delta") {
-          patchTmp((x) => ({ ...x, content: x.content + ev.content }));
-          voice?.push(ev.content);
+          pending += ev.content;
+          if (!frame) frame = requestAnimationFrame(flush);
+          const words = say(ev.content);
+          if (words) voice?.push(words);
           spoken += ev.content.length;
         }
-        else if (ev.type === "rewrite") patchTmp((x) => ({ ...x, content: ev.content }));  // (a cut tool call: not re-read)
-        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool] }));
+        else if (ev.type === "rewrite") {
+          pending = "";  // the rewrite already has everything that arrived
+          if (frame) cancelAnimationFrame(frame);
+          frame = 0;
+          patchTmp((x) => ({ ...x, content: ev.content }));
+        }  // (a cut tool call: not re-read)
+        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], paused_at: x.content.length }));
         else if (ev.type === "tool_client") {
           // Actions that open another screen come with check: only confirmed now, run after the answer.
           const t = ev.tool;
@@ -177,7 +218,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         else if (ev.type === "tool_confirm" || ev.type === "tool_end") {
           if (ev.type === "tool_end" && ev.tool.status === "ok") remindersChanged(ev.tool.name);
           const t = ev.type === "tool_confirm" ? { ...ev.tool, status: "confirm", confirm: { label: ev.label, reason: ev.reason } } : ev.tool;
-          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)) }));
+          patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === t.id ? t : o)), paused_at: x.content.length }));
         }
         else if (ev.type === "error") {
           patchTmp((x) => ({ ...x, error: ev.error }));
@@ -185,23 +226,35 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
           setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
+          if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
+          // Fluid "pode construir" with no plan yet: the plan just came, build it (they already asked to).
+          if (autoBuild.current) {
+            autoBuild.current = false;
+            if (ev.message.plan_doc) setAutoPlan(ev.message);
+          }
+          // The plan is built (every file written, nothing waiting for approval): back to the Chat.
+          const b = ev.message.build;
+          if (b && !b.missing.length && !ev.actions.some((a: Action) => a.status === "pending")) setBuilt(true);
           // An app/link to open: now that the text is complete (in voice mode, after it was spoken).
           runDeferred(sid!, ev.message.tools ?? []).then((r) => r && toast.error(r.summary));
           // Whatever did not stream (a command answered at once, a rewrite) is read now; then the queue closes.
-          if (voice && !spoken && ev.message.content.trim()) voice.push(ev.message.content);
+          if (voice && !spoken && ev.message.content.trim()) voice.push(speakable()(ev.message.content));
           voice?.finish();
           if (ev.actions.length) {
             bumpActions();
-            toast.message(`${ev.actions.length} ação(ões) aguardando aprovação`);
+            const waiting = ev.actions.filter((a: Action) => a.status === "pending").length;
+            if (waiting && !fluidOn()) toast.message(`${waiting} ação(ões) aguardando aprovação`);  // fluid: the approval floats already
           }
         }
       }, ctrl.signal);
     } catch (e) {
+      flush();  // what arrived before "Parar" or the failure stays
       if (stopped(e)) {
         patchTmp((x) => ({ ...x, interrupted: true }));
         voice?.stop();  // "Parar" also silences her
       } else patchTmp((x) => ({ ...x, error: errMsg(e) }));
     } finally {
+      flush();
       voice?.finish();  // (a no-op if already closed or stopped)
       if (abortRef.current === ctrl) abortRef.current = null;
       setMessages((prev) => prev.map((x) => (x.id === aId ? { ...x, streaming: false } : x)));
@@ -209,7 +262,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       refreshSessions();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeSessionId, activeProject, useRag, activeFile, settings]);
+  }, [mode, modeId, wsAction, activeSessionId, activeProject, useRag, chipFile, settings]);
 
   useEffect(() => {
     if (!queuedPrompt || busy) return;
@@ -218,38 +271,241 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     send(q.content, { mode: q.mode, skill_id: q.skill_id });
   }, [queuedPrompt, busy, send, setQueuedPrompt]);
 
+  // A card of questions answered: marked on her message, and the answers go as the next message.
+  const answer = async (msg: Message, answers: AskAnswer[]) => {
+    if (busy) return toast.message("Espere a resposta terminar para enviar");
+    setMessages((prev) => prev.map((x) => (x.id === msg.id ? { ...x, answers } : x)));
+    api.post(`/messages/${msg.id}/answers`, { answers }).catch(() => {});
+    const text = answers.map((a, n) => `${answers.length > 1 ? `${n + 1}. ` : ""}${a.question}\n→ ${[...a.choices, a.other].filter(Boolean).join("; ")}`).join("\n\n");
+    send(`Minhas respostas:\n\n${text}`, { mode: msg.mode, mode_id: msg.mode_id ?? undefined });
+  };
+
+  // The plan flow: "Aprovar e construir" approves the Planner's card and sends the build turn
+  // (its files are written without asking); "Pedir ajuste" goes back to the Planner with the
+  // composer ready; "Continuar construção" asks for what is still missing.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const goTo = useCallback((m: Mode, key: string | null | undefined) => {
+    if (!key) return;
+    if (compact) setWsAction(key);
+    else setMode(m, key);
+  }, [compact, setMode, setWsAction]);
+  const canBuild = !!activeProject && recipes.some((r) => r.engine === "build");
+  // She passed the turn from the Chat to the Planner: once this answer is done, switch and ask for the plan.
+  const [handoff, setHandoff] = useState<string | null>(null);
+  const [built, setBuilt] = useState(false);
+  useEffect(() => {
+    if (!built || busy) return;
+    setBuilt(false);
+    if (projectMode?.auto_switch === false) return;  // the mode's "Trocar de ação sozinha" is off
+    goTo("chat", recipes.find((r) => r.engine === "chat")?.key);
+  }, [built, busy, goTo, projectMode, recipes]);
+  useEffect(() => {
+    if (!handoff || busy) return;
+    setHandoff(null);
+    goTo("plan", handoff);
+    sendRef.current("Manda o plano do que conversamos.", { mode: compact ? "workspace" : "plan", mode_id: handoff, marker: "plan" });
+  }, [handoff, busy, goTo, compact]);
+  const plan = useMemo<PlanHandlers>(() => ({
+    canBuild,
+    onBuild: async (msg) => {
+      if (busyRef.current) return void toast.message("Espere a resposta terminar");
+      try {
+        const { data } = await api.post(`/plans/${msg.id}/accept`);
+        patch(msg.id, (x) => ({ ...x, plan_doc_status: "approved" }));
+        goTo("build", data.build_action);
+        sendRef.current("Plano aprovado. Pode construir.", { mode: compact ? "workspace" : "build", mode_id: data.build_action, approved_plan: msg.id, marker: "build" });
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
+    },
+    onReject: async (msg) => {
+      try {
+        const { data } = await api.post(`/plans/${msg.id}/decline`);
+        patch(msg.id, (x) => ({ ...x, plan_doc_status: "rejected" }));
+        goTo("chat", data.chat_action);
+        setSeed({ text: "Rejeitei o plano porque ", n: Date.now() });
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
+    },
+    onRecount: (id, build) => {
+      patch(id, (x) => ({ ...x, build }));
+      if (!build.missing.length && !build.outside.length) setBuilt(true);  // the last file approved by hand
+    },
+    onContinue: (msg) => {
+      if (busyRef.current || !msg.build) return void toast.message("Espere a resposta terminar");
+      sendRef.current(`Continue a construção do plano. Faltam: ${msg.build.missing.join(", ")}.`, { mode: compact ? "workspace" : "build", mode_id: msg.mode_id ?? undefined, approved_plan: msg.build.plan_id, marker: "continue" });
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [canBuild, compact, goTo]);
+
+  // ---------- fluid conversation (lib/fluid.ts, backend/intent.py) ----------
+  // One chat: what the user writes picks the action. Only inside a project whose mode plans/builds.
+  const fluidPref = useFluid();
+  const fluid = fluidPref && !!activeProject && recipes.some((r) => r.engine === "plan" || r.engine === "build");
+  const autoBuild = useRef(false);
+  const buildTurn = useRef(false);  // a fluid build was sent: once it's done and nothing waits, back to talking
+  const [autoPlan, setAutoPlan] = useState<Message | null>(null);
+  const [ask, setAsk] = useState<{ text: string; attachments: string[]; it: Intent } | null>(null);
+  useEffect(() => {
+    if (!autoPlan || busy) return;
+    setAutoPlan(null);
+    plan.onBuild(autoPlan);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlan, busy]);
+  const keyOf = (engine: Mode) => recipes.find((r) => r.engine === engine)?.key ?? null;
+  const dispatch = async (text: string, attachments: string[], it: Intent) => {
+    setAsk(null);
+    if (it.intent === "plan" || it.intent === "plan_build") {
+      autoBuild.current = it.intent === "plan_build";
+      goTo("plan", it.action);
+      return send(text, { attachments, mode: "plan", mode_id: it.action });
+    }
+    if (it.intent === "build" || it.intent === "continue") {
+      let action = it.action;
+      if (it.intent === "build" && it.plan_id) {
+        try {
+          const { data } = await api.post(`/plans/${it.plan_id}/accept`);
+          patch(it.plan_id, (x) => ({ ...x, plan_doc_status: "approved" }));
+          action = data.build_action;
+        } catch (e) {
+          return void toast.error(errMsg(e));
+        }
+      }
+      goTo("build", action);
+      buildTurn.current = true;
+      return send(text, { attachments, mode: compact ? "workspace" : "build", mode_id: action, approved_plan: it.plan_id ?? undefined, offer_of: it.offer_of });
+    }
+    if (it.intent === "undo" && it.build_id) {
+      try {
+        const { data } = await api.post(`/plans/${it.build_id}/undo`);
+        (data.actions as Action[]).forEach(onAction);
+        bumpActions();
+        const n = ++tmpSeq.current;
+        const kept: string[] = data.kept || [];
+        const chat = keyOf("chat");
+        setMessages((prev) => [...prev, { id: `tmp-u-${n}`, role: "user", content: text, mode: "chat", mode_id: chat },
+          { id: `tmp-a-${n}`, role: "assistant", mode: "chat", mode_id: chat, content: kept.length ? `Desfeito, amor, menos ${kept.join(", ")}, que mudou depois.` : "Desfeito, amor: os arquivos voltaram a como estavam antes da construção." }]);
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
+      return;
+    }
+    const chat = it.action ?? keyOf("chat");
+    if (chat) goTo("chat", chat);
+    return send(text, { attachments, mode: "chat", mode_id: chat });
+  };
+  // One conversation (backend file_tools.py): in a project she talks and does the work with file tools
+  // in the same answer; no chat/plan/build to pick. Only "desfaz isso" is still read by the gate.
+  const fluidSend = async (text: string, attachments: string[]) => {
+    setAsk(null);
+    if (!fluid || IMAGE_CMD.test(text)) return send(text, { attachments });
+    if (UNDO_RE.test(text)) {
+      try {
+        const { data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id });
+        if (it.intent === "undo") return dispatch(text, attachments, it);
+      } catch {
+        /* talking is always safe */
+      }
+    }
+    const chat = keyOf("chat");
+    if (chat) goTo("chat", chat);
+    return send(text, { attachments, mode: "chat", mode_id: chat });
+  };
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref }), [plan, fluid, fluidPref]);
+  // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
+  useEffect(() => {
+    const waiting = takeSeed();
+    if (waiting) setSeed({ text: waiting, n: Date.now() });
+    return onSeedChat((text) => {
+      takeSeed();
+      setSeed({ text, n: Date.now() });
+    });
+  }, []);
+  // A fluid build is over once nothing waits for the user any more: back to talking.
+  useEffect(() => {
+    if (!fluid || busy || !buildTurn.current || waitingCount.current) return;
+    buildTurn.current = false;
+    goTo("chat", keyOf("chat"));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fluid, busy, actions]);
+  // What waits for the user in this conversation, oldest first: one floating approval at a time.
+  const waiting = useMemo(() => {
+    if (!fluid) return [];
+    const ids = new Set(messages.flatMap((m) => m.action_ids || []));
+    return Object.values(actions).filter((a) => a.status === "pending" && ids.has(a.id)).sort((x, y) => x.created_at.localeCompare(y.created_at));
+  }, [fluid, messages, actions]);
+  const waitingCount = useRef(0);
+  waitingCount.current = waiting.length;
+  const answerAsk = (o: IntentOption) => {
+    if (!ask) return;
+    const { text, attachments, it } = ask;
+    if (o.key === "build") dispatch(text, attachments, { intent: "build", action: keyOf("build"), plan_id: it.plan_id });
+    else dispatch(text, attachments, { intent: "chat", action: keyOf("chat") });
+  };
+
+  // Stable callbacks: the messages are memoized (MessageItem) and only redraw when their own props change.
+  const onAction = useCallback((a: Action) => setActions((p) => ({ ...p, [a.id]: a })), []);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  const onAnswer = useCallback((msg: Message, answers: AskAnswer[]) => answerRef.current(msg, answers), []);
+
   // Actions on the last turn: edit/retry the last user message, regenerate the answer after it.
   const lastUser = messages.map((x) => x.role).lastIndexOf("user");
   const lu = lastUser >= 0 ? messages[lastUser] : undefined;
   const after = lastUser >= 0 ? messages[lastUser + 1] : undefined;
-  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
-  const userTurn = lu && {
+  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, mode_id: lu.mode_id ?? undefined, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
+  const resendRef = useRef(resend);
+  resendRef.current = resend;
+  const hasAfter = !!after;
+  // Kept the same object while streaming, so the last question doesn't redraw with every frame.
+  const userTurn = useMemo(() => lu && {
     busy,
-    onEdit: (t: string) => resend(t),
-    onRetry: !after ? () => resend() : undefined,
-  };
+    onEdit: (t: string) => resendRef.current(t),
+    onRetry: !hasAfter ? () => resendRef.current() : undefined,
+  }, [lu, busy, hasAfter]);
   const answerTurn = after && { busy, onRegenerate: after.error ? undefined : () => resend(), onRetry: after.error ? () => resend() : undefined };
 
-  const m = MODES[mode];
+  const m = look;
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="chat-view">
-      <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-slate-800/80">
-        <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
-        <span className="text-[13px] text-slate-300 truncate" data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
-        {activeProject && activeSessionId && messages.length > 1 && (
-          <button data-testid="extract-memory-btn" onClick={() => setExtracting(true)} className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-emerald-300 transition-colors">
+      <div className="h-10 shrink-0 flex items-center gap-3 px-4 md:px-5 border-b border-line/80">
+        <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.hex }} />
+        <span className={`text-[13px] text-fg-soft truncate ${compact && recipes.length > 1 && !fluid ? "hidden" : ""}`} data-testid="chat-session-title">{session?.title || "Nova sessão"}</span>
+        {compact && recipes.length > 1 && !fluid && (
+          // The Workspace's chat: the whole mode, its actions in a small switcher.
+          <nav className="ml-auto flex items-center gap-0.5 p-0.5 rounded-md border border-line bg-surface-sunken/70" data-testid="ws-action-switcher">
+            {recipes.map((r) => {
+              const on = r.key === wsAction;
+              const I = modeIcon(r.icon);
+              return (
+                <button key={r.key} onClick={() => setWsAction(r.key)} data-testid={`ws-action-${r.key}`} title={r.tagline || r.name}
+                  className={`inline-flex items-center gap-1 h-6 px-2 rounded text-[11px] ${on ? "ring-1 ring-inset" : "text-fg-subtle hover:text-fg"}`}
+                  style={on ? { color: r.color, background: `${r.color}1a`, ["--tw-ring-color" as any]: `${r.color}66` } : undefined}>
+                  <I className="w-3 h-3" /> {r.name}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+        {activeProject && activeSessionId && messages.length > 1 && !compact && (
+          <button data-testid="extract-memory-btn" onClick={() => setExtracting(true)} className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-fg-muted hover:text-ok-300 transition-colors">
             <Brain className="w-3.5 h-3.5" /> Extrair memórias
           </button>
         )}
       </div>
       <div className={`flex-1 overflow-y-auto thin-scroll ${compact ? "px-4" : "px-4 md:px-8 lg:px-14"} py-6 md:py-8`} data-testid="chat-messages">
         {messages.length === 0 ? (
-          compact ? <div className="text-xs text-slate-500">Peça à AI para propor mudanças no arquivo aberto. Tudo passa pela fila de aprovação.</div> : <ModeBanner onPick={(t) => send(t)} />
+          compact ? <div className="text-xs text-fg-subtle">{fluid ? "O arquivo aberto vai junto em cada mensagem. É só conversar, e pedir quando quiser mexer: “constrói”, “muda esse botão”, “desfaz isso”." : "As ações do modo, aqui do lado do editor: o arquivo aberto vai junto em cada mensagem."}</div> : <ModeBanner onPick={(t) => send(t)} />
         ) : (
           <div className="max-w-3xl mx-auto space-y-7">
             {messages.map((msg, i) => (
               <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
-                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={(a) => setActions((p) => ({ ...p, [a.id]: a }))}
+                <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
+                  sessionId={activeSessionId} recipes={actionDefs} plan={planView}
                   turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
               </div>
             ))}
@@ -259,7 +515,9 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
       </div>
       <div className={compact ? "" : "md:px-5 lg:px-11"}>
         <div className="max-w-3xl mx-auto">
-            <Composer onStop={stop} onSend={(t, attachments) => send(t, { attachments })} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
+            {!ask && !busy && waiting.length > 0 && <FluidApproval key={waiting[0].id} action={waiting[0]} index={0} total={waiting.length} onDone={onAction} />}
+            {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
+            <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />
         </div>
       </div>
       {extracting && activeSessionId && activeProject && <ExtractMemoryDialog sessionId={activeSessionId} projectId={activeProject.id} onClose={() => setExtracting(false)} />}

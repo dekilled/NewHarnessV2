@@ -1,7 +1,7 @@
 import base64
 import hashlib
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
 from bson import ObjectId
@@ -69,6 +69,8 @@ class Provider(BaseDocument):
     base_url: str
     api_key: str = ""
     models: list[str] = []
+    options: dict = {}  # provider-specific options (provider_options.py), e.g. Venice's system prompt, Gemini's safety
+    extra_json: str = ""  # any other field to send, as a JSON object (merged into the request)
     created_at: str = Field(default_factory=now_iso)
 
     @classmethod
@@ -88,12 +90,24 @@ class Provider(BaseDocument):
         k = d.pop("api_key")
         d["api_key_masked"] = f"••••{k[-4:]}" if k else ""
         d["has_key"] = bool(k)
+        from provider_options import kind_of
+        d["kind"] = kind_of(self.preset, self.base_url)
         return d
 
 
 class RouteTarget(BaseModel):
     provider_id: str = ""
     model: str = ""
+
+
+class Sampling(BaseModel):
+    """A model's sampling parameters (Settings.model_params); None = the provider's default (not sent)."""
+    temperature: Optional[float] = Field(default=None, ge=0, le=2)
+    top_p: Optional[float] = Field(default=None, ge=0, le=1)
+    frequency_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
+    presence_penalty: Optional[float] = Field(default=None, ge=-2, le=2)
+    # How this model uses tools (tool_modes.py): None/"auto" = what was detected, "native" or "text".
+    tools_mode: Optional[str] = Field(default=None, pattern=r"^(auto|native|text)$")
 
 
 class EmbeddingConfig(BaseModel):
@@ -120,7 +134,7 @@ class VoiceConfig(BaseModel):
     whisper_model: str = "base"
     local_voice: str = ""  # Pocket TTS voice: "emma" (cloned) or a catalog one; "" = Emma if cloned
     voice_id: str = ""
-    tts_model: str = "s2.1-pro"
+    tts_model: str = "s2.1-pro-free"  # o gratuito de testes do Fish Audio; o pago é "s2.1-pro"
     asr_model: str = ""
     language: str = "pt"
     auto_read: bool = False
@@ -138,11 +152,18 @@ SECRET_CONFIGS = ("embedding", "image_gen", "voice")
 class Settings(BaseDocument):
     key: str = "global"
     routing: dict[str, RouteTarget] = {}
+    # Sampling per model, "provider_id::model" -> Sampling (llm.sampling): the same model behaves the same in every route.
+    model_params: dict[str, Sampling] = {}
+    # What each model was found to support, "provider_id::model" -> {"native_tools": bool, "source": str, "at": iso}
+    model_caps: dict[str, dict] = {}
     embedding: EmbeddingConfig = EmbeddingConfig()
     image_gen: ImageGenConfig = ImageGenConfig()
     voice: VoiceConfig = VoiceConfig()
     tools: ToolsConfig = ToolsConfig()
-    personality: str = ""
+    personality: str = ""  # the Emma in the NSFW profile (nsfw_profile.py)
+    personality_sfw: str = ""  # the Emma in the SFW profile
+    system_prompt_sfw: str = ""  # the global guidelines in the SFW profile (system_prompt: the NSFW one)
+    nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "safe"
 
@@ -174,13 +195,19 @@ class Project(BaseDocument):
     chunk_count: int = 0
     embedded: bool = False
     git_repo: str = ""
+    mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
+    rein: str = ""  # who leads (story.py): "autor", "parceria", "livre"; empty: the type's default
+    allowed_commands: list[str] = []  # "Permitir sempre": these run without asking (exact command)
     created_at: str = Field(default_factory=now_iso)
 
 
 class Session(BaseDocument):
     project_id: Optional[str] = None
+    nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     title: str = "Nova sessão"
+    pinned: bool = False  # a favorite: on top of the sidebar's Chat tab
     mode: str = "chat"
+    mode_id: Optional[str] = None  # the recipe (modes.py) the last turn used, when the page named one
     system_prompt: str = ""
     # Long conversations: running summary of the messages that left the history window
     summary: str = ""
@@ -207,11 +234,24 @@ class Message(BaseDocument):
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
     tools_offered: list[str] = []  # tools the model had for this answer (Modo Full)
+    mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
+    plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)
+    plan_status: str = ""  # executed | rejected | undone
+    questions: list[dict] = []  # the card of questions she ended with (modes.extract_questions)
+    answers: Optional[list[dict]] = None  # what the user picked: [{question, choices, other}]
+    plan_doc: Optional[dict] = None  # the Planner's plan card: {title, summary, steps, files: [{path, op, why}]}
+    plan_doc_status: str = ""  # proposed | approved | superseded
+    plan_done: list[str] = []  # files of this plan the builds already wrote
+    build: Optional[dict] = None  # a build of an approved plan: {plan_id, applied, outside, missing}
+    marker: Optional[str] = None  # a message the app sent for the user (plan / build / continue): drawn as a step, not a bubble
+    offer: str = ""  # fluid chat: the action she offered to do (modes.extract_offer); "vai" builds it (intent.py)
+    handoff: Optional[str] = None  # the Chat passed the turn to this action (the Planner): the page switches and asks for the plan
     created_at: str = Field(default_factory=now_iso)
 
 
 class Memory(BaseDocument):
     project_id: str
+    nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     kind: str = "fact"
     content: str
     source: str = "manual"
@@ -243,6 +283,9 @@ class Action(BaseDocument):
     status: str = "pending"
     result: str = ""
     origin: str = "ai"
+    auto: str = ""  # ran without asking: "plan" (a file of the approved plan), "always" (an allowed command) or "free" (a harmless one)
+    level: str = ""  # commands and deletes (destructive.py): "free", "ask" or "danger"
+    danger: str = ""  # why a "danger" one needs a careful look (shown on the approval)
     created_at: str = Field(default_factory=now_iso)
     resolved_at: Optional[str] = None
 
@@ -265,8 +308,22 @@ class AuditLog(BaseDocument):
     created_at: str = Field(default_factory=now_iso)
 
 
+AUDIT_KEEP = 3000      # the audit log keeps the newest entries…
+AUDIT_DAYS = 60        # …from the last two months
+_audit_writes = 0
+
+
 async def audit(kind: str, summary: str, project_id: Optional[str] = None, **detail):
+    global _audit_writes
     await db.audit_logs.insert_one(AuditLog(project_id=project_id, kind=kind, summary=summary, detail=detail).to_mongo())
+    _audit_writes += 1
+    if _audit_writes % 200 == 1:  # the first write after starting, then every 200: it grows one entry per message
+        await prune_audit()
+
+
+async def prune_audit() -> int:
+    before = (datetime.now(timezone.utc) - timedelta(days=AUDIT_DAYS)).isoformat()
+    return await db.audit_logs.prune("created_at", AUDIT_KEEP, before)
 
 
 async def get_settings() -> Settings:

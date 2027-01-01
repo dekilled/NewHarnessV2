@@ -36,11 +36,11 @@ export const ImageLightbox = ({ path, name, attachmentId, onClose }: { path: str
     }
   };
 
-  const btn = "inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-slate-900/80 border border-slate-700 text-sm text-slate-100";
+  const btn = "inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-surface/80 border border-line-strong text-sm text-fg-strong";
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-black/95 flex flex-col" data-testid="image-lightbox" onClick={onClose}>
       <div className="flex items-center gap-2 p-3 shrink-0" onClick={(e) => e.stopPropagation()}>
-        <span className="text-xs text-slate-400 truncate flex-1">{name}</span>
+        <span className="text-xs text-fg-muted truncate flex-1">{name}</span>
         <button className={btn} onClick={() => setZoom(!zoom)} aria-label="Zoom">{zoom ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}</button>
         {attachmentId && activeProject && (
           <button className={btn} onClick={save} disabled={saving} data-testid="lightbox-save-to-project">
@@ -62,7 +62,7 @@ export const ImageLightbox = ({ path, name, attachmentId, onClose }: { path: str
             data-testid="lightbox-image"
           />
         ) : (
-          <Loader2 className="w-6 h-6 animate-spin text-slate-500" />
+          <Loader2 className="w-6 h-6 animate-spin text-fg-subtle" />
         )}
       </div>
     </div>,
