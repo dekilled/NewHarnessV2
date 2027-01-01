@@ -39,6 +39,8 @@ interface abre no navegador, ou instalada como app (PWA).
 - **No celular** (`components/mobile/`): quatro áreas, Chat, Projetos, Lembretes e Mais. As cores e medidas do desenho
   ficam em `lm.css` (variáveis `--lm-*`, tiradas do tema em `lib/theme.ts`). A foto da Emma abre o painel dela
   (`EmmaPanel.tsx`): atividade, aprovações, arquivos, artefatos e personalidade.
+  Um envio ao GitHub pedido por você na tela do Git não pertence a uma conversa: ele espera no painel, em Aprovações.
+  Toda edição à espera tem **Ver a mudança**. Skills se criam e editam em Mais → Skills.
 - O botão voltar do Android fecha a folha ou tela aberta: tudo que abre por cima usa `lib/backCloses.ts`.
 - No PC pode ser instalada como app: **PWA** (`public/sw.js`, `manifest.json`).
 

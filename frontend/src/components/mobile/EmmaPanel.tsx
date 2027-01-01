@@ -7,7 +7,7 @@ import { ArtifactTile, ArtifactViewer, keyOf } from "@/components/common/Artifac
 import { EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
 import { Folha } from "@/components/common/Folha";
 import { Reading, isMarkdown } from "@/components/common/Reading";
-import { AskAction, AskTool } from "@/components/chat/AskCard";
+import { AskAction, AskTool, SeeChange } from "@/components/chat/AskCard";
 import { askedFor } from "@/components/chat/ToolTrail";
 import { api, errMsg, startDownload } from "@/lib/api";
 import { useBackCloses } from "@/lib/backCloses";
@@ -73,7 +73,7 @@ const Approvals = ({ project, again, filter, where }: Ctx) => {
         return (
           <div key={i} className="lm-rw" data-testid="approval-done">
             <span className={`lm-ic ${x.allowed ? "" : "n"}`}><Ic n={x.allowed ? "ok" : "x"} /></span>
-            <span className="m"><b>{title}</b>{by && <small className="font-mono truncate">{by}</small>}<small>{x.allowed ? "Permitido" : "Negado"}{x.at && ` · ${ago(x.at)}`}{where(x)}</small></span>
+            <span className="m"><b>{title}</b>{by && <small className="font-mono truncate">{by}</small>}<small>{x.allowed ? "Permitido" : "Negado"}{x.at && ` · ${ago(x.at)}`}{where(x)}</small>{x.kind === "action" && x.action.type === "edit" && <SeeChange a={x.action} />}</span>
           </div>
         );
       })}
@@ -179,8 +179,8 @@ const Self = () => {
     <>
       <p style={{ marginTop: 8, color: "var(--lm-soft)" }} className="line-clamp-6 whitespace-pre-line">{mine.trim() || "Carinhosa e bem-humorada, do jeito original. Toque em “Jeito dela” para mudar."}</p>
       <div className="lm-big">
-        <button style={{ background: "linear-gradient(150deg,#6d28d9,#341070)" }} disabled={!ready} onClick={() => { setText(mine); setSheet("way"); }} data-testid="self-way"><b>Jeito dela</b><span>Como ela fala com você</span><small>Toque para editar</small></button>
-        <button style={{ background: "linear-gradient(150deg,#0e7490,#083b4c)" }} onClick={() => setSheet("mem")} data-testid="self-mem"><b>O que ela lembra</b><span>Coisas suas que ela guardou</span><small>{mem ? `${mem.length} ${mem.length === 1 ? "memória" : "memórias"}` : " "}</small></button>
+        <button style={{ background: "var(--lm-big)" }} disabled={!ready} onClick={() => { setText(mine); setSheet("way"); }} data-testid="self-way"><b>Jeito dela</b><span>Como ela fala com você</span><small>Toque para editar</small></button>
+        <button style={{ background: "var(--lm-big2)" }} onClick={() => setSheet("mem")} data-testid="self-mem"><b>O que ela lembra</b><span>Coisas suas que ela guardou</span><small>{mem ? `${mem.length} ${mem.length === 1 ? "memória" : "memórias"}` : " "}</small></button>
       </div>
       <p className="lm-sec">O que ela faz sozinha</p>
       <div className="lm-trio" role="radiogroup">

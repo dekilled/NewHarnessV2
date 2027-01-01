@@ -1,7 +1,7 @@
 // The phone's layout: her photo on top (a tap opens everything about her), four areas at the bottom.
 // Chat holds the loose conversations; a project's conversations live inside it, and only there.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, KeyRound, Layers, LogOut, RefreshCw, RotateCw, ScrollText, Search } from "lucide-react";
+import { Download, KeyRound, Layers, LogOut, RefreshCw, RotateCw, ScrollText, Search, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
@@ -10,6 +10,7 @@ import { useInstallPrompt } from "@/lib/pwa";
 import { navAtStart, useKeyboard, useNavHidden, useNavWay } from "@/lib/navBar";
 import { ModeSwitcher, useFluidState, useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { projectColor } from "@/components/sidebar/ProjectsTab";
+import { SkillsSection } from "@/components/sidebar/SkillsSection";
 import { MemorySection } from "@/components/sidebar/MemorySection";
 import { ChatView } from "@/components/chat/ChatView";
 import { onOpenFile } from "@/components/chat/ReadFiles";
@@ -23,7 +24,10 @@ import { ago, usePanel, usePulse, type Home } from "@/lib/panel";
 import { useNsfw } from "@/lib/profile";
 import { onSeedChat } from "@/lib/seed";
 import { useFluid } from "@/lib/fluid";
+import { MODES } from "@/lib/modes";
+import { useLook } from "@/lib/modeLook";
 import { EmmaPanel, type PanelTab } from "./EmmaPanel";
+import { GitDepsPanel } from "./GitDepsPanel";
 import { Ic, type IcName } from "./Ic";
 import { MobileTerminal } from "./MobileTerminal";
 import { MobileWorkspace } from "./MobileWorkspace";
@@ -34,8 +38,8 @@ import "./lm.css";
 
 const AREAS = [["chat", "Chat", "chat"], ["projects", "Projetos", "pasta"], ["reminders", "Lembretes", "sino"], ["more", "Mais", "mais"]] as const;
 type Area = (typeof AREAS)[number][0];
-type Sub = "" | "terminal" | "code" | "memory";
-const SUBS: Record<Exclude<Sub, "">, string> = { terminal: "Terminal", code: "Editor de código", memory: "Memória" };
+type Sub = "" | "terminal" | "code" | "memory" | "skills";
+const SUBS: Record<Exclude<Sub, "">, string> = { terminal: "Terminal", code: "Editor de código", memory: "Memória", skills: "Skills" };
 
 // Kept while the app is open: Ajustes and the voice screen are other pages, and the shell is built again after them.
 let booted = false;
@@ -71,7 +75,8 @@ const More = ({ open }: { open: (s: Sub) => void }) => {
       <Row n="term" label="Terminal" on={() => open("terminal")} id="terminal" />
       <Row n="cod" label="Editor de código" on={() => open("code")} id="code" />
       <Row n="mem" label="Memória" on={() => open("memory")} id="memory" />
-      <Row n="raio" label="Comandos e skills" on={() => nav("/comandos")} id="commands" />
+      <Row icon={Sparkles} label="Skills" on={() => open("skills")} id="skills" />
+      <Row n="raio" label="Comandos" on={() => nav("/comandos")} id="commands" />
       {!fluid && <Row icon={Layers} label="Modos" on={() => nav("/modos")} id="modes" />}
       <Row n="aj" label="Ajustes" on={() => nav("/config")} id="settings" />
       <p className="lm-sec">O aplicativo</p>
@@ -84,10 +89,18 @@ const More = ({ open }: { open: (s: Sub) => void }) => {
 
 /** What a new conversation shows: in the Chat, three ways to start. */
 const ChatHome = ({ home, onTalk, onVoice, onStart }: { home: Home | null; onTalk: (pid: string | null, sid: string) => void; onVoice: () => void; onStart: () => void }) => {
+  const look = useLook();
+  // What this mode does and its ideas to start, as before the new layout.
+  const ideas = (
+    <div className="lm-ideas" data-testid="mode-ideas">
+      <p className="lm-caps">{look.caps.map((c) => <span key={c.label} className={c.ok ? "ok" : ""}>{c.label}</span>)}</p>
+      {look.suggestions.map((s, i) => <button key={s} onClick={() => window.dispatchEvent(new CustomEvent("lumna:say", { detail: s }))} data-testid={`mode-suggestion-${i}`}>{s}<Ic n="vai" /></button>)}
+    </div>
+  );
   const { user } = useAuth() as { user: { name?: string } | null };
   const { projects, activeProject } = useApp();
   const last = home?.last;
-  if (activeProject) return <div className="lm-hello" data-testid="project-hello"><h1>{activeProject.name}</h1><p>Conversa nova deste projeto.</p></div>;
+  if (activeProject) return <div className="lm-hello" data-testid="project-hello"><h1>{activeProject.name}</h1><p>Conversa nova deste projeto.</p>{ideas}</div>;
   const name = user?.name?.trim().split(/\s+/)[0];
   const where = last?.project_id && projects.find((p) => p.id === last.project_id)?.name;
   return (
@@ -97,12 +110,13 @@ const ChatHome = ({ home, onTalk, onVoice, onStart }: { home: Home | null; onTal
       <button className="lm-sg" onClick={onStart} data-testid="start-app"><Ic n="art" /><span>Criar um app<small>Você conta a ideia, e a conversa vira projeto</small></span></button>
       {last && <button className="lm-sg" onClick={() => onTalk(last.project_id, last.id)} data-testid="start-last"><Ic n="arq" /><span className="min-w-0"><span className="block truncate">Continuar {last.title}</span><small>{[where || "Chat", ago(last.updated_at)].join(", ")}</small></span></button>}
       <button className="lm-sg" onClick={onVoice} data-testid="start-voice"><Ic n="voz" /><span>Conversar por voz<small>A moldura acompanha quem está falando</small></span></button>
+      {ideas}
     </div>
   );
 };
 
 export const MobileShell = () => {
-  const { projects, activeProject, setActiveProjectId, sessions, activeSessionId, setActiveSessionId, queuedPrompt, setPaletteOpen, focusMessageId, setFocusMessageId, actionsVersion, setActiveFile } = useApp();
+  const { projects, activeProject, setActiveProjectId, sessions, activeSessionId, setActiveSessionId, queuedPrompt, setPaletteOpen, focusMessageId, setFocusMessageId, actionsVersion, setActiveFile, setMode } = useApp();
   const navigate = useNavigate();
   const nsfw = useNsfw();
   const [area, setArea] = useState<Area>(kept.area);
@@ -132,8 +146,11 @@ export const MobileShell = () => {
   const here = useCallback((project: boolean) => { setArea(project ? "projects" : "chat"); setInside(project); setSub(""); }, []);
   // Anything that changes the conversation from elsewhere (search, a reminder, "Emma, conserta") brings it to the screen.
   const quiet = useRef(true);
+  const tool = useRef<Sub>("");
+  tool.current = area === "more" ? sub : "";
   useEffect(() => {
     if (quiet.current) { quiet.current = false; return; }
+    if (tool.current && !activeSessionId && !queuedPrompt) return;  // a repository cloned in Git: he stays there, now in its project
     here(!!pid);
   }, [pid, activeSessionId, queuedPrompt, here]);
   useEffect(() => { if (focusMessageId) { here(!!pid); setPanel(false); } }, [focusMessageId, pid, here]);
@@ -146,8 +163,17 @@ export const MobileShell = () => {
     if (project !== pid) setActiveProjectId(project);
     setActiveSessionId(sid);
     if (message) setFocusMessageId(message);
+    wanted.current = sid;
     here(!!project);
   };
+  // A conversation he opens comes back in the action it was in (its project's list arrives a moment later).
+  const wanted = useRef<string | null>(null);
+  useEffect(() => {
+    const s = sessions.find((x) => x.id === wanted.current);
+    if (!s || s.id !== activeSessionId) return;
+    wanted.current = null;
+    if (!(MODES[s.mode] || MODES.chat).requiresProject || pid) setMode(s.mode, s.mode_id);
+  }, [sessions, activeSessionId, pid, setMode]);
   const go = async (k: Area) => {
     setSub("");
     setPanel(false);
@@ -188,6 +214,7 @@ export const MobileShell = () => {
     return () => document.body.classList.remove("harness-solid");
   }, [solid]);
 
+  const title0 = sessions.find((s) => s.id === activeSessionId)?.title;
   const empty = <ChatHome home={home} onTalk={openTalk} onVoice={voice} onStart={() => window.dispatchEvent(new CustomEvent("lumna:seed", { detail: "Cria um app pra mim: " }))} />;
   const title = area === "projects" ? "Projetos" : area === "reminders" ? "Lembretes" : "Mais";
   return (
@@ -200,6 +227,7 @@ export const MobileShell = () => {
                 <EmmaAvatar size={66} state={state} />
                 <b data-testid="mobile-project-name">{activeProject ? <><i className="lm-pd" style={{ "--pc": projectColor(activeProject.id) } as React.CSSProperties} /><span>{activeProject.name}</span></> : "Emma"}</b>
                 <span className="lm-st" data-testid="emma-state">{EMMA_LABEL[state]}</span>
+                {title0 && <span className="lm-talk" data-testid="chat-session-title">{title0}</span>}
               </button>
               {nsfw && <ProfileButton className="w-11 h-11 -mr-2 mt-px" />}
               <button className="lm-ib" onClick={() => (pid ? setTalks(true) : voice())} aria-label={pid ? "Conversas do projeto" : "Conversar por voz"} data-testid={pid ? "talks-btn" : "voice-mode-btn"}><Ic n={pid ? "menu" : "voz"} /></button>
@@ -217,8 +245,9 @@ export const MobileShell = () => {
             {area === "projects" && <ProjectsHome home={home} waiting={waitingIn} onOpen={openTalk} />}
             {area === "reminders" && <RemindersHome />}
             {area === "more" && !sub && <More open={setSub} />}
-            {sub && !activeProject && <PickProject onPick={pickFor} />}
-            {sub && activeProject && (
+            {sub === "skills" && <main className="flex-1 min-h-0 overflow-y-auto text-fg p-3 mobile-touch"><SkillsSection /></main>}
+            {sub && sub !== "skills" && !activeProject && <PickProject onPick={pickFor}>{sub === "terminal" && <div className="mb-5"><GitDepsPanel /></div>}</PickProject>}
+            {sub && sub !== "skills" && activeProject && (
               <main className="flex-1 min-h-0 overflow-y-auto text-fg">{sub === "terminal" ? <MobileTerminal /> : sub === "code" ? <MobileWorkspace /> : <div className="p-3 mobile-touch"><MemorySection /></div>}</main>
             )}
           </>

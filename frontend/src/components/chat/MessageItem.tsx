@@ -200,6 +200,8 @@ export type PlanHandlers = {
   quiet?: boolean;
   /** The phone: no photo by each message, one seal for everything she did, her asks as cards (components/mobile/lm.css). */
   slim?: boolean;
+  /** The phone with the fluid conversation off: each answer says its action and model. */
+  fluidOff?: boolean;
   nameOf?: (projectId: string) => string | undefined;
   /** In the Chat, when all she changed is in one project: the conversation can go to live there. */
   onGoLive?: (projectId: string) => void;
@@ -342,7 +344,14 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
     <div className={slim ? "lm-em" : plan?.quiet ? "group rise flex gap-3" : "group rise pl-4 border-l-2"} style={plan?.quiet ? undefined : { borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
       {plan?.quiet && !slim && <AnswerAvatar msg={msg} />}
       <div className={slim ? "" : plan?.quiet ? "flex-1 min-w-0" : "contents"}>
-      {slim ? null : plan?.quiet ? (
+      {slim ? !plan?.fluidOff ? null : (
+        <div className="lm-by" data-testid={`message-author-${msg.id}`}>
+          <span style={{ color: look.hex }}>{look.name}</span>
+          {msg.model && <span className="truncate">{msg.model}</span>}
+          {!!msg.tools_offered?.length && <span className="inline-flex items-center gap-0.5" aria-label={`${msg.tools_offered.length} ferramentas`}><Wrench className="w-3 h-3" />{msg.tools_offered.length}</span>}
+          {!msg.streaming && msg.mode === "plan" && projectId && <button type="button" data-testid={`save-decision-btn-${msg.id}`} onClick={() => setSaving(true)}><BookmarkPlus className="w-4 h-4" />Registrar decisão</button>}
+        </div>
+      ) : plan?.quiet ? (
         <div className="flex items-center gap-2 text-[12px] text-fg-muted mb-1 min-h-[24px]">
           <span className="font-semibold text-fg-soft" title={msg.model ? `${msg.task} · ${msg.model}` : undefined} data-testid={`message-author-${msg.id}`}>Emma</span>
           {DOING[msg.mode] && (

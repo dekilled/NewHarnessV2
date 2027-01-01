@@ -282,3 +282,23 @@ def test_what_is_true_passes(client, make, said):
     p = make("Honesta", {"a.txt": "a\n"})
     m, _, _ = talk(client, p, "muda o a para b", [("edit_file", {"caminho": "a.txt", "trecho": "a", "novo": "b"}), f"Mudei o a.txt. {said}"], fluid=True)
     assert not (m["proofs"] or {}).get("caught") and not m["check"]
+
+
+def test_his_own_push_waits_in_the_panel(client, make):
+    """"Commit & push" on the Git screen belongs to no conversation: the phone shows it behind her photo."""
+    p = make("Diario", {"notas.txt": "um\n"})
+    there_ = os.path.join(ROOT, p["folder"])
+    bare = f"{REPOS}/eric/{p['folder']}.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", bare], check=True)
+    subprocess.run(["git", "config", "http.receivepack", "true"], cwd=bare, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=there_, check=True)
+    subprocess.run(["git", "remote", "add", "origin", f"http://127.0.0.1:{GH.server_port}/eric/{p['folder']}.git"], cwd=there_, check=True)
+    a = client.post(f"{API}/projects/{p['id']}/git/commit-push", json={"message": "Primeira nota"}).json()
+    panel = lambda what: client.get(f"{API}/panel/{what}", params={"project_id": p["id"]}).json()  # noqa: E731
+    x = next(x for x in panel("approvals")["waiting"] if x["kind"] == "action")
+    assert x["action"]["id"] == a["id"] and "notas.txt" in x["action"]["new_content"] and x["project"] == "Diario"
+    assert {"session_id": "", "project_id": p["id"]} in panel("pulse")["waiting"]
+    r = client.post(f"{API}/actions/{a['id']}/approve", json={}).json()
+    after = panel("approvals")
+    assert after["waiting"] == [] and after["done"][0]["action"]["id"] == a["id"] and panel("pulse")["waiting"] == []
+    assert r["status"] == "executed" and "Primeira nota" in server(p["folder"], "log", "--oneline", "main"), r["result"]

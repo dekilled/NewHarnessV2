@@ -24,6 +24,12 @@ async def _talks(project_id: Optional[str], session_id: Optional[str]) -> dict[s
     return {i: d for d in await db.sessions.find(await nsfw_profile.scope(q)).sort("updated_at", -1).to_list(2000) if (i := str(d["_id"])) and session_id in (None, "", i)}
 
 
+async def _pushes(project_id: Optional[str], names: dict) -> list[dict]:
+    """"Commit & push" from the Git screen: he asked for it himself, outside any conversation, and it waits for his yes."""
+    q = {"type": "git_push", "origin": "user", **({"project_id": project_id} if project_id else {})}
+    return [d for d in await db.actions.find(q).sort("created_at", -1).to_list(100) if d["project_id"] in names]
+
+
 async def _names() -> dict[str, dict]:
     return {str(p["_id"]): p for p in await db.projects.find().to_list(500)}
 
@@ -116,8 +122,15 @@ async def approvals(project_id: Optional[str] = None, session_id: Optional[str] 
         if d["status"] != "pending" and not d.get("resolved_at"):
             continue
         a = Action.from_mongo(d).out()
-        item = {"kind": "action", "action": {k: v for k, v in a.items() if k not in ("old_content", "new_content")}, **_place(talks[d["session_id"]], names, d["project_id"])}
+        item = {"kind": "action", "action": a if d["status"] == "pending" else {k: v for k, v in a.items() if k not in ("old_content", "new_content")}, **_place(talks[d["session_id"]], names, d["project_id"])}
         waiting.append({**item, "at": d["created_at"]}) if d["status"] == "pending" else done.append({**item, "at": d["resolved_at"], "allowed": d["status"] != "rejected"})
+    for d in [] if session_id else await _pushes(project_id, names):
+        a = Action.from_mongo(d).out()
+        item = {"kind": "action", "action": {k: v for k, v in a.items() if k != "old_content"}, "session_id": "", "session": "", "project_id": d["project_id"], "project": names[d["project_id"]]["name"]}
+        if d["status"] == "pending":
+            waiting.append({**item, "at": d["created_at"]})
+        elif d.get("resolved_at"):
+            done.append({**item, "at": d["resolved_at"], "allowed": d["status"] != "rejected"})
     return {"waiting": waiting, "done": sorted(done, key=lambda x: x["at"], reverse=True)[:60]}
 
 
@@ -166,7 +179,8 @@ async def pulse():
     asking = {k.split(":")[0] for k in list(ASKING)}
     acts = await db.actions.find({"status": "pending"}).to_list(300)
     asking |= {a["session_id"] for a in acts if a.get("session_id") and a.get("origin", "ai") == "ai"}
-    return {"waiting": [where(s) for s in asking if s in talks], "working": [where(s) for s, j in list(jobs.items()) if not j.done and s in talks]}
+    mine = [{"session_id": "", "project_id": d["project_id"]} for d in await _pushes(None, await _names()) if d["status"] == "pending"]
+    return {"waiting": [where(s) for s in asking if s in talks] + mine, "working": [where(s) for s, j in list(jobs.items()) if not j.done and s in talks]}
 
 
 @router.get("/memories")

@@ -267,12 +267,25 @@ const LOOK: Record<string, string> = {
   bg: "#070d1d", glow: "#1a1b47", glow2: "#241c5c", deep: "#060b19", sheet: "#0d1630", sunk: "#080f22", card: "#0e1830", card2: "#141f38",
   line0: "#16233f", line: "#1f2d50", line2: "#2f426f", dash: "#33477a", ink: "#eef2ff", text: "#e6ecfb", soft: "#c5d1ea", icon: "#dbe6ff", mut: "#93a4c3", faint: "#8394b6", dim: "#7183a6",
   me: "#1d2c57", seg: "#121c36", "seg-on": "#2c3d6e", pill: "#131f3d", "pill-line": "#2a3d6b", "pill-bt": "#2b3c69", box: "#101a31", nav: "#090f20",
+  "seg-line": "#4a61a0", sw: "#2a3859", code: "#a9bbdf", shot: "#1b2748", idle: "#1e2a52", idle2: "#0e1834", off: "#1a2440",
 };
 const lookVars = (t: Theme) => {
   const tone = toneOf(t.tone);
-  const mine = /^#[0-9a-f]{6}$/i.test(t.colors.primary) && t.colors.primary.toLowerCase() !== "#6366f1" ? hexRgb(t.colors.primary) : null;
+  // A color he chose reaches the drawing; the theme's default keeps the approved one.
+  const chosen = (k: keyof Theme["colors"]) => (/^#[0-9a-f]{6}$/i.test(t.colors[k]) && t.colors[k].toLowerCase() !== DEFAULT_THEME.colors[k] ? hexRgb(t.colors[k]) : null);
+  const mine = chosen("primary"), second = chosen("secondary"), third = chosen("tertiary"), title = chosen("title"), subtitle = chosen("subtitle");
+  const on = (c: RGB) => ((c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 150 ? "#0b1020" : "#ffffff");  // the text over it
+  const deep = (c: RGB) => `linear-gradient(150deg,${rgbHex(mix(c, 0, 0.45))},${rgbHex(mix(c, 0, 0.75))})`;
   const accent = mine ? { vio: rgbHex(mix(mine, 255, 0.25)), vio2: rgbHex(mix(mine, 0, 0.15)), send: rgbHex(mine) } : { vio: "#a78bfa", vio2: "#7c3aed", send: "#8b7cf6" };
-  return [...Object.entries(LOOK).map(([k, v]) => [k, rgbHex(retint(hexRgb(v), tone))]), ...Object.entries(accent)].map(([k, v]) => `--lm-${k}:${v};`).join("");
+  const open = second ? mix(second, 0, 0.15) : hexRgb(accent.vio2);
+  const roles = {
+    "on-vio2": on(hexRgb(accent.vio2)), "on-send": mine ? on(mine) : "#ffffff", open: rgbHex(open), "on-open": on(open), ter: third ? rgbHex(third) : accent.vio,
+    big: mine ? deep(mine) : "linear-gradient(150deg,#6d28d9,#341070)", big2: second ? deep(second) : "linear-gradient(150deg,#0e7490,#083b4c)",
+    ...(title && { title: rgbHex(title) }),
+  };
+  const tinted: Record<string, string> = Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, rgbHex(retint(hexRgb(v), tone))]));
+  if (subtitle) tinted.mut = rgbHex(subtitle);
+  return [...Object.entries(tinted), ...Object.entries(roles), ...Object.entries(accent)].map(([k, v]) => `--lm-${k}:${v};`).join("");
 };
 
 function styleEl(): HTMLStyleElement {
@@ -349,10 +362,14 @@ html,body{background:${hasImg ? "transparent" : `rgb(${BASE.app})`}!important;}
 @media(max-width:767px){#harness-bg{background-image:${mobile ? `url("${mobile}")` : "none"};}}
 #harness-bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,${t.bg.overlay / 100});}
 [data-testid="cockpit-root"],[data-testid="mobile-shell"],[data-testid="settings-page"],[data-testid="login-page"]{background:var(--hns-app-bg)!important;}
-[data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};}
+[data-testid="cockpit-root"],[data-testid="mobile-shell"]{zoom:${t.font.scale};height:calc(100dvh / ${t.font.scale})!important;}
 [data-testid="chat-messages"] .md{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
 [data-testid="mobile-shell"] [data-testid="chat-messages"] .md{font-size:calc(16px * ${t.font.chat ?? 1})!important;}
 [data-testid="mobile-shell"].lm{background:radial-gradient(90% 34% at 50% 0,var(--lm-glow) 0,transparent 100%),${hasImg ? "transparent" : "var(--lm-bg)"}!important;}
+${hasImg ? `[data-testid="emma-panel"]{background:linear-gradient(rgba(0,0,0,${t.bg.overlay / 100}),rgba(0,0,0,${t.bg.overlay / 100})),url("${mobile}") center/cover!important;}
+[data-testid="mobile-shell"].lm,[data-testid="emma-panel"]{--lm-faint:var(--lm-mut);}
+.lm-nav{background:color-mix(in srgb,var(--lm-nav) 72%,transparent)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}` : ""}
+.lm-sh{zoom:${t.font.scale};max-height:calc(82dvh / ${t.font.scale})!important;}
 [data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(13.5px * ${t.font.chat ?? 1})!important;}
 @media(max-width:767px){[data-testid="chat-input"],[data-testid="message-edit-input"]{font-size:calc(16px * ${t.font.chat ?? 1})!important;}}
 ${surfaceCss('[data-testid="top-bar"]', BASE.header, t.surfaces.header, true)}

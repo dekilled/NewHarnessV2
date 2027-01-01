@@ -23,7 +23,7 @@ const QUIET_TURNS_TO_PAUSE = 2; // silent turns in a row before pausing (saves t
 export default function LiveSpeechPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { settings, activeProject, setActiveSessionId, refreshSessions, refreshProjects } = useApp();
+  const { settings, activeProject, setActiveProjectId, setActiveSessionId, refreshSessions, refreshProjects } = useApp();
   const fishKey = !!settings?.voice.server_tts; // the server's voice: Fish, or Pocket TTS on the PC
   const engine = useVoiceEngine(!!settings?.voice.server_stt, settings?.voice.stt_engine === "local");
   const [phase, setPhase] = useState<GlobePhase>("idle");
@@ -34,6 +34,7 @@ export default function LiveSpeechPage() {
   const [asking, setAsking] = useState<ToolUse | null>(null); // something that only goes with a tap (deleting a file)
   const [, setPaused] = useState(false);
   const sid = useRef<string | null>(params.get("session") || null);
+  const movedTo = useRef("");  // the project she made out of this conversation
   const listening = useRef<Listening | null>(null);
   const speech = useRef<SpeechQueue | null>(null);
   const stream = useRef<AbortController | null>(null); // the answer being written (an interruption stops it too)
@@ -83,6 +84,7 @@ export default function LiveSpeechPage() {
             if (ev.tool.name === "create_project") refreshProjects();
           }
         }
+        else if (ev.type === "moved") movedTo.current = ev.project_id;
         else if (ev.type === "error") setError(ev.error);
         else if (ev.type === "done") {
           content = ev.message.content;
@@ -217,6 +219,7 @@ export default function LiveSpeechPage() {
     speech.current?.stop();
     stream.current?.abort();
     if (sid.current) {
+      if (movedTo.current) setActiveProjectId(movedTo.current);
       setActiveSessionId(sid.current);
       refreshSessions();
     }

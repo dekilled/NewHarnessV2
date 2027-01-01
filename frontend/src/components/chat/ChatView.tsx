@@ -45,6 +45,14 @@ const doing = (m: Message): string => {
   return m.content.length > (m.paused_at || 0) ? "Escrevendo" : t.length ? "Pensando no próximo passo" : "Pensando";
 };
 
+/** …and beside it, as it happens: the last line of the command, or how many files are ready. */
+const detail = (m: Message): { line?: string; files?: string } => {
+  const tools = m.tools ?? [];
+  const now = [...tools].reverse().find((x) => x.status === "running");
+  const n = new Set(tools.filter((t) => (t.name === "write_file" || t.name === "edit_file") && t.status === "ok").map((t) => t.args.caminho ?? t.args.path)).size;
+  return { line: now?.line, files: !n ? undefined : (now ?? m.calling)?.name === "write_file" ? `${n + 1}º arquivo` : n === 1 ? "1 arquivo pronto" : `${n} arquivos prontos` };
+};
+
 /** slim: the phone's drawing (MobileShell has her photo and name on top). empty: what a new conversation shows there. */
 export const ChatView = ({ compact = false, slim = false, empty }: { compact?: boolean; slim?: boolean; empty?: ReactNode }) => {
   const { activeSessionId, setActiveSessionId, activeProject, setActiveProjectId, projects, mode, modeId, setMode, recipes, projectMode, actionDefs, wsAction, setWsAction, queuedPrompt, setQueuedPrompt, refreshSessions, refreshProjects, setLastRun, bumpActions, activeFile, sessions, actionsVersion, settings, focusMessageId, setFocusMessageId } = useApp();
@@ -98,7 +106,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   // Search result: center the message and make it glow; otherwise follow the newest message.
   const focusLoaded = !!focusMessageId && messages.some((m) => m.id === focusMessageId);
   useEffect(() => {
-    if (focusLoaded) return;
+    if (focusLoaded || !messages.length) return;  // (an empty conversation opens at its top)
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
@@ -405,6 +413,12 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   // composer ready; "Continuar construção" asks for what is still missing.
   const sendRef = useRef(send);
   sendRef.current = send;
+  useEffect(() => {  // an idea of the empty conversation (the phone)
+    if (!slim) return;
+    const say = (e: Event) => { sendRef.current((e as CustomEvent<string>).detail); };
+    window.addEventListener("lumna:say", say);
+    return () => window.removeEventListener("lumna:say", say);
+  }, [slim]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const goTo = useCallback((m: Mode, key: string | null | undefined) => {
@@ -548,7 +562,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
     }
   }, [activeSessionId, setActiveProjectId, setActiveSessionId]);
   const inChat = !activeProject;
-  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref || slim, slim, nameOf: (pid) => projects.find((p) => p.id === pid)?.name, onGoLive: slim && inChat ? goLive : undefined }), [plan, fluid, fluidPref, slim, projects, goLive, inChat]);
+  const planView = useMemo<PlanHandlers>(() => ({ ...plan, fluid, quiet: fluidPref || slim, slim, fluidOff: !fluidPref, nameOf: (pid) => projects.find((p) => p.id === pid)?.name, onGoLive: slim && inChat ? goLive : undefined }), [plan, fluid, fluidPref, slim, projects, goLive, inChat]);
   // "Levar pro chat" (a reminder in the sidebar): the text goes into the message box.
   useEffect(() => {
     const waiting = takeSeed();
@@ -608,6 +622,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   const answerState = useAnswerState(newest?.role === "assistant" ? newest : NOTHING);
   const state = !busy && waiting.length ? "waiting" : answerState;
   const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : "";
+  const more = busy && newest?.role === "assistant" ? detail(newest) : {};
   useEffect(() => { if (slim) setEmmaNow({ state, label }); }, [slim, state, label]);
   useEffect(() => () => { if (slim) setEmmaNow(null); }, [slim]);
   const composer = <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
@@ -626,7 +641,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
           {!ask && !busy && waiting.length > 0 && <AskAction key={waiting[0].id} a={waiting[0]} project={activeProject ? undefined : projects.find((p) => p.id === waiting[0].project_id)?.name} onDone={(a) => { onAction(a); bumpActions(); }} />}
           <div ref={endRef} />
         </div>
-        {busy && <div className="lm-pill" data-testid="working-pill"><EmmaAvatar size={34} state={state} /><span className="t" data-testid="working-line">{label}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
+        {busy && <div className="lm-pill" data-testid="working-pill"><EmmaAvatar size={34} state={state} /><span className="t"><span data-testid="working-line">{label}</span>{more.files && !more.line && state !== "waiting" && <small>{more.files}</small>}{more.line && <code data-testid="running-line">{more.line}</code>}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
         {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
         {composer}
       </div>

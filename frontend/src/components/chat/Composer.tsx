@@ -259,6 +259,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
   if (slim) {
     const canTalk = voiceEngine === "native" || voiceEngine === "browser" || (CAN_RECORD && !!settings?.voice.server_stt);
     const mic = canTalk && (rec.state !== "idle" || (!text.trim() && !images.length && !imageMode));
+    // With words already in the box the round button sends, and the microphone (to go on by voice) stands beside it.
+    const micToo = canTalk && !mic && !imageMode;
     const item = "gap-3 min-h-[46px] text-[15px] focus:bg-surface-raised";
     return (
       <>
@@ -266,7 +268,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
       <div className="lm-cp" data-testid="composer-slim">
         {fileChip}
         {pending}
-        {imageMode && canGenerate && <div className="px-3 pt-2 flex items-center gap-2 text-[13px]" style={{ color: "var(--lm-vio)" }}><ImagePlus className="w-4 h-4" /> Gerar imagem <button onClick={() => setImageMode(false)} className="w-9 h-9 grid place-items-center" aria-label="Sair de gerar imagem"><X className="w-4 h-4" /></button></div>}
+        {imageMode && canGenerate && <div className="px-3 pt-2 flex items-center gap-2 text-[13px]" style={{ color: "var(--lm-ter)" }}><ImagePlus className="w-4 h-4" /> Gerar imagem <button onClick={() => setImageMode(false)} className="w-9 h-9 grid place-items-center" aria-label="Sair de gerar imagem"><X className="w-4 h-4" /></button></div>}
         {pickers}
         <div className="row">
           <DropdownMenu>
@@ -274,14 +276,16 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             <DropdownMenuContent side="top" align="start" sideOffset={10} className="w-60 rounded-2xl bg-tone-panel border-line text-fg p-1.5" data-testid="composer-plus-menu">
               {TOUCH && <DropdownMenuItem data-testid="composer-menu-camera" onSelect={() => camera.current?.click()} className={item}><Camera className="w-5 h-5" /> Câmera</DropdownMenuItem>}
               <DropdownMenuItem data-testid="composer-menu-attach" onSelect={() => picker.current?.click()} className={item}><Paperclip className="w-5 h-5" /> Foto ou arquivo</DropdownMenuItem>
-              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className={item}><Sparkles className="w-5 h-5" /> Skills</DropdownMenuItem>
-              {canGenerate && <DropdownMenuItem data-testid="composer-image-mode-btn" onSelect={() => setImageMode(true)} className={item}><ImagePlus className="w-5 h-5" /> Gerar imagem</DropdownMenuItem>}
+              <DropdownMenuItem data-testid="composer-menu-skills" onSelect={() => setSheet(true)} className={item}><Sparkles className="w-5 h-5" style={{ color: "var(--lm-ter)" }} /> Skills</DropdownMenuItem>
+              {canGenerate && <DropdownMenuItem data-testid="composer-image-mode-btn" onSelect={() => setImageMode(true)} className={item}><ImagePlus className="w-5 h-5" style={{ color: "var(--lm-ter)" }} /> Gerar imagem</DropdownMenuItem>}
               {activeProject && <DropdownMenuItem data-testid="composer-rag-toggle" onSelect={() => setUseRag(!useRag)} className={item}><Database className="w-5 h-5" /> Busca no projeto: {useRag ? "ligada" : "desligada"}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="in">
             <ComposerInput inputRef={input} value={text} onChange={setText} onSubmit={submit} onPaste={onPaste} placeholder={imageMode && canGenerate ? "Descreva a imagem…" : activeProject ? "Fale do projeto…" : "Mensagem pra Emma…"} />
           </div>
+          {micToo && <button className="k" onClick={toggleMic} data-testid="composer-mic-btn" data-state={rec.state} aria-label="Falar"><Mic /></button>}
+          {mic && rec.state === "idle" && activeProject && onVoice && !busy && <button className="k" onClick={onVoice} data-testid="voice-mode-btn" aria-label="Conversar por voz"><Ic n="voz" /></button>}
           {mic ? (
             <button className={`k s ${rec.state === "recording" ? "rec" : ""}`} onClick={toggleMic} disabled={rec.state === "transcribing"} data-testid="composer-mic-btn" data-state={rec.state} aria-label={rec.state === "recording" ? "Parar gravação" : "Falar"}>
               {rec.state === "transcribing" ? <Loader2 className="animate-spin" /> : rec.state === "recording" ? <Square className="fill-current !w-4 !h-4" /> : <Mic />}

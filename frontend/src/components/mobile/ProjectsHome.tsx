@@ -1,5 +1,5 @@
 // Projetos: only projects, each with its last conversation. A tap opens it where he left off.
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { NewProjectDialog } from "@/components/sidebar/NewProjectDialog";
 import { projectColor } from "@/components/sidebar/ProjectsTab";
@@ -37,10 +37,11 @@ export const ProjectsHome = ({ home, waiting, onOpen }: { home: Home | null; wai
 };
 
 /** Terminal, editor and memory belong to a project: which one. */
-export const PickProject = ({ onPick }: { onPick: (pid: string) => void }) => {
+export const PickProject = ({ onPick, children }: { onPick: (pid: string) => void; children?: ReactNode }) => {
   const { projects } = useApp();
   return (
     <section className="lm-body">
+      {children}
       <p className="lm-hint mb-3">{projects.length ? "De qual projeto?" : "Isso funciona dentro de um projeto, e ainda não existe nenhum."}</p>
       {projects.map((p) => <button key={p.id} className="lm-cd" onClick={() => onPick(p.id)} data-testid={`pick-${p.folder}`}><Tile p={p} /><span><b>{p.name}</b></span><Ic n="vai" /></button>)}
     </section>
