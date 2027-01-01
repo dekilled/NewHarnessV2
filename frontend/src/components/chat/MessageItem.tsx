@@ -1,3 +1,4 @@
+import { EmmaAvatar, useAnswerState } from "@/components/common/EmmaAvatar";
 import { memo, useEffect, useState } from "react";
 import { AlertTriangle, BookmarkPlus, Check, CheckCircle2, Compass, Copy, Hammer, Loader2, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Volume2, Wrench } from "lucide-react";
 import { MODES } from "@/lib/modes";
@@ -197,11 +198,8 @@ export type PlanHandlers = {
 // Quiet bubbles: what she is doing, said small (nothing while just talking).
 const DOING: Partial<Record<string, string>> = { plan: "planejando", build: "construindo", workspace: "construindo" };
 
-/** Emma's orb by her messages; it breathes while she writes. */
-const EmmaOrb = ({ busy }: { busy: boolean }) => (
-  <span className={`mt-0.5 w-7 h-7 rounded-full shrink-0 ${busy ? "animate-pulse" : ""}`} aria-hidden
-    style={{ background: "radial-gradient(circle at 35% 30%, #f5d0fe, #c084fc 35%, #7c3aed 70%, #312e81)", boxShadow: "0 0 0 1px rgba(255,255,255,.12) inset, 0 0 16px rgba(167,139,250,.35)" }} />
-);
+/** Her photo by each message; the frame says what this answer is doing. */
+const AnswerAvatar = ({ msg }: { msg: Message }) => <EmmaAvatar state={useAnswerState(msg)} size={36} className="mt-0.5" />;
 
 const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, sessionId, recipes, plan }: ItemProps) => {
   const [editing, setEditing] = useState(false);
@@ -278,7 +276,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   const msgActions = (msg.action_ids ?? []).map((id) => actions[id]).filter(Boolean);
   return (
     <div className={plan?.quiet ? "group rise flex gap-3" : "group rise pl-4 border-l-2"} style={plan?.quiet ? undefined : { borderColor: `${look.hex}88` }} data-testid={`chat-message-assistant-${msg.id}`}>
-      {plan?.quiet && <EmmaOrb busy={!!msg.streaming} />}
+      {plan?.quiet && <AnswerAvatar msg={msg} />}
       <div className={plan?.quiet ? "flex-1 min-w-0" : "contents"}>
       {plan?.quiet ? (
         <div className="flex items-center gap-2 text-[12px] text-fg-muted mb-1 min-h-[24px]">

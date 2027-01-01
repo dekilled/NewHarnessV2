@@ -3,7 +3,7 @@ from typing import Optional
 
 import local_voice
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from core import SECRET_CONFIGS, EmbeddingConfig, ImageGenConfig, Provider, RouteTarget, Sampling, Settings, ToolsConfig, VoiceConfig, audit, db, enc, get_settings, oid
 from netguard import assert_public_url
@@ -37,6 +37,7 @@ class SettingsIn(BaseModel):
     personality: Optional[str] = None
     personality_sfw: Optional[str] = None
     system_prompt_sfw: Optional[str] = None
+    emma_photo: Optional[str] = Field(default=None, max_length=700_000, pattern=r"^(data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)?$")
     nsfw_on_start: Optional[bool] = None
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
@@ -219,6 +220,8 @@ async def write_settings(body: SettingsIn):
         s.personality_sfw = body.personality_sfw
     if body.system_prompt_sfw is not None:
         s.system_prompt_sfw = body.system_prompt_sfw
+    if body.emma_photo is not None:
+        s.emma_photo = body.emma_photo
     if body.nsfw_on_start is not None:
         s.nsfw_on_start = body.nsfw_on_start
     if body.system_prompt is not None:

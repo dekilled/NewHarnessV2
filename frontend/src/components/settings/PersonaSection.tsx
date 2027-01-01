@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { ChangeEvent, useEffect, useState } from "react";
+import { Camera } from "lucide-react";
+import { EmmaAvatar } from "@/components/common/EmmaAvatar";
+import { squarePhoto } from "@/lib/emmaPhoto";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
@@ -30,8 +33,38 @@ export const PersonaSection = () => {
     }
   };
 
+  const savePhoto = async (emma_photo: string) => {
+    try {
+      await api.put("/settings", { emma_photo });
+      await refreshConfig();
+      toast.success(emma_photo ? "Foto trocada" : "Foto original de volta");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const data = await squarePhoto(file).catch(() => "");
+    data ? savePhoto(data) : toast.error("Não consegui abrir essa imagem");
+  };
+
   return (
     <div className="space-y-4 max-w-2xl" data-testid="persona-section">
+      <div className="flex items-center gap-4">
+        <EmmaAvatar size={84} />
+        <div className="space-y-1.5">
+          <div className="text-sm text-fg">Foto da Emma</div>
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-line text-sm text-fg cursor-pointer hover:bg-surface-raised">
+              <Camera className="w-4 h-4" /> Trocar foto
+              <input type="file" accept="image/*" onChange={pick} className="sr-only" data-testid="persona-photo-input" />
+            </label>
+            {!!settings?.emma_photo && <Button variant="ghost" className="min-h-[44px] text-fg-muted" onClick={() => savePhoto("")} data-testid="persona-photo-reset">Voltar à original</Button>}
+          </div>
+        </div>
+      </div>
       <p className="text-sm text-fg-muted">Camadas de prompt: base de segurança → modo → <b className="text-fg">personalidade global</b> → <b className="text-fg">diretrizes globais</b> → projeto → sessão → memória → RAG.</p>
       <div>
         <div className="text-[11px] uppercase tracking-wider text-fg-subtle mb-1.5">Personalidade</div>

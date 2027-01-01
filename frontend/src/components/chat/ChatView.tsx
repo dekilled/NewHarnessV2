@@ -221,7 +221,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         } else if (ev.type === "done") {
           ended = true;
           setActions((prev) => ({ ...prev, ...Object.fromEntries(ev.actions.map((a: Action) => [a.id, a])) }));
-          setMessages((prev) => prev.map((x) => (x.id === aId ? ev.message : x)));
+          setMessages((prev) => prev.map((x) => (x.id === aId ? { ...ev.message, ended_now: true } : x)));
           if (ev.message.handoff) setHandoff(ev.message.handoff);  // the Chat passed the turn to the Planner
           // Fluid "pode construir" with no plan yet: the plan just came, build it (they already asked to).
           if (autoBuild.current) {

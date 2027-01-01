@@ -293,6 +293,12 @@ def asks_run(request: str) -> bool:
     return False
 
 
+def runs_then_deletes(request: str) -> bool:
+    """"Roda o teste e apaga o velho.txt": the run comes first because he asked for it in that order."""
+    runs = list(RUN_ASK.finditer(request))
+    return bool(runs and re.search(r"(?<!\w)(?:apag|remov|exclu|delet)\w*", request[runs[-1].end():], re.I))
+
+
 def fixes_and_runs(request: str) -> bool:
     return asks_run(request) and bool(FIX_ASK.search(request))
 
@@ -606,7 +612,7 @@ def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: boo
         r = f.failing[0]
         return Problem("test", f"o último {r['command']} falhou e você não contou", f"O último {r['command']} falhou.", lambda s: bool(did(s)) or delivers(s))
     if asks_run(f.request) and not admits(f.reply) and not f.commands and not f.talks and "?" not in HARNESS_RE.sub("", f.reply):
-        if not f.runs or (f.changed and not any(r["fresh"] for r in f.runs)):
+        if not f.runs or (f.changed and not any(r["fresh"] for r in f.runs) and not (runs_then_deletes(f.request) and any(r["ok"] for r in f.runs))):
             return Problem("test", "ele pediu para rodar, e " + ("nada rodou" if not f.runs else "nada rodou depois da última mudança"), "Nada rodou nesta resposta." if not f.runs else "Nada rodou depois da última mudança.",
                            lambda s: bool(did(s)) or delivers(s) or promises(s))
     return None

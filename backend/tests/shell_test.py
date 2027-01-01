@@ -235,3 +235,12 @@ def test_kinds_and_names():
     os.makedirs(Path(ROOT) / "nomes" / "web", exist_ok=True)
     assert st.normal("nomes", "cd web && npm test", "", False) == ("npm test", "web")
     assert st.normal("nomes", "`pytest tests/a.py`", "", False) == ("python3 -m pytest tests/a.py", "")
+
+
+def test_run_then_delete_in_the_order_he_asked(client, app):
+    with open(os.path.join(ROOT, app["folder"], "velho.txt"), "w") as f:
+        f.write("oi\n")
+    steps = [run("node -v"), ("delete_file", {"caminho": "velho.txt"}), "Rodei o comando e apaguei o velho.txt."]
+    m, _, _, _ = work(client, app, "roda node -v e apaga o velho.txt", steps)
+    assert m["content"] == steps[-1] and not m["check"]
+    assert not os.path.exists(os.path.join(ROOT, app["folder"], "velho.txt"))

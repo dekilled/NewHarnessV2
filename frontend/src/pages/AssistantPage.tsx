@@ -7,10 +7,11 @@ import { remindersChanged } from "@/lib/reminders";
 import { clientTools, readyClientTools, localNow, runDeferred, runDeviceTool } from "@/lib/deviceTools";
 import { listen, speechQueue, useVoiceEngine, type Listening, type SpeechQueue } from "@/lib/voiceMode";
 import { Crystal, Wordmark } from "@/components/common/Brand";
-import { Globe } from "@/components/voice/Globe";
+import { EmmaAvatar } from "@/components/common/EmmaAvatar";
 import { captureScreen, type Screen } from "@/lib/screen";
 import { Markdown } from "@/components/chat/Markdown";
 import { ToolTrail } from "@/components/chat/ToolTrail";
+import { setEmmaPhoto } from "@/lib/emmaPhoto";
 import type { ToolUse } from "@/lib/types";
 
 // The assistant panel over any app (Android: assistant gesture / "Falar com Lumna", see AssistPanel.kt).
@@ -116,7 +117,7 @@ const Assistant = () => {
   typingRef.current = typing;
 
   useEffect(() => {
-    api.get("/settings").then(({ data }) => (setFishKey(!!data.voice?.server_tts), setServerStt(!!data.voice?.server_stt))).catch(() => {});
+    api.get("/settings").then(({ data }) => (setEmmaPhoto(data.emma_photo || ""), setFishKey(!!data.voice?.server_tts), setServerStt(!!data.voice?.server_stt))).catch(() => {});
   }, []);
 
   /** The panel opened again: what was on screen belongs to the last conversation. */
@@ -408,7 +409,10 @@ const Assistant = () => {
           </button>
           {IN_ANDROID_APP && eye}
           <div data-testid="assist-orb" data-phase={phase} className="-my-3 shrink-0">
-            <Globe phase={phase} level={level} size={84} onClick={tapOrb} label={label} />
+            <button type="button" onClick={tapOrb} aria-label={label} title={label} data-testid="voice-globe" data-phase={phase}
+              className="grid place-items-center rounded-full focus:outline-none" style={{ width: 84, height: 84 }}>
+              <EmmaAvatar size={62} level={level} state={error ? "error" : phase === "idle" ? "ready" : phase} />
+            </button>
           </div>
           <div className={`flex-1 text-[12px] leading-snug ${error ? "text-danger-300" : "text-fg-muted"}`} data-testid="assist-status">{label}</div>
         </div>

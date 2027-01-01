@@ -118,6 +118,7 @@ export interface Message {
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
+  ended_now?: boolean; // only on this page: the answer ended while he watched
   /** While streaming: how long the text was when her last tool started or ended (she is still working if it didn't grow). */
   calling?: { name: string; path: string };  // the call she is writing now (a long file takes a while)
   paused_at?: number;
@@ -275,6 +276,8 @@ export interface Settings {
   profile_nsfw: boolean;
   /** "Abrir sempre no perfil privado". */
   nsfw_on_start: boolean;
+  /** Emma's photo (data URL); empty: the app's own. */
+  emma_photo?: string;
   sandbox_profile: string;
   tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }

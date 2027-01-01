@@ -1,23 +1,24 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowUp, Mic, PenLine, Settings2, Square, X } from "lucide-react";
+import { useEmmaPhoto } from "@/lib/emmaPhoto";
 import type { GlobePhase } from "@/components/voice/Globe";
 import { Wordmark } from "@/components/common/Brand";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { plainSpeech, speechLevel } from "@/lib/voiceMode";
 
 // "Live Speech": the full-screen look of the live voice conversation. From the top: the header (logo,
-// app, page, an options menu), her name, the LUMNA crystal in its orbits, a title and a subtitle that
+// app, page, an options menu), her name, her photo inside the orbits, a title and a subtitle that
 // say what is happening, three dots, the captions (optional) and, at the bottom, the microphone over
 // the audio wave, with "close" on the left and the quick composer on the right (open, it takes the
 // microphone's place).
 // The four moments:
-//   idle      (repouso): slow sway of the crystal, no pulse, the wave almost gone, the middle dot lit;
+//   idle      (repouso): the photo still, no pulse, the wave almost gone, the middle dot lit;
 //   listening (você):    the wave follows your voice (height, thickness, frequency and colour, turquoise
-//                        → violet → pink), the middle dot lit in turquoise, the crystal calm;
-//   thinking:            the dots light in turn, slowly; the crystal turns a little faster;
-//   speaking  (ela):     the crystal pulses and glows with her voice (measured when it plays in the
+//                        → violet → pink), the middle dot lit in turquoise, the photo calm;
+//   thinking:            the dots light in turn, slowly;
+//   speaking  (ela):     the photo's frame pulses and glows with her voice (measured when it plays in the
 //                        page, a spoken rhythm otherwise), the dots light in turn, no wave.
-// Drawn on two canvases with requestAnimationFrame (no libraries); the crystal is the app's image.
+// Drawn on two canvases with requestAnimationFrame (no libraries); the photo is lib/emmaPhoto's.
 type RGB = [number, number, number];
 const COLORS: Record<GlobePhase, RGB> = {
   idle: [99, 102, 241],
@@ -61,7 +62,8 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
 }) => {
   const orbit = useRef<HTMLCanvasElement>(null);
   const wave = useRef<HTMLCanvasElement>(null);
-  const crystal = useRef<HTMLImageElement>(null);
+  const photo = useRef<HTMLImageElement>(null);
+  const photoUrl = useEmmaPhoto();
   const live = useRef({ phase, level, energy: 0, voice: 0, mic: 0, waveOn: 0, color: COLORS[phase] as RGB, waveCol: TURQUOISE as RGB });
   live.current.phase = phase;
   live.current.level = level;
@@ -92,7 +94,6 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
     const specks = Array.from({ length: 22 }, (_, i) => ({ x: (i * 97) % 100 / 100, y: 0.15 + ((i * 53) % 70) / 100, s: 0.6 + ((i * 31) % 10) / 10, p: i }));
     let raf = 0;
     let spin = 0;
-    let sway = 0;
     let last = performance.now();
     const t0 = last;
 
@@ -117,7 +118,7 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
       const speed = (L.phase === "thinking" ? 2.1 : L.phase === "idle" ? 0.26 : 0.55 + e * 0.9) * (reduced ? 0.3 : 1);
       spin += dt * speed;
 
-      // ---- orbit: three centred rings around the crystal; two "planets" travel on the middle one and
+      // ---- orbit: three centred rings around the photo; two "planets" travel on the middle one and
       // light it up on both sides (like a comet), the rest of each ring stays faint and see-through.
       const c = S / 2;
       const R1 = S * 0.26;   // inner ring: thin, bright edge
@@ -179,7 +180,7 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
       o.stroke();
       o.shadowBlur = 0;
 
-      // a soft glow behind the crystal
+      // a soft glow behind the photo
       const core = o.createRadialGradient(c, c, 0, c, c, R1 * 0.9);
       core.addColorStop(0, rgba(col, 0.2 + e * 0.25));
       core.addColorStop(1, rgba(col, 0));
@@ -218,13 +219,11 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
         o.shadowBlur = 0;
       }
 
-      // ---- the crystal: a slow sway always (a little faster while thinking); while she speaks it also
-      // pulses and its glow breathes with her voice. No pulse otherwise.
-      sway += dt * (L.phase === "thinking" ? 1.5 : L.phase === "idle" ? 0.45 : 0.75) * (reduced ? 0.3 : 1);
-      if (crystal.current) {
+      // ---- the photo: still; while she speaks it pulses a little and its glow breathes with her voice.
+      if (photo.current) {
         const v = L.voice;
-        crystal.current.style.transform = `perspective(600px) rotateY(${Math.sin(sway) * 16}deg) scale(${1 + v * 0.1})`;
-        crystal.current.style.filter = `drop-shadow(0 0 ${16 + v * 34}px ${rgba(mix(col, [255, 255, 255], v * 0.2), 0.5 + v * 0.45)})`;
+        photo.current.style.transform = `scale(${1 + v * 0.06})`;
+        photo.current.style.boxShadow = `0 0 0 2px ${rgba(col, 0.85)}, 0 0 ${16 + v * 34}px ${rgba(mix(col, [255, 255, 255], v * 0.2), 0.5 + v * 0.45)}`;
       }
 
       // ---- the wave: only while you speak (almost nothing at rest, nothing while she speaks)
@@ -370,8 +369,8 @@ export const LiveSpeechView = ({ phase, level, error, captions, partial, onTap, 
 
         <button onClick={onTap} aria-label={aria} data-testid="voice-globe" data-phase={phase} className="relative grid place-items-center focus:outline-none mt-1" style={{ width: S, height: S }}>
           <canvas ref={orbit} className="absolute inset-0" style={{ width: S, height: S }} />
-          <img ref={crystal} src={`${process.env.PUBLIC_URL || ""}/lumna-crystal.webp`} alt="" draggable={false}
-            className="relative object-contain will-change-transform" style={{ width: S * 0.33, height: S * 0.33 }} />
+          <img ref={photo} src={photoUrl} alt="" draggable={false} data-testid="live-photo"
+            className="relative object-cover rounded-full will-change-transform" style={{ width: S * 0.42, height: S * 0.42 }} />
         </button>
 
         <h1 className="mt-1 text-[26px] font-medium tracking-tight text-fg-strong" data-testid="conversation-status">{title}</h1>

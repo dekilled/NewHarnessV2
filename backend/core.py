@@ -167,6 +167,7 @@ class Settings(BaseDocument):
     personality: str = ""  # the Emma in the NSFW profile (nsfw_profile.py)
     personality_sfw: str = ""  # the Emma in the SFW profile
     system_prompt_sfw: str = ""  # the global guidelines in the SFW profile (system_prompt: the NSFW one)
+    emma_photo: str = ""  # her photo, a small data URL; empty: the app's own (frontend public/emma.webp)
     nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "build"  # safe (Observar) | build (Dupla) | full: what she does by herself (docs/CONTRATO-EMMA.md)

@@ -1,3 +1,4 @@
+import { setEmmaPhoto } from "@/lib/emmaPhoto";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
@@ -237,6 +238,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const refreshConfig = useCallback(async () => {
     const [s, p] = await Promise.all([api.get<Settings>("/settings"), api.get<Provider[]>("/providers")]);
     setSettings(s.data);
+    setEmmaPhoto(s.data.emma_photo || "");
     setProviders(p.data);
   }, []);
   const refreshConfigRef = useRef(refreshConfig);
