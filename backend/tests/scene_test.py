@@ -1,0 +1,81 @@
+"""The scene told in a hurry goes back to be developed; what the bible and the status miss too."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import scene
+from desk_test import tale  # noqa: F401  (fixtures)
+from reading_test import API, ROOT, Model, client, talk  # noqa: F401
+
+HIS = open(os.path.join(os.path.dirname(__file__), "cena-resumida.md"), encoding="utf-8").read()  # the real file he complained about
+ASK = ("Aiko estava em um parte alta observando a feira com entusiasmo, sua prima Kharah gritou seu nome e pediu pra descer que sua mãe já está se afastando dali, "
+       "Aiko desceu e como sempre, faz do criancisses com sua prima. As duas andaram lado a lado na feira atrás de Lyra, mãe de Kharah e tia de Aiko, as meninas ficavam "
+       "observando os produtos, cumprimentando os vendedores e esbarrando em algumas pessoas, até chegarem próximo da banca do senhor Svensk.")
+LONG = "# Capítulo 1\n\n" + "\n\n".join(["A feira se abria embaixo dela em lonas azuis, e o cheiro de massa frita subia pela rua de pedra até o muro onde Aiko equilibrava os pés no vazio."] * 30) + "\n"
+
+
+def owes(now, said=ASK, before="", path="historia/capitulos/01-capitulo.md", sized=False):
+    return scene.owes([(path, before, now)], said, sized)
+
+
+def test_his_scene_is_told_in_a_hurry():
+    assert "contada por alto" in owes(HIS)[0]
+
+
+@pytest.mark.parametrize("case", [
+    dict(now=LONG), dict(now=HIS, said="escreve uma cena curta da feira, com Aiko, Kharah e Lyra andando e esbarrando em gente"), dict(now=HIS, sized=True),
+    dict(now=HIS.replace("rindo", "sorrindo"), before=HIS, said="troca rindo por sorrindo no capítulo 1"), dict(now="# Aiko\n\n" + "Ela é curiosa e anda com a prima. " * 20, path="historia/personagens/aiko.md")])
+def test_what_is_fine_stays(case):
+    assert owes(**case) == []
+
+
+def test_line_after_line():
+    run = "“Vai?”\n\n“Vou.”\n\n“Agora?”\n\n“Agora”, disse ela."
+    assert len(scene.rushed(run)) == 1 and len(scene.rushed(run.replace("“", "— ").replace("”", ""))) == 1
+    assert scene.rushed("— Vai?\n\n— Vou.\n\n— Agora?") == [] and scene.rushed("- item\n- item\n- item\n- item") == []
+    assert scene.rushed("— Vai?\n\n— Vou.\n\nO vento bateu a janela com força, e os dois ficaram olhando para o escuro lá fora.\n\n— Agora?\n\n— Já.") == []
+
+
+def write(path, text, *first):
+    return "write_file", {"caminho": path, "conteudo": text}, *first
+
+
+CAP = "historia/capitulos/01-capitulo.md"
+
+
+def test_she_says_what_she_understood_before_working(client, tale):
+    first = "Gostei das duas aprontando na feira. Vou escrever a cena no capítulo 1."
+    m, screens, evs = talk(client, tale, "escreve a cena da feira no capítulo 1", [write(CAP, LONG, first), "A cena está no capítulo 1."], fluid=True)
+    kinds = [e["type"] for e in evs]
+    assert kinds.index("delta") < kinds.index("calling") < kinds.index("tool_start") and screens[kinds.index("calling")] == first
+    assert m["content"] == first + "\n\nA cena está no capítulo 1."
+    # Something told as done before it was is not shown until it is checked.
+    m, screens, evs = talk(client, tale, "escreve a cena 2 no capítulo 2", [write("historia/capitulos/02.md", LONG, "Escrevi a cena 2."), "A cena 2 está no capítulo 2."], fluid=True)
+    assert [e["type"] for e in evs].index("tool_end") < [e["type"] for e in evs].index("delta")
+
+
+def test_bible_and_status_go_in_the_context_and_are_kept_up(client, tale):
+    for name in ("bible", "status"):
+        os.makedirs(f"{ROOT}/{tale['folder']}/historia", exist_ok=True)
+        with open(f"{ROOT}/{tale['folder']}/historia/{name}.md", "w") as f:
+            f.write(f"# {name}\n\nA feira de Hallen acontece na rua de pedra.\n")
+    cap = CAP
+    m, _, _ = talk(client, tale, ASK, [write(cap, HIS), "A cena está no capítulo 1.", write(cap, LONG), write("historia/bible.md", "# Bíblia\n\nAiko e Kharah são primas.\n"), write("historia/status.md", "# Status\n\nCena 1 escrita.\n"),
+                             "A feira ganhou corpo, e a bíblia e o status acompanharam."], fluid=True)
+    seen = Model.seen
+    assert "A feira de Hallen" in seen[0]["messages"][0]["content"]
+    sent_back = [m["content"] for m in seen[2]["messages"] if m["role"] == "user"][-1]
+    assert "contada por alto" in sent_back and "historia/bible.md e historia/status.md não acompanharam" in sent_back
+    assert len(seen) == 6  # and not asked again
+    assert all(t["status"] == "ok" for t in m["tools"]), m["tools"]  # replaced without reading again: they were in the context, whole
+
+
+def test_the_whole_project_as_a_zip(client, tale):
+    talk(client, tale, "escreve o capítulo 1", [write(CAP, LONG), "Está lá."], fluid=True)
+    url = client.get(f"{API}/projects/{tale['id']}/download-token", params={"path": ""}).json()["url"]
+    import io
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(client.get(API[:-4] + url).content)).namelist()
+    assert any(n.endswith(CAP) for n in names)

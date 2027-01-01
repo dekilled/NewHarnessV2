@@ -260,7 +260,8 @@ async def fs_delete(pid: str, path: str):
 @router.get("/projects/{pid}/download-token")
 async def get_download_token(pid: str, path: str):
     p = await get_project(pid)
-    wr._entry(p.folder, path)
+    if path:  # (none: the whole project)
+        wr._entry(p.folder, path)
     return {"url": f"/api/dl/{download_token({'pid': pid, 'path': path})}"}
 
 
@@ -289,7 +290,7 @@ async def download(token: str, bg: BackgroundTasks):
             name += "." + doc["mime"].split("/")[-1]
         return FileResponse(ATTACH_DIR / t["att"], media_type="application/octet-stream", filename=name, headers=SANDBOX_HEADERS)
     p = await get_project(t["pid"])
-    target = wr._entry(p.folder, t["path"])
+    target = wr._entry(p.folder, t["path"]) if t["path"] else wr.project_root(p.folder)
     if target.is_dir():
         import tempfile
         from pathlib import Path

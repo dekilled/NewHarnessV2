@@ -494,6 +494,9 @@ async def chat(sid: str, body: ChatIn):
             memories = [Memory.from_mongo(d) for d in await db.memories.find(await nsfw_profile.scope({"project_id": project.id})).sort("created_at", -1).to_list(40)]
         if use_rag and body.content.strip():
             citations = await retrieve(project.id, body.content, 6)
+            if story.is_story((await modes.mode_of(project.id)).template):  # those already go whole (story.prompt)
+                at_hand = {path for path, _, _ in story.pinned(project.folder)}
+                citations = [c for c in citations if c["source"] not in at_hand]
         if body.active_file and (mode in ("workspace", "build") or in_workspace):
             try:
                 active = wr.read_file(project.folder, body.active_file)
@@ -584,6 +587,10 @@ async def chat(sid: str, body: ChatIn):
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
     seen: dict = {}  # the files she read in this answer (project_tools.SEEN)
+    at_hand = story.pinned(project.folder) if project and story.is_story(tpl) else []
+    for path, text, whole in at_hand:  # they came whole in the context: as good as read
+        if whole:
+            seen[path] = (wr.sha(text), set(range(1, text.count("\n") + 2)))
     if not desk:
         file_done = []  # what the file tools changed in this answer (file_tools.make)
     if desk:
@@ -635,7 +642,7 @@ async def chat(sid: str, body: ChatIn):
     at_work = bool(desk and (desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
     agreed = agreed or bool(desk and desk.named and truth.orders_in(body.content))
     can_propose = bool(desk and observe) or bool(project and (agent or mode in ("build", "workspace")))
-    shown = [c["source"] for c in citations] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
+    shown = [c["source"] for c in citations] + [path for path, _, _ in at_hand] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
     risks = {t.name: t.risk for t in tool_list}
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
@@ -665,7 +672,9 @@ async def chat(sid: str, body: ChatIn):
         # An answer that should come from something done is only shown once the app checked it, so a false
         # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
         hold = {"on": facts("", "", []).hands or truth.asks_device(body.content) or (can_run and truth.asks_run(body.content)), "text": ""}
-        sent_back, failed, filled = 0, {}, False
+        sent_back, failed, filled = 0, {}, 0
+        lead = ""  # what she said before starting to work: he reads it while she works
+        effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"
         running: dict = {}  # the command running now
 
         async def gap() -> str:
@@ -675,7 +684,11 @@ async def chat(sid: str, body: ChatIn):
             told = [m["content"] for m in history if m["role"] == "user"]
             for p in [project] if project else desk.used:
                 wrote = list(dict.fromkeys(d["path"] for d in file_done if d["project_id"] == p.id and d["type"] == "edit"))
-                if (project or wrote) and (owes := story.gap(p.folder, (await modes.mode_of(p.id)).template, body.content, told, wrote)):
+                old = {}
+                for d in file_done:
+                    if d["project_id"] == p.id and d["type"] == "edit":
+                        old.setdefault(d["path"], d.get("old_content") or "")
+                if (project or wrote) and (owes := story.gap(p.folder, (await modes.mode_of(p.id)).template, body.content, told, wrote, old, filled > 0)):
                     return owes
             return ""
         problem = None
@@ -693,6 +706,14 @@ async def chat(sid: str, body: ChatIn):
                 if "<<<HARNESS:" not in acc["round"] and (agent or not truth.pasted(acc["round"])):
                     return None
                 piece = release()
+            return sse({"type": "delta", "content": piece})
+
+        def say_first() -> Optional[str]:
+            """What she said before doing anything, when it claims nothing done: it shows now, and stays."""
+            nonlocal lead
+            if not hold["on"] or trail or not hold["text"].strip() or not truth.only_plans(hold["text"]):
+                return None
+            lead, piece, hold["text"] = acc["text"], hold["text"], ""
             return sse({"type": "delta", "content": piece})
 
         def release() -> str:
@@ -739,7 +760,7 @@ async def chat(sid: str, body: ChatIn):
                 if offer and state["native"] and not forced:
                     for attempt in range(2):
                         try:
-                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list], max_tokens)) as it:
+                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list], max_tokens, effort)) as it:
                                 async for kind, val in it:
                                     if kind == "text":
                                         st["raw"] += val
@@ -749,6 +770,14 @@ async def chat(sid: str, body: ChatIn):
                                         if wc:
                                             calls, written = [wc], True
                                             break
+                                    elif kind == "calling":
+                                        # The call itself may take a while to write (a whole chapter): what she said
+                                        # before it shows now, and the screen knows which file she is on.
+                                        for out in scan(final=True)[0]:
+                                            yield out
+                                        if (out := say_first()):
+                                            yield out
+                                        yield sse({"type": "calling", **val})
                                     else:
                                         for n, c in enumerate(val):
                                             args, bad = lumna_tools.parse_args(c["arguments"])
@@ -787,7 +816,7 @@ async def chat(sid: str, body: ChatIn):
                             msgs[:] = msgs[:1] + _as_text(msgs[1:], family)
                             break
                 if not native_round and not forced:
-                    async with aclosing(stream_chat(provider, model, msgs, max_tokens)) as it:
+                    async with aclosing(stream_chat(provider, model, msgs, max_tokens, effort)) as it:
                         async for piece in it:
                             st["raw"] += piece
                             events, wc = scan()
@@ -807,9 +836,9 @@ async def chat(sid: str, body: ChatIn):
                                         "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
                 if not calls:
                     problem = truth.check(now := facts(acc["text"], acc["round"], trail))
-                    if not problem and not filled and rnd < max_rounds and (owes := await gap()):
+                    if not problem and (not filled or (filled == 1 and len(file_done) > filled_at)) and rnd < max_rounds and (owes := await gap()):
                         # True, but the files stayed poorer than what he told (story.py): she goes on from here, once.
-                        filled = True
+                        filled, filled_at = filled + 1, len(file_done)
                         trace["rounds"][-1]["check"] = "arquivos ralos"
                         if hold["on"] and (held := release()):
                             yield sse({"type": "delta", "content": held})
@@ -826,9 +855,12 @@ async def chat(sid: str, body: ChatIn):
                     msgs.append({"role": "assistant", "content": raw or "(vazio)"})
                     msgs.append({"role": "user", "content": truth.nudge(problem, now)})
                     if not hold["on"]:
-                        yield sse({"type": "rewrite", "content": ""})
-                    acc["text"], hold["on"], hold["text"] = "", True, ""
+                        yield sse({"type": "rewrite", "content": lead})
+                    acc["text"], hold["on"], hold["text"] = lead, True, ""
                     continue
+
+                if (out := say_first()):
+                    yield out
 
                 # The model's turn, then one result per call.
                 if native_round and not written:
@@ -974,7 +1006,7 @@ async def chat(sid: str, body: ChatIn):
                     yield sse({"type": "rewrite", "content": acc["text"]})
                 else:
                     release()
-                    yield sse({"type": "delta", "content": acc["text"]})
+                    yield sse({"type": "rewrite" if lead else "delta", "content": acc["text"]})
             elif hold["on"] and (held := release()):
                 yield sse({"type": "delta", "content": held})
             text = acc["text"]
@@ -982,7 +1014,7 @@ async def chat(sid: str, body: ChatIn):
             # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
             # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
             # generator cannot await, so the save runs as its own task.
-            text = "" if hold["on"] else acc["text"]  # what the app was still checking was never shown
+            text = lead if hold["on"] else acc["text"]  # what the app was still checking was never shown
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
                            skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 

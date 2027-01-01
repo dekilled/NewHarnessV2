@@ -66,8 +66,10 @@ FIELDS: dict[str, list[dict]] = {
         _f("verbosity", "Tamanho das respostas", "enum", "body", "gpt-5: low/medium/high", choices=["low", "medium", "high"]),
     ],
     "claude": [
+        _f("effort", "Esforço", "enum", "claude_effort", "quanto ela pensa antes de responder; mais esforço gasta mais", choices=["low", "medium", "high", "xhigh", "max"],
+           default_label="automático (alto ao trabalhar, médio na conversa)"),
         _f("thinking_budget", "Orçamento de raciocínio (tokens)", "int", "claude_thinking",
-           "liga o raciocínio estendido; mínimo 1024 (o app aumenta o limite da resposta junto)", minimum=1024, maximum=64000),
+           "só nos Claude antes do 4.7, que não têm o esforço; mínimo 1024 (o app aumenta o limite da resposta junto)", minimum=1024, maximum=64000),
     ],
     "ollama": [
         _f("reasoning_effort", "Raciocínio", "enum", "body", "funciona no gpt-oss; outros modelos podem ignorar", choices=["none", "low", "medium", "high"]),

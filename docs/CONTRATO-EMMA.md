@@ -45,7 +45,7 @@ Voz, "Oi Emma", assistente por cima dos apps, workspace, preview, Git e atualiza
 
 ## O limite que eu não vou esconder
 
-No celular, o teste de um projeto roda com o mesmo acesso do app: ele consegue alcançar outros projetos e o banco de conversas. Por isso a Dupla pede na primeira vez de cada comando. Na Fase 3 eu tento isolar isso no Android; se não der, esse pedido fica.
+No celular, o teste de um projeto roda com o mesmo acesso do app: ele consegue alcançar outros projetos e o banco de conversas. Por isso a Dupla pede na primeira vez de cada comando. Na Fase 3 não deu para isolar isso no Android, então esse pedido fica.
 
 ## Ordem
 

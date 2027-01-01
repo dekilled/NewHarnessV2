@@ -552,6 +552,11 @@ def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: boo
     return None
 
 
+def only_plans(text: str) -> bool:
+    """Does it say only what she understood and will do, with nothing told as done?"""
+    return not any(did(s) or _saved(s) or delivers(s) or TESTED_RE.search(s) or GIT_RE.search(s) for s in sentences(text))
+
+
 def pasted(reply: str) -> bool:
     """The text or the code itself is in the conversation: that is a delivery, though not in a file."""
     code = sum(len(x) for x in re.findall(r"```[^\n]*\n(.*?)(?:```|\Z)", reply, re.S))

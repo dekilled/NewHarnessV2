@@ -131,7 +131,8 @@ def test_first_use(client, server):  # noqa: F811
             if m == "claude-sonnet-4-6":
                 assert sent["temperature"] == 0.6 and "top_p" not in sent  # what it does take is still sent
             if m == "claude-sonnet-5-6":
-                assert len(Picky.seen) == 1  # known beforehand: no refused request first
+                # (Anthropic's own API first, claude_api_test.py; this server only has the compatible layer)
+                assert len([x for x in Picky.seen if "output_config" not in x]) == 1  # known beforehand: no refused request first
                 if extra.get("voice"):
                     assert sent["max_tokens"] > 4000  # it thinks first; a short limit left no answer
     # Learned from the refusal, and shown on the screen.

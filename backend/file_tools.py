@@ -20,7 +20,7 @@ from tools import Outcome, Tool
 NAMES = ("edit_file", "write_file", "delete_file")  # reading is project_tools.py
 
 RULES = """ARQUIVOS DO PROJETO: você trabalha direto nos arquivos com as ferramentas list_files, search_code, read_file, edit_file (troca só um trecho), write_file (arquivo novo ou reescrito inteiro) e delete_file (o usuário confirma antes).
-- Quando for só conversa, converse. Quando o usuário pedir algo ou concordar com algo que você propôs ("manda ver", "vai", "pode", "faz", "bora"), FAÇA na mesma resposta, chamando as ferramentas até terminar a tarefa inteira.
+- Quando for só conversa, converse. Quando o usuário pedir algo ou concordar com algo que você propôs ("manda ver", "vai", "pode", "faz", "bora"), FAÇA na mesma resposta. Antes da primeira gravação, diga em uma ou duas frases o que entendeu e o que vai fazer (ele lê isso enquanto você trabalha); depois chame as ferramentas até terminar a tarefa inteira.
 - Para mudar um arquivo que já existe: leia o trecho (read_file) e troque só ele com edit_file, copiando o texto exato sem os números de linha. Use write_file num arquivo que já existe só quando for reescrever tudo.
 - Caminhos relativos à raiz do projeto, sem o nome da pasta do projeto.
 - Depois de fazer, diga em poucas frases o que mudou (sem repetir o conteúdo dos arquivos). Se uma ferramenta der erro, diga qual e tente corrigir.

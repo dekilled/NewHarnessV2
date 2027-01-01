@@ -477,7 +477,7 @@ def zip_dir(folder: str, rel: str, out: Path):
     """Zips a project folder (symlinks and ignored dirs like node_modules left out)."""
     import zipfile
 
-    d = _entry(folder, rel)
+    d = _entry(folder, rel) if rel else project_root(folder)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(d.rglob("*")):
             parts = f.relative_to(d).parts

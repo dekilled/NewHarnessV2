@@ -179,11 +179,13 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {
           began = true;
-          patchTmp((x) => ({ ...x, content: "", tools: [], error: undefined }));  // (again from the start, when the page comes back)
+          patchTmp((x) => ({ ...x, content: "", tools: [], calling: undefined, error: undefined }));  // (again from the start, when the page comes back)
           setLastRun({ citations: ev.citations, model: ev.model, provider: ev.provider, task: ev.task, mode: ev.mode, memories_used: ev.memories_used, summary: ev.summary });
           setMessages((prev) => prev.map((x) => (x.id === uId ? ev.user_message : x.id === aId ? { ...x, model: ev.model, task: ev.task, tools_offered: ev.tools } : x)));
         } else if (ev.type === "tool_progress") {
           patchTmp((x) => ({ ...x, tools: (x.tools || []).map((o) => (o.id === ev.id ? { ...o, status: "running", line: ev.line || o.line } : o)) }));
+        } else if (ev.type === "calling") {
+          patchTmp((x) => ({ ...x, calling: { name: ev.name, path: ev.path }, paused_at: x.content.length }));
         } else if (ev.type === "delta") {
           pending += ev.content;
           if (!frame) frame = requestAnimationFrame(flush);
@@ -197,7 +199,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
           frame = 0;
           patchTmp((x) => ({ ...x, content: ev.content }));
         }  // (a cut tool call: not re-read)
-        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], paused_at: x.content.length }));
+        else if (ev.type === "tool_start") patchTmp((x) => ({ ...x, tools: [...(x.tools || []), ev.tool], calling: undefined, paused_at: x.content.length }));
         else if (ev.type === "tool_client") {
           // Actions that open another screen come with check: only confirmed now, run after the answer.
           const t = ev.tool;

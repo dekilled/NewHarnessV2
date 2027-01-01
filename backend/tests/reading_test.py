@@ -23,7 +23,7 @@ API = f"{BASE_URL}/api"
 
 
 class Model(BaseHTTPRequestHandler):
-    """Answers each request with the next step: a text, or (tool name, arguments)."""
+    """Answers each request with the next step: a text, or (tool name, arguments[, what she says before it])."""
     steps: list = []
     seen: list = []
 
@@ -36,6 +36,8 @@ class Model(BaseHTTPRequestHandler):
         step = Model.steps.pop(0) if Model.steps else "Fim."
         delta = {"role": "assistant", "content": step} if isinstance(step, str) else {
             "role": "assistant", "tool_calls": [{"index": 0, "id": f"c{len(Model.seen)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}]}
+        if isinstance(step, tuple) and len(step) > 2:
+            delta["content"] = step[2]  # said before the call
         chunk = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
         out = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode()
         self.send_response(200)

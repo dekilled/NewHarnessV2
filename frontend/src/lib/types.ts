@@ -119,6 +119,7 @@ export interface Message {
   created_at?: string;
   streaming?: boolean;
   /** While streaming: how long the text was when her last tool started or ended (she is still working if it didn't grow). */
+  calling?: { name: string; path: string };  // the call she is writing now (a long file takes a while)
   paused_at?: number;
   error?: string;
   tools?: ToolUse[];

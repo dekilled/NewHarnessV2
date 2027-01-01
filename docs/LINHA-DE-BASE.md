@@ -110,11 +110,44 @@ Ainda não: o painel do "Oi Emma" não mexe em arquivos, e no Chat não há term
 
 ## Arquivos para ler, e cheios (01/01/2027)
 
-Pedido do Eric, comparando o `bible.md` da Dupla com o do Lumna Emma. Nenhum dos dois apps tinha modelo de arquivo: o modelo de IA escrevia os dois, e no Lumna Emma as instruções cobravam desenvolvimento.
+Nenhum dos dois apps tem modelo de arquivo: o modelo de IA escreve, guiado pelas instruções.
 
-- **Leitura:** `.md` abre formatado, em Literata, com Editar ao lado (celular e PC).
-- **Começo:** projeto do tipo História nasce com `historia/bible.md` e `historia/linha-do-tempo.md`, cada seção explicando o que vai nela. Se a pasta `historia/` já tem algum `.md`, nada é criado nem trocado.
-- **Conferência por código (`story.gap`):** quando ele contou bastante e o arquivo que ela gravou ficou quase só com "a definir" ou uma linha por seção, o app devolve uma vez, dizendo quais seções. O mesmo se ele conta a história e nada vai para os arquivos.
+- **Leitura:** `.md` abre formatado, em Literata, com Editar ao lado. Na conversa, um botão "Ler X" para cada arquivo que ela gravou.
+- **Nome:** quando ele dá o nome de um arquivo, vale o nome dele; criar com outro nome é recusado pela ferramenta.
+- **Pedido antes da história:** só os arquivos pedidos, cada seção explicando o que vai nela e terminando em "Ainda por definir.". Nada é criado sozinho quando o projeto nasce.
 - **Canon:** o que ele diz é registrado; ideia dela fica em "Propostas (ainda não são canon)".
+- **Arquivos no celular:** cartões por pasta, com Pasta, Arquivo, Importar e Zip no alto, e bible e status fixados.
 
-Conferido com modelo simulado e na tela do celular simulada. Não testado: quanto um modelo real desenvolve.
+## A mesma Sonnet 5.6, dois textos (01/01/2027)
+
+Ele contou a mesma cena aos dois apps, com o mesmo modelo. A da Dupla saiu com um quarto do texto. O que a Dupla fazia diferente:
+
+| | Dupla 116 | Lumna Emma |
+|---|---|---|
+| Caminho até a Anthropic | camada compatível com OpenAI | API própria |
+| Esforço | ignorado pela camada; valia o padrão do modelo, médio | alto |
+| Raciocínio entre um passo e outro | perdido | volta junto |
+| Cache do contexto | não existe na camada | sim |
+| Instrução de cena | escrever só as batidas | cena vivida, diálogo é cena |
+| Bíblia no contexto | não | sim |
+| Conferência da cena por código | não | fala atrás de fala |
+
+O que mudou:
+
+- **`claude_api.py`:** Claude 4.7 em diante fala com `/v1/messages`, com esforço (alto ao trabalhar, médio na conversa, baixo na voz; dá para fixar em Providers), cache e raciocínio devolvido. Se a Anthropic recusar um extra, ele sai e fica lembrado; se recusar o pedido, a camada antiga assume e isso vai para o log. Resposta barrada pelo filtro de segurança segue num Claude anterior (`fallbacks`).
+- **Instrução:** os acontecimentos são os dele e ela não passa de onde ele parou; o que vive entre um e outro é dela para escrever.
+- **`scene.py`:** cena com poucas palavras para o que acontece nela, ou quatro falas secas seguidas, volta para ela desenvolver, no máximo duas vezes. Não vale quando ele pede curto ou quando o guia já diz o tamanho. O capítulo real que ele mandou é um dos testes.
+- **Bíblia e status** vão inteiros no contexto da história (até 12 mil e 3 mil letras) e, se ela escreve e não os atualiza, é avisada no mesmo recado.
+- **Resposta antes do trabalho:** o que ela entendeu aparece antes de gravar, desde que não conte nada como feito.
+
+Não medido: nenhum texto foi gerado por modelo real aqui. Foi uma cena de cada lado, então parte da diferença pode ser acaso. A API da Anthropic foi simulada a partir da documentação.
+
+## Fase 3, no mesmo ramo (01/01/2027)
+
+- **`run_command`:** no projeto e no Chat. Dupla pede na primeira vez de cada teste, lint ou build e depois roda sozinha; instalar, rede e o resto pedem sempre ou até ele escolher "Permitir sempre"; apagar, enviar ao Git e sair da pasta pedem sempre. Observar não roda.
+- **Recibo:** comando, código de saída, tempo e saída. "O lint passou" só fica se aquele comando rodou, passou e nada mudou depois.
+- **Continua sem a tela:** a resposta vive no servidor; fechar ou recarregar a página não para o trabalho, e a tela volta para ele. Parar derruba o comando.
+- **Tela apagada:** o serviço do Android segura o processador enquanto ela trabalha. Escrito aqui, compilado só quando o APK for gerado.
+- **Isolamento no Android:** não feito. O PRoot não separa um projeto do outro e daqui não dá para experimentar outra saída num aparelho, então o pedido na primeira vez fica, como o contrato previa.
+
+Conferido com ESLint de verdade, modelo simulado e a tela do celular simulada: roda, lê o erro, conserta, roda de novo, com dois recibos. Não testado: modelo real, aparelho, tela apagada.

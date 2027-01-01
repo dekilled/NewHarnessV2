@@ -123,23 +123,29 @@ export const ActionLine = ({ a }: { a: Action }) => {
 
 /** While she works: ONE quiet line where her text paused (what she is doing right now), and the
  *  calls that wait for the user (deleting a file). Done work goes to the WorkBlock at the end. */
+const calling = (c: { name: string; path: string }) => {
+  const verb = { write_file: "Escrevendo", edit_file: "Editando", delete_file: "Apagando" }[c.name];
+  return verb ? `${verb} ${c.path || "um arquivo"}` : "pensando no próximo passo";
+};
 export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: string | null }) => {
   const tools = msg.tools ?? [];
   const waiting = tools.filter((t) => t.status === "confirm");
   const now = msg.streaming ? [...tools].reverse().find((t) => t.status === "running") : undefined;
   // Between two tools the model is thinking: still working while no new text came after the last one.
-  const between = !now && !waiting.length && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
+  // A call still being written: a whole chapter takes a while, and the line says which file.
+  const writing = !now && !waiting.length && msg.streaming && msg.calling && msg.paused_at === msg.content.length && !READ_TOOLS.has(msg.calling.name) ? msg.calling : undefined;
+  const between = !now && !writing && !waiting.length && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
   const written = new Set(tools.filter((t) => (t.name === "write_file" || t.name === "edit_file") && t.status === "ok").map((t) => t.args.caminho ?? t.args.path)).size;
-  if (!now && !between && !waiting.length) return null;
+  if (!now && !writing && !between && !waiting.length) return null;
   return (
     <div className="my-2 space-y-2" data-testid={`working-${msg.id}`}>
-      {(now || between) && (
+      {(now || writing || between) && (
         <div className="flex items-center gap-2 text-[12.5px] text-fg-subtle min-w-0" data-testid="working-line">
           <span className="w-1.5 h-1.5 rounded-full bg-brand-300 animate-pulse shrink-0" />
-          <span className={`truncate ${now?.line ? "shrink-0 max-w-[60%]" : ""}`}>{now ? running(now).replace(/…$/, "") : "pensando no próximo passo"}</span>
+          <span className={`truncate ${now?.line ? "shrink-0 max-w-[60%]" : ""}`}>{now ? running(now).replace(/…$/, "") : writing ? calling(writing) : "pensando no próximo passo"}</span>
           {now?.line && <span className="font-mono text-[11.5px] text-fg-faint truncate min-w-0" data-testid="running-line">{now.line}</span>}
-          {now?.name === "write_file" && <span className="shrink-0 text-fg-faint">· {written + 1}º arquivo</span>}
-          {!now && written > 0 && <span className="shrink-0 text-fg-faint">· {written} {written === 1 ? "arquivo pronto" : "arquivos prontos"}</span>}
+          {(now ?? writing)?.name === "write_file" && written > 0 && <span className="shrink-0 text-fg-faint">· {written + 1}º arquivo</span>}
+          {!now && !writing && written > 0 && <span className="shrink-0 text-fg-faint">· {written} {written === 1 ? "arquivo pronto" : "arquivos prontos"}</span>}
         </div>
       )}
       {waiting.map((t) => <ConfirmCard key={t.id} t={t} sessionId={sessionId} />)}

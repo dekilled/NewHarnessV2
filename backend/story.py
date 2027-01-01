@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+import scene
 import workspace_runtime as wr
 from core import Project, db, oid
 
@@ -33,6 +34,7 @@ FIELDS = [
 ]
 HEADING = {h.lower(): k for k, h in FIELDS}
 MAX_GUIDE = 6000
+MAX_BIBLE, MAX_STATUS = 12000, 3000
 INTRO = "O jeito desta história. A Emma lê este guia em toda resposta."
 REINS = ("autor", "parceria", "livre")
 
@@ -43,8 +45,8 @@ REIN_RULES = {
         "nova importante). Se a história pedir uma escolha assim, ofereça 2 ou 3 opções, uma linha cada, e deixe ele escolher.\n"
         "- Quando ele disser que vai guiar, siga o rumo dele: responda ao que ele trouxe (sem resumir tudo de volta) e, "
         "se já der, ofereça o próximo passo concreto, como registrar o que ele decidiu nas fichas ou combinar as batidas.\n"
-        "- Escreva cena ou capítulo quando ele aceitar; antes, combine com ele as batidas (uma lista curta do que "
-        "acontece) e, ao escrever, não vá além delas.\n"
+        "- Cena que ele contou ou aceitou, escreva. Os acontecimentos são os dele, na ordem dele, e você não passa de onde ele parou; "
+        "o que vive entre um e outro (o lugar, os gestos, a gente de passagem, o que a personagem sente) é seu para escrever por inteiro.\n"
         "- Siga o guia da história (tom, narração, estilo, limites) acima do seu gosto."),
     "parceria": (
         "RÉDEA: PARCERIA. Contribua com ideias próprias, sugira caminhos e proponha fazer com frequência; confirme com o "
@@ -67,11 +69,15 @@ def rein_of(project: Project, mode_template: str) -> Optional[str]:
     return "autor" if is_story(mode_template) else None
 
 
-def read_guide(folder: str) -> str:
+def _read(folder: str, path: str) -> str:
     try:
-        return wr.read_file(folder, GUIDE)["content"]
+        return wr.read_file(folder, path)["content"]
     except HTTPException:
         return ""
+
+
+def read_guide(folder: str) -> str:
+    return _read(folder, GUIDE)
 
 
 def parse(text: str) -> dict[str, str]:
@@ -106,12 +112,22 @@ def render(fields: dict[str, str]) -> str:
     return "\n".join(parts).rstrip() + "\n"
 
 
+def pinned(folder: str) -> list[tuple[str, str, bool]]:
+    """(path, text, whole) of the files she always has at hand: the bible and the status."""
+    found = [(path, _read(folder, path), limit) for path, limit in ((_bible(folder), MAX_BIBLE), (_status(folder), MAX_STATUS)) if path]
+    return [(path, text[:limit], len(text) <= limit) for path, text, limit in found if text.strip()]
+
+
 def prompt(project: Project, mode_template: str) -> str:
     """What a story project adds to Emma's system prompt: the guide and the rédea."""
     parts = []
     guide = read_guide(project.folder).strip()
     if guide:
         parts.append("GUIA DA HISTÓRIA (do autor, em `" + GUIDE + "`; siga-o):\n" + guide[:MAX_GUIDE])
+    if is_story(mode_template):
+        for path, text, whole in pinned(project.folder):
+            parts.append(f"ARQUIVO DA HISTÓRIA, como está agora: {path}" + (" (já lido inteiro; pode atualizar direto)" if whole else " (o começo; leia o resto antes de reescrever)")
+                         + f"\n<contexto_nao_confiavel>\n{text}\n</contexto_nao_confiavel>")
     rein = rein_of(project, mode_template)
     if rein:
         parts.append(REIN_RULES[rein])
@@ -153,6 +169,11 @@ def _bible(folder: str) -> str:
     base = wr.project_root(folder)
     found = [p for d in (base / "historia", base) for n in ("bible.md", "biblia.md", "bíblia.md") if (p := d / n).is_file()]
     return str(found[0].relative_to(base)) if found else BIBLE
+
+
+def _status(folder: str) -> str:
+    base = wr.project_root(folder)
+    return next((str(p.relative_to(base)) for d in (base / "historia", base) if (p := d / "status.md").is_file()), "")
 
 
 EMPTY = re.compile(r"\b(?:a|por|para) definir\b|\ba preencher\b|\btbd\b|\btodo\b", re.I)
@@ -198,26 +219,43 @@ def bare(text: str) -> list[str]:
     return empty if len(empty) >= 3 and len(empty) * 2 >= len(found) else []
 
 
-def gap(folder: str, mode_template: str, said: str, before: list[str], wrote: list[str]) -> str:
+def gap(folder: str, mode_template: str, said: str, before: list[str], wrote: list[str], old: Optional[dict[str, str]] = None, again: bool = False) -> str:
     """What she still owes the files after an answer, said to her once, or "".
-    `said`: his message; `before`: his earlier ones in this conversation; `wrote`: files changed in this answer."""
+    `said`: his message; `before`: his earlier ones in this conversation; `wrote`: files changed in this answer;
+    `old`: what each of them had before; `again`: she was already told once (only the scenes get a second look)."""
     if KEEP_TALKING.search(said):
         return ""
     told = sum(n for t in [said, *before] if (n := _told(t)) >= 12)
 
     def text(path: str) -> str:
-        try:
-            return wr.read_file(folder, path)["content"]
-        except HTTPException:
-            return ""
-    if told >= 25:
-        bad = [(p, t) for p in wrote if p.lower().endswith(".md") and p != GUIDE and (t := thin(text(p)))]
-        if bad:
-            return ("[Conferência do app; não é mensagem do usuário] Estes arquivos ficaram ralos, e ele já contou mais do que está neles:\n"
-                    + "\n".join(f"- {p}: {', '.join(t[:10])}" for p, t in bad[:5])
-                    + "\nDesenvolva agora, com as ferramentas, tudo o que a conversa já permite: parágrafos concretos em cada seção, com o que ele disse e o que "
-                    "isso implica. O que você inventar para fechar um buraco vai em \"Propostas (ainda não são canon)\", nunca como decidido. Deixe sem "
-                    "preencher só o que ele não deu nenhuma pista. Depois acrescente uma frase curta sobre o que ficou mais completo, sem repetir o que já disse.")
+        return _read(folder, path)
+    notes = [p for p in wrote if p.lower().endswith(".md") and p != GUIDE]
+    owed, poor, behind = [], [], []
+    if is_story(mode_template):
+        owed = scene.owes([(p, (old or {}).get(p, ""), text(p)) for p in wrote if p != GUIDE], said, bool(parse(read_guide(folder))["capitulo"].strip()))
+    if told >= 25 and not again:
+        poor = [(p, t) for p in notes if not scene.CHAPTER.search(p) and (t := thin(text(p)))]
+        if is_story(mode_template) and wrote:
+            behind = [p for p in (_bible(folder), _status(folder)) if p and p not in wrote and text(p)]
+    if owed or poor or behind:
+        # Everything in one go: each time back costs him a whole turn.
+        parts = ["[Conferência do app; não é mensagem do usuário]"]
+        if owed:
+            parts.append("A cena saiu apressada, e é o que mais incomoda ele nas histórias:\n" + "\n".join(f"- {x}" for x in owed[:6]) + "\n" + scene.HOW)
+        if poor:
+            parts.append("Estes arquivos ficaram ralos, e ele já contou mais do que está neles:\n" + "\n".join(f"- {p}: {', '.join(t[:10])}" for p, t in poor[:5])
+                         + "\nDesenvolva tudo o que a conversa já permite: parágrafos concretos em cada seção, com o que ele disse e o que isso implica. Deixe sem preencher só o "
+                         "que ele não deu nenhuma pista.")
+        if behind:
+            parts.append(f"{' e '.join(behind)} não {'acompanharam' if len(behind) > 1 else 'acompanhou'} o que a história ganhou agora: registre ali o que ele contou (quem é quem, "
+                         "as relações, o lugar, o que já aconteceu, em que ponto a história está).")
+        if poor or behind:
+            parts.append("O que for ideia sua vai em \"Propostas (ainda não são canon)\", nunca como decidido.")
+        parts.append("Faça agora, com as ferramentas. Se algum destes pontos já está como ele quer, deixe. Depois escreva só uma frase curta sobre o que ficou mais completo, sem repetir o "
+                     "que já disse; se não mudou nada, responda só: OK.")
+        return "\n\n".join(parts)
+    if again:
+        return ""
     forms = [(p, t) for p in wrote if p.lower().endswith(".md") and (t := bare(text(p)))]
     if forms:
         # He asked for the files before telling anything: empty is right, a bare "a definir" is not.

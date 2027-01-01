@@ -1,5 +1,5 @@
 import { DragEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Download, FileCode2, FilePlus2, Folder, FolderInput, FolderPlus, Loader2, MoreVertical, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
+import { BookOpen, ChevronRight, Download, FileCode2, FileImage, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Loader2, MoreVertical, Pencil, Pin, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { api, errMsg, startDownload } from "@/lib/api";
 
-type Node = { name: string; path: string; type: "dir" | "file"; children?: Node[]; ignored?: boolean };
+type Node = { name: string; path: string; type: "dir" | "file"; children?: Node[]; ignored?: boolean; size?: number };
 type Row = { node: Node; depth: number };
 type Op =
   | { kind: "new-file" | "new-dir"; parent: string }
@@ -27,6 +27,18 @@ const allDirs = (nodes: Node[], out: string[] = []): string[] => {
 };
 const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+const childrenOf = (nodes: Node[], dir: string): Node[] =>
+  dir ? dir.split("/").reduce<Node[]>((level, name) => level.find((n) => n.type === "dir" && n.name === name)?.children ?? [], nodes) : nodes;
+const sizeOf = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const TEXT = /\.(md|markdown|txt)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const iconOf = (name: string) => (TEXT.test(name) ? FileText : IMAGE.test(name) ? FileImage : FileCode2);
+/** What Emma takes along in every answer of a story (backend/story.py): the bible and the status. */
+const pinnedOf = (nodes: Node[]) => {
+  const at = [childrenOf(nodes, "historia"), nodes];
+  const first = (names: string[]) => at.flatMap((level) => names.map((x) => level.find((n) => n.type === "file" && n.name === x))).find(Boolean);
+  return [first(["bible.md", "biblia.md", "bíblia.md"]), first(["status.md"])].filter((n): n is Node => !!n);
+};
 const DRAG_TYPE = "application/x-harness-path";
 
 /** Create / rename / move / delete dialogs of the file tree. */
@@ -92,9 +104,13 @@ const OpDialog = ({ op, dirs, onClose, onDone }: { op: Op; dirs: string[]; onClo
   );
 };
 
+/** The folder each project was left at, so closing a file comes back to it (mobile). */
+const lastDir = new Map<string, string>();
+
 /** `full`: mobile screen (big touch rows). `fill`: desktop, fills a resizable panel. */
 export const FileTree = ({ full = false, fill = false }: { full?: boolean; fill?: boolean }) => {
-  const { activeProject, actionsVersion, activeFile, setActiveFile, renamePath } = useApp();
+  const { activeProject, actionsVersion, activeFile, setActiveFile, renamePath, projectMode } = useApp();
+  const [cwd, setCwd] = useState(() => (full && activeProject ? lastDir.get(activeProject.id) ?? "" : ""));
   const [nodes, setNodes] = useState<Node[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const picker = useRef<HTMLInputElement>(null);
@@ -219,6 +235,69 @@ export const FileTree = ({ full = false, fill = false }: { full?: boolean; fill?
       </DropdownMenuContent>
     </DropdownMenu>
   );
+
+  if (full) {
+    const go = (dir: string) => { setCwd(dir); lastDir.set(activeProject!.id, dir); };
+    // The folder may be gone (renamed, deleted, another project): back to the nearest one that exists.
+    const all = allDirs(nodes);
+    let here = cwd;
+    while (here && !all.includes(here)) here = parentOf(here);
+    const pinned = projectMode?.template === "historia" ? pinnedOf(nodes) : [];
+    const isPinned = new Set(pinned.map((n) => n.path));
+    const list = childrenOf(nodes, here).filter((n) => !n.ignored);
+    const crumbs = here ? here.split("/") : [];
+    const tile = "flex flex-col items-center justify-center gap-1.5 h-[68px] rounded-xl border border-line bg-surface-sunken/50 text-xs text-fg-soft active:bg-surface-raised disabled:opacity-50";
+    const card = (n: Node, pin = false) => {
+      const Icon = n.type === "dir" ? Folder : pin ? BookOpen : iconOf(n.name);
+      return (
+        <div key={n.path} className={`flex items-center rounded-xl border pr-1 ${pin ? "border-brand-500/30 bg-brand-500/[0.07]" : "border-line bg-surface-sunken/50"}`}>
+          <button data-testid={`file-tree-${n.type}-${n.path}`} onClick={() => (n.type === "dir" ? go(n.path) : setActiveFile(n.path))} className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 h-14 text-left">
+            <Icon className={`w-5 h-5 shrink-0 ${n.type === "dir" || pin || TEXT.test(n.name) ? "text-brand-300" : "text-fg-subtle"}`} />
+            <span className="flex-1 min-w-0 truncate text-[15px] text-fg">{n.name}</span>
+            {n.type === "file" && isPinned.has(n.path) && <Pin className="w-3.5 h-3.5 shrink-0 text-brand-300" aria-label="Fixado" />}
+            <span className="shrink-0 text-xs text-fg-subtle tabular-nums">{n.type === "dir" ? (n.children ?? []).length || "vazia" : sizeOf(n.size)}</span>
+          </button>
+          {menu(n)}
+        </div>
+      );
+    };
+    return (
+      <div className="w-full h-full overflow-y-auto thin-scroll bg-tone-rail px-3 py-3 space-y-3" data-testid="file-tree">
+        <input ref={picker} type="file" multiple className="hidden" data-testid="file-tree-upload-input" onChange={(e) => { upload(Array.from(e.target.files || []), uploadDir.current); e.target.value = ""; uploadDir.current = ""; }} />
+        <div className="grid grid-cols-4 gap-2">
+          <button data-testid="file-tree-new-dir-btn" onClick={() => setOp({ kind: "new-dir", parent: here })} className={tile}><FolderPlus className="w-5 h-5 text-brand-300" /> Pasta</button>
+          <button data-testid="file-tree-new-file-btn" onClick={() => setOp({ kind: "new-file", parent: here })} className={tile}><FilePlus2 className="w-5 h-5 text-brand-300" /> Arquivo</button>
+          <button data-testid="file-tree-upload-btn" onClick={() => pickUpload(here)} disabled={uploading} className={tile}>
+            {uploading ? <Loader2 className="w-5 h-5 animate-spin text-brand-300" /> : <Upload className="w-5 h-5 text-brand-300" />} Importar
+          </button>
+          <button data-testid="file-tree-zip-btn" onClick={() => download({ name: here.split("/").pop() || activeProject!.name, path: here, type: "dir" })} className={tile}><Download className="w-5 h-5 text-brand-300" /> Zip</button>
+        </div>
+        {!here && pinned.length > 0 && (
+          <div className="space-y-2" data-testid="file-tree-pinned">
+            {pinned.map((n) => card(n, true))}
+            <p className="px-1 text-xs text-fg-subtle">A Emma consulta estes em toda resposta.</p>
+          </div>
+        )}
+        <div className="flex items-center gap-1 min-w-0 overflow-x-auto thin-scroll text-sm" data-testid="file-tree-crumbs">
+          <button onClick={() => go("")} className={`h-10 px-2 rounded-lg whitespace-nowrap ${here ? "text-fg-muted" : "font-semibold text-fg"}`}>{activeProject?.name}</button>
+          {crumbs.map((name, i) => (
+            <span key={i} className="flex items-center gap-1 shrink-0">
+              <span className="text-fg-faint">/</span>
+              <button onClick={() => go(crumbs.slice(0, i + 1).join("/"))} className={`h-10 px-2 rounded-lg whitespace-nowrap ${i === crumbs.length - 1 ? "font-semibold text-fg" : "text-fg-muted"}`}>{name}</button>
+            </span>
+          ))}
+          <button data-testid="file-tree-refresh-btn" onClick={load} aria-label="Atualizar" className="ml-auto shrink-0 w-10 h-10 grid place-items-center text-fg-subtle"><RefreshCw className="w-4 h-4" /></button>
+        </div>
+        <div className="space-y-2">
+          {list.filter((n) => here || !isPinned.has(n.path)).map((n) => card(n))}
+          {!list.length && <p className="px-1 py-6 text-center text-sm text-fg-subtle">{here ? "Pasta vazia." : "Nenhum arquivo ainda. Peça para a Emma criar o primeiro."}</p>}
+        </div>
+        {op && activeProject && (
+          <OpDialog op={op} dirs={allDirs(nodes)} onClose={() => setOp(null)} onDone={(from, to) => { setOp(null); afterChange(from, to); }} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`${full || fill ? "w-full h-full" : "w-56 shrink-0 border-r border-line"} bg-tone-rail flex flex-col`} data-testid="file-tree">

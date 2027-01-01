@@ -1,10 +1,15 @@
+import json
+import logging
 import re
+from contextlib import aclosing
 from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlparse
 
+import anthropic
 from fastapi import HTTPException
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, Omit
 
+import claude_api
 from core import Provider, db, get_settings, oid
 from netguard import assert_public_url
 from provider_options import kind_of, request_extras
@@ -113,9 +118,9 @@ def why_failed(e: Exception) -> str:
     status = getattr(e, "status_code", None)
     if "parsing tool call" in text or "parse tool call" in text:
         return "bad_call"
-    if isinstance(e, (APIConnectionError, APITimeoutError)) or status in (408, 409, 425, 429, 500, 502, 503, 504):
+    if isinstance(e, (APIConnectionError, APITimeoutError, anthropic.APIConnectionError)) or status in (408, 409, 425, 429, 500, 502, 503, 504, 529):
         return "transient"
-    if isinstance(e, APIStatusError) and status in (400, 404, 422, 501) and any(k in text for k in ("tool", "function")):
+    if isinstance(e, (APIStatusError, anthropic.APIStatusError)) and status in (400, 404, 422, 501) and any(k in text for k in ("tool", "function")):
         return "unsupported"
     return "other"
 
@@ -211,7 +216,50 @@ async def resolve(task: str) -> tuple[Provider, str]:
     return p, target.model or (p.models[0] if p.models else "")
 
 
-async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens: Optional[int] = None) -> AsyncIterator[str]:
+def native_claude(p: Provider, model: str) -> bool:
+    """Claude at Anthropic's own address: its own API (claude_api.py). The ones before 4.7 stay in the
+    compatible layer, where the sampling the user set still counts."""
+    return kind_of(p.preset, p.base_url) == "claude" and (claude_version(model) or (0, 0)) >= (4, 7)
+
+
+async def _claude(p: Provider, model: str, messages: list[dict], tools: Optional[list[dict]], max_tokens: Optional[int], effort: str) -> AsyncIterator[tuple[str, object]]:
+    """The turn in Anthropic's API. Raises Layer when it refuses the request itself before writing
+    anything: the compatible layer still may take it."""
+    url = base_url(p.base_url)
+    assert_public_url(url)
+    try:
+        extra = json.loads(p.extra_json) if p.extra_json else {}
+    except json.JSONDecodeError:
+        extra = {}
+    extra = {k: v for k, v in extra.items() if k not in SAMPLERS} if isinstance(extra, dict) else {}
+    limit = max_tokens + 4000 if max_tokens else None  # she thinks before answering, and the thinking counts
+    wrote = False
+    try:
+        async with aclosing(claude_api.turn(url, clean_key(p.api_key), model, messages, tools, limit, (p.options or {}).get("effort") or effort, extra)) as it:
+            async for got in it:
+                wrote = True
+                yield got
+    except anthropic.APIStatusError as e:
+        if wrote or e.status_code not in (400, 404, 422) or "credit balance" in str(e).lower():
+            raise
+        logging.getLogger("claude").warning("Anthropic's own API refused the request (%s); using the compatible layer", error_detail(e))
+        raise Layer from e
+
+
+class Layer(Exception):
+    """Anthropic's own API didn't take the request: try its OpenAI-compatible layer."""
+
+
+async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens: Optional[int] = None, effort: str = "medium") -> AsyncIterator[str]:
+    if native_claude(p, model):
+        try:
+            async with aclosing(_claude(p, model, messages, None, max_tokens, effort)) as it:
+                async for kind, piece in it:
+                    if kind == "text":
+                        yield piece
+            return
+        except Layer:
+            pass
     c = client_for(p)
     got = False
     try:
@@ -240,10 +288,18 @@ def _calls(slots: dict) -> list[dict]:
     return [{"id": s["id"], "name": s["name"], "arguments": s["args"]} for _, s in sorted(slots.items()) if s["name"]]
 
 
-async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list[dict], max_tokens: Optional[int] = None) -> AsyncIterator[tuple[str, object]]:
-    """One model turn with native tools: yields ("text", piece) while it writes and, at the end,
-    ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
+async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list[dict], max_tokens: Optional[int] = None, effort: str = "medium") -> AsyncIterator[tuple[str, object]]:
+    """One model turn with native tools: yields ("text", piece) while it writes, ("calling", {name, path})
+    when it starts a call and, at the end, ("calls", [{id, name, arguments}]) if it asked for tools. Errors before any output propagate,
     so the caller can fall back to the text protocol (endpoints/models without tool support)."""
+    if native_claude(p, model):
+        try:
+            async with aclosing(_claude(p, model, messages, tools, max_tokens, effort)) as it:
+                async for got in it:
+                    yield got
+            return
+        except Layer:
+            pass
     c = client_for(p)
     stream = await create(c, p, model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
     slots: dict = {}
@@ -265,8 +321,12 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
                 if tc.function:
                     if tc.function.name and not s["name"]:
                         s["name"] = tc.function.name
+                        yield "calling", {"name": s["name"], "path": ""}
                     if tc.function.arguments:
                         s["args"] += tc.function.arguments
+                        if not s.get("path") and (path := claude_api.path_in(s["args"])):
+                            s["path"] = path
+                            yield "calling", {"name": s["name"], "path": path}
     finally:
         await stream.close()  # the reader may stop early (a tool call in the text): close it here, not in the GC
     if slots:
@@ -274,6 +334,12 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
 
 
 async def complete(p: Provider, model: str, messages: list[dict]) -> str:
+    if native_claude(p, model):
+        try:
+            async with aclosing(_claude(p, model, messages, None, None, "medium")) as it:
+                return "".join([piece async for kind, piece in it if kind == "text"])
+        except Layer:
+            pass
     resp = await create(client_for(p), p, model, messages=messages, **await call_args(p, model))
     return resp.choices[0].message.content or ""
 
