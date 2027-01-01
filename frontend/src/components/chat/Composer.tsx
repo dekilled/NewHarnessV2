@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { MODES } from "@/lib/modes";
 import { useLook } from "@/lib/modeLook";
 import { Ic } from "@/components/mobile/Ic";
+import { NavGrip } from "@/components/mobile/NavGrip";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
@@ -260,6 +261,8 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
     const mic = canTalk && (rec.state !== "idle" || (!text.trim() && !images.length && !imageMode));
     const item = "gap-3 min-h-[46px] text-[15px] focus:bg-surface-raised";
     return (
+      <>
+      <NavGrip />
       <div className="lm-cp" data-testid="composer-slim">
         {fileChip}
         {pending}
@@ -287,6 +290,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
         </div>
         {skillSheets}
       </div>
+      </>
     );
   }
 

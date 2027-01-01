@@ -7,6 +7,7 @@ import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/context/AuthContext";
 import { IN_ANDROID_APP, NativeAction, runNativeAction } from "@/lib/nativeApp";
 import { useInstallPrompt } from "@/lib/pwa";
+import { navAtStart, useKeyboard, useNavHidden, useNavWay } from "@/lib/navBar";
 import { ModeSwitcher, useFluidState, useSwitchItems } from "@/components/shell/ModeSwitcher";
 import { projectColor } from "@/components/sidebar/ProjectsTab";
 import { MemorySection } from "@/components/sidebar/MemorySection";
@@ -164,6 +165,18 @@ export const MobileShell = () => {
   const voice = () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`);
   useBackCloses(area !== "chat", () => (sub ? setSub("") : area === "projects" && inside ? setInside(false) : go("chat")));
 
+  // In a conversation the bar leaves by the grip or by the keyboard, as he chose (lib/navBar).
+  const navWay = useNavWay();
+  const dragged = useNavHidden();
+  const keyboard = useKeyboard();
+  const opened = useRef<{ talking: boolean; sid: string | null; pid: string | null }>({ talking: false, sid: null, pid: null });
+  useEffect(() => {
+    // Each conversation that opens starts as he set it; the first message giving the new one its id isn't an opening.
+    const was = opened.current;
+    opened.current = { talking, sid: activeSessionId, pid };
+    if (talking && (!was.talking || was.pid !== pid || (was.sid && was.sid !== activeSessionId))) navAtStart();
+  }, [talking, activeSessionId, pid]);
+  const away = talking && (navWay === "grip" ? dragged : keyboard);
   const fluidState = useFluidState(false);
   const switchItems = useSwitchItems(false);
   const switchRow = talking && !fluidState.on && switchItems.length > 1;
@@ -210,7 +223,7 @@ export const MobileShell = () => {
             )}
           </>
         )}
-        <nav className="lm-nav" data-testid="mobile-tab-bar">
+        <nav className={`lm-nav ${away ? "off" : ""}`} data-testid="mobile-tab-bar" aria-hidden={away}>
           {AREAS.map(([k, label, icon]) => (
             <button key={k} className={area === k ? "on" : ""} onClick={() => go(k)} data-testid={`mobile-tab-${k}`} aria-current={area === k ? "page" : undefined}>
               <Ic n={icon} />{label}

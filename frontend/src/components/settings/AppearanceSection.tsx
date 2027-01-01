@@ -4,10 +4,42 @@ import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTheme } from "@/context/ThemeContext";
 import { Switch } from "@/components/ui/switch";
+import { setNavWay, setStartHidden, useNavWay, useStartHidden, type NavWay } from "@/lib/navBar";
 import { setFluid, setPen, useFluid, usePen } from "@/lib/fluid";
 import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
+
+const NAV_WAYS: { key: NavWay; label: string; hint: string }[] = [
+  { key: "grip", label: "No puxador", hint: "Um puxador em cima da caixa de mensagem: arraste para baixo para esconder e para cima para mostrar." },
+  { key: "keyboard", label: "Com o teclado", hint: "Ela some quando o teclado abre e volta quando ele fecha." },
+];
+/** Phone: how the bottom bar leaves a conversation (lib/navBar). One or the other. */
+const NavBarWay = () => {
+  const way = useNavWay();
+  const start = useStartHidden();
+  return (
+    <div className="rounded-xl border border-line bg-tone-panel/70 p-4" data-testid="nav-way">
+      <div className="text-sm text-fg-strong">Esconder a barra de baixo</div>
+      <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Esconder a barra de baixo">
+        {NAV_WAYS.map((w) => (
+          <button key={w.key} type="button" role="radio" aria-checked={way === w.key} onClick={() => setNavWay(w.key)} data-testid={`nav-way-${w.key}`}
+            className={`min-h-[44px] rounded-lg border text-sm ${way === w.key ? "border-brand-500 bg-brand-500/15 text-fg-strong" : "border-line text-fg-muted"}`}>{w.label}</button>
+        ))}
+      </div>
+      <p className="text-xs text-fg-muted mt-2.5">No celular, dentro de uma conversa. {NAV_WAYS.find((w) => w.key === way)!.hint}</p>
+      {way === "grip" && (
+        <label className="mt-3 pt-3 border-t border-line flex items-center gap-3 cursor-pointer">
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm text-fg-strong">Barra oculta sempre em um novo chat</span>
+            <span className="block text-xs text-fg-muted mt-0.5">Cada conversa já abre com a barra escondida. Puxe para cima para mostrar.</span>
+          </span>
+          <Switch checked={start} onCheckedChange={setStartHidden} data-testid="nav-start-hidden" />
+        </label>
+      )}
+    </div>
+  );
+};
 
 /** Fluid conversation (lib/fluid): one chat, the action picked from what the user writes. */
 const FluidToggle = () => {
@@ -185,6 +217,7 @@ export const AppearanceSection = () => {
       </div>
 
       <FluidToggle />
+      <NavBarWay />
       <PenToggle />
 
       <PreviewMock t={draft} />

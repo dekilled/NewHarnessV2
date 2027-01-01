@@ -14,6 +14,13 @@
 .lm-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 14px; overscroll-behavior: contain; scrollbar-width: none; }
 .lm-body::-webkit-scrollbar { display: none; }
 .lm-nav { display: flex; border-top: 1px solid var(--lm-line0); background: var(--lm-nav); padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px)); flex: none; }
+.lm-nav { max-height: 120px; overflow: hidden; transition: max-height .2s ease, padding .2s ease, opacity .15s, visibility 0s; }
+.lm-nav.off { max-height: 0; padding-top: 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-top-width: 0; opacity: 0; visibility: hidden; transition: max-height .2s ease, padding .2s ease, opacity .15s, visibility 0s .2s; }
+.lm-grip { display: grid; place-items: center; position: relative; width: 132px; height: 22px; margin: 0 auto; touch-action: none; user-select: none; }
+.lm-grip::before { content: ""; position: absolute; inset: -12px 0 -2px; }
+.lm-grip i { width: 40px; height: 5px; border-radius: 3px; background: var(--lm-line2); transition: width .2s, background .2s; }
+.lm-grip[aria-pressed="true"] i { width: 56px; background: var(--lm-vio); }
+@media (prefers-reduced-motion: reduce) { .lm-nav, .lm-nav.off, .lm-grip i { transition: none; } }
 .lm-nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; color: var(--lm-faint); min-height: 50px; justify-content: center; position: relative; }
 .lm-nav button svg { width: 22px; height: 22px; }
 .lm-nav .on { color: var(--lm-vio); font-weight: 600; }
