@@ -4,7 +4,7 @@ import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { ArtifactTile, ArtifactViewer, keyOf } from "@/components/common/ArtifactCard";
-import { EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
+import { BUSY, EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
 import { Folha } from "@/components/common/Folha";
 import { Reading, isProse } from "@/components/common/Reading";
 import { AskAction, AskTool, SeeChange } from "@/components/chat/AskCard";
@@ -234,7 +234,7 @@ export const EmmaPanel = ({ project, state, tab, setTab, waiting, again, onClose
     <div className="lm-ov" role="dialog" aria-label="Painel da Emma" data-testid="emma-panel">
       <header className="lm-head">
         <button className="lm-ib" onClick={onClose} aria-label="Fechar" data-testid="panel-close"><Ic n="x" /></button>
-        <div className="lm-who"><EmmaAvatar size={112} state={state} /><b style={{ fontSize: 20, marginTop: 5 }}>Emma</b><span className="lm-st">{EMMA_LABEL[state]}</span></div>
+        <div className="lm-who"><EmmaAvatar size={112} state={state} /><b style={{ fontSize: 20, marginTop: 5 }}>Emma</b><span className="lm-st" data-busy={BUSY.has(state)}>{EMMA_LABEL[state]}</span></div>
         <button className="lm-ib" onClick={() => (settings?.emma_photo ? setPhoto(true) : pick.current?.click())} aria-label="Trocar foto" data-testid="panel-photo"><Ic n="lapis" /></button>
         <input ref={pick} type="file" accept="image/*" onChange={picked} className="hidden" />
       </header>

@@ -14,7 +14,7 @@ import { SkillsSection } from "@/components/sidebar/SkillsSection";
 import { MemorySection } from "@/components/sidebar/MemorySection";
 import { ChatView } from "@/components/chat/ChatView";
 import { onOpenFile } from "@/components/chat/ReadFiles";
-import { EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
+import { BUSY, EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
 import { ProfileButton } from "@/components/shell/ProfileButton";
 import { api } from "@/lib/api";
 import { useBackCloses } from "@/lib/backCloses";
@@ -217,7 +217,7 @@ export const MobileShell = () => {
               <button className="lm-who" onClick={openPanel} aria-label="Abrir o painel da Emma" data-testid="open-panel">
                 <EmmaAvatar size={66} state={state} />
                 <b data-testid="mobile-project-name">{activeProject ? <><i className="lm-pd" style={{ "--pc": projectColor(activeProject.id) } as React.CSSProperties} /><span>{activeProject.name}</span></> : "Emma"}</b>
-                <span className="lm-st" data-testid="emma-state">{EMMA_LABEL[state]}</span>
+                <span className="lm-st" data-testid="emma-state" data-busy={BUSY.has(state)}>{EMMA_LABEL[state]}</span>
                 {title0 && <span className="lm-talk" data-testid="chat-session-title">{title0}</span>}
               </button>
               {nsfw && <ProfileButton className="w-11 h-11 -mr-2 mt-px" />}

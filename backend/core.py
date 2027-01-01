@@ -148,6 +148,7 @@ class ToolsConfig(BaseModel):
     protocol: str = "auto"  # auto (native tool calls, text protocol if the endpoint refuses) | native | text
     max_steps: int = 30  # tool rounds of one answer inside a project
     max_cost: float = 2.0  # dollars one answer may cost while she works with tools (spend.py); 0: no limit
+    app_hours: float = 1  # how long an app she left running stays up; 0: until he stops it (processes.py)
     permissions: dict[str, str] = {}  # tool name -> auto | ask | off (missing = the tool's default)
 
 

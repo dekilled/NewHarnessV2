@@ -56,7 +56,7 @@ export const SandboxSection = () => {
       })}
       <ToolsPanel full={settings?.sandbox_profile === "full"} />
       <ToolsDiagnostics />
-      <p className="text-xs text-fg-subtle leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Observar: CPU 10s, memória 512MB, sem escrita. Dupla: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, 1h). Observação: neste host a rede não é isolada por namespace — o perfil Observar não a usa porque só permite comandos de leitura.</p>
+      <p className="text-xs text-fg-subtle leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Observar: CPU 10s, memória 512MB, sem escrita. Dupla: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, pelo tempo escolhido acima). Observação: neste host a rede não é isolada por namespace — o perfil Observar não a usa porque só permite comandos de leitura.</p>
     </div>
   );
 };
@@ -139,6 +139,13 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
         <input type="number" min={0} max={500} step={0.5} defaultValue={cfg.max_cost ?? 2} data-testid="tools-max-cost"
           onBlur={(e) => { const n = Number(e.target.value); if (e.target.value !== "" && n >= 0 && n <= 500) { if (n !== cfg.max_cost) save({ max_cost: n }); } else e.target.value = String(cfg.max_cost ?? 2); }}
           className="w-20 rounded-md border border-line bg-surface-sunken px-2 py-1.5 text-sm text-fg text-right" />
+      </label>
+      <label className="flex items-center gap-3 text-xs text-fg-muted">
+        <span className="flex-1">Quanto tempo um app que ela deixou rodando fica ligado. No celular, mais tempo gasta mais bateria.</span>
+        <select value={String(cfg.app_hours ?? 1)} onChange={(e) => save({ app_hours: Number(e.target.value) })} data-testid="tools-app-hours"
+          className="w-36 rounded-md border border-line bg-surface-sunken px-2 py-1.5 text-sm text-fg">
+          {[[1, "1 hora"], [4, "4 horas"], [12, "12 horas"], [24, "1 dia"], [0, "Até eu parar"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
       </label>
       {GROUPS.map((g) => {
         const list = tools.filter((t) => (g.where as readonly string[]).includes(t.where));

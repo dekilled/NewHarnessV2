@@ -16,12 +16,11 @@ from typing import Optional
 import httpx
 
 import preview_tap
-from core import in_background, now_iso
+from core import get_settings, in_background, now_iso
 from workspace_runtime import build_limits, check_command, kill_tree, preexec, safe_path, sandbox_env
 
 PORTS = range(4100, 4200)
 MAX_RUNNING = 3
-MAX_LIFETIME = 3600
 ERROR_RE = re.compile(r"(error|exception|traceback|failed|EADDRINUSE|cannot find module|module not found)", re.I)
 # Dev servers announce where they listen ("Local:   http://localhost:5173/"); ANSI colors may split the text.
 LISTEN_RE = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{4,5})")
@@ -181,10 +180,14 @@ def _shut(ap: AppProcess):
 
 
 async def _watchdog(ap: AppProcess):
-    await asyncio.sleep(MAX_LIFETIME)
-    if ap.status == "running":
-        ap.log("[harness] tempo máximo de execução atingido (1h) — encerrando", "sys")
-        await stop(ap.id)
+    """Stops it after the time he set (Ajustes → Sandbox), read again each time: a change reaches what is already up."""
+    while ap.status in ("starting", "running"):
+        hours = (await get_settings()).tools.app_hours
+        left = hours * 3600 - (time.monotonic() - ap.started_mono) if hours else 60
+        if left <= 0:
+            ap.log(f"[harness] ficou ligado por {hours:g} h, o tempo que você definiu em Ajustes → Sandbox: encerrando", "sys")
+            return await stop(ap.id)
+        await asyncio.sleep(min(60, left))
 
 
 async def start(project_id: str, folder: str, command: str, profile: str, kind: str = "app", sub: str = "", port: int = 0) -> tuple[Optional[AppProcess], str]:

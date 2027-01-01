@@ -288,7 +288,7 @@ const lookVars = (t: Theme) => {
   const accent = mine ? { vio: rgbHex(mix(mine, 255, 0.25)), vio2: rgbHex(mix(mine, 0, 0.15)), send: rgbHex(mine) } : { vio: "#a78bfa", vio2: "#7c3aed", send: "#8b7cf6" };
   const open = second ? mix(second, 0, 0.15) : hexRgb(accent.vio2);
   const roles = {
-    "on-vio2": on(hexRgb(accent.vio2)), "on-send": mine ? on(mine) : "#ffffff", open: rgbHex(open), "on-open": on(open), ter: third ? rgbHex(third) : accent.vio,
+    two: second ? rgbHex(second) : "#22d3ee", "on-vio2": on(hexRgb(accent.vio2)), "on-send": mine ? on(mine) : "#ffffff", open: rgbHex(open), "on-open": on(open), ter: third ? rgbHex(third) : accent.vio,
     big: mine ? deep(mine) : "linear-gradient(150deg,#6d28d9,#341070)", big2: second ? deep(second) : "linear-gradient(150deg,#0e7490,#083b4c)",
     ...(title && { title: rgbHex(title) }),
   };

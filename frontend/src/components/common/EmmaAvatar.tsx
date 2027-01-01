@@ -10,6 +10,9 @@ export const EMMA_LABEL: Record<EmmaState, string> = {
   waiting: "esperando você", done: "concluiu", error: "deu erro",
 };
 
+/** She is in the middle of something: the words under her photo take the theme's second color. */
+export const BUSY = new Set<EmmaState>(["thinking", "working", "writing", "listening", "speaking"]);
+
 // Nothing moves while nobody can see it (screen off, app in the background): index.css pauses the frames.
 const mark = () => document.documentElement.toggleAttribute("data-hidden", document.hidden);
 document.addEventListener("visibilitychange", mark);
