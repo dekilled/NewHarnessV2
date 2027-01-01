@@ -189,6 +189,10 @@ Ele pediu um app Android a partir do Chat. Ela construiu, mas gravou na pasta do
 
 Conferido: `git_test.py` com GitHub e modelo simulados, do projeto vazio ao APK; a suíte inteira sem falha nova; os 89 testes de modos; checagem de tipos e build da interface; telas em Chromium no tamanho do celular. Não testado: o GitHub real com o token dele, o modelo real, o aparelho, e a instalação de outro APK (`AppUpdater.kt`, que aqui não compila).
 
+### A chave de assinatura não se perde (01/01/2027)
+
+Ele confirmou no aparelho, com a 118: a Emma criou o repositório, a chave e mandou gerar o build. A chave fica em dois lugares: no GitHub, que não mostra o valor e continua lá se o LUMNA sair, e no LUMNA, em Configurações → GitHub, que some na desinstalação. O backup levava a chave trancada com o segredo da instalação, ilegível em outra. Agora o backup aceita uma senha dele, e com ela todas as chaves voltam em qualquer instalação. Senha errada não muda nada. Conferido em `backup_keys_test.py`, com duas instalações separadas.
+
 ## Para depois da Fase 6
 
 - Pedido dele: a conversa do Chat que vira projeto tem de ir para o modo projeto, com um layout melhor. Hoje continua em "Chat livre".

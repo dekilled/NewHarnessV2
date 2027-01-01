@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { DatabaseBackup, Download, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -15,6 +16,8 @@ const Group = ({ title, children }: { title: string; children: React.ReactNode }
 
 export const BackupSection = () => {
   const [files, setFiles] = useState(true);
+  const [lock, setLock] = useState("");    // locks the keys in the file
+  const [unlock, setUnlock] = useState(""); // opens them on the way back
   const [exporting, setExporting] = useState(false);
   const [pending, setPending] = useState<File | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -24,7 +27,7 @@ export const BackupSection = () => {
   const doExport = async () => {
     setExporting(true);
     try {
-      const { data } = await api.get("/backup/download-token", { params: { files } });
+      const { data } = await api.post("/backup/download-token", { files, password: lock });
       const d = new Date(), two = (n: number) => String(n).padStart(2, "0");
       startDownload(data.url, `lumna-backup-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.zip`);
       toast.success("Gerando o backup… o download começa em instantes");
@@ -42,13 +45,14 @@ export const BackupSection = () => {
     try {
       const form = new FormData();
       form.append("file", pending);
+      form.append("password", unlock);
       const { data } = await api.post("/backup/restore", form, {
         timeout: 0,
         onUploadProgress: (e) => e.total && setProgress(Math.round((e.loaded / e.total) * 100)),
       });
       const n = data.collections?.messages ?? 0;
       toast.success(`Backup restaurado: ${n} mensagens${data.files ? `, ${data.files} arquivos de projeto` : ""}.`);
-      if (data.keys_lost) toast.warning(`${data.keys_lost} chave(s) de API vieram de outro aparelho e precisam ser digitadas de novo (Providers / Imagens / Voz / Embeddings).`, { duration: 10000 });
+      if (data.keys_lost) toast.warning(`${data.keys_lost} chave(s) vieram de outra instalação e não abriram. Restaure de novo com a senha das chaves, se o backup tiver uma, ou digite-as de novo.`, { duration: 10000 });
       setTimeout(() => window.location.assign("/"), 1800);
     } catch (e) {
       toast.error(errMsg(e));
@@ -68,14 +72,19 @@ export const BackupSection = () => {
       <Group title="Exportar">
         <ul className="text-xs text-fg-muted list-disc pl-5 space-y-0.5">
           <li>Conversas, anexos, projetos, memórias, skills, providers e configurações</li>
-          <li>Chaves de API vão cifradas: só voltam neste aparelho; em outro, digite-as de novo</li>
+          <li>Com uma senha sua, as chaves voltam em qualquer aparelho: as de API, a do GitHub e a que assina os apps da Emma</li>
+          <li>Sem senha, elas só abrem nesta instalação e se perdem se o LUMNA for desinstalado</li>
           <li>Não inclui o login (sua senha continua a do aparelho onde restaurar)</li>
         </ul>
         <label className="flex items-center gap-3 text-sm text-fg">
           <Switch data-testid="backup-files-switch" checked={files} onCheckedChange={(v: boolean) => setFiles(v)} />
           Incluir os arquivos dos projetos <span className="text-xs text-fg-subtle">(sem node_modules, .git, build…)</span>
         </label>
-        <Button data-testid="backup-export-btn" onClick={doExport} disabled={exporting} className="bg-brand-500 hover:bg-brand-400 text-white">
+        <label className="block space-y-1.5 text-sm text-fg">
+          <span>Senha para as chaves <span className="text-xs text-fg-subtle">(8 letras ou mais; guarde bem, não dá para recuperar)</span></span>
+          <Input data-testid="backup-lock" type="password" autoComplete="new-password" value={lock} onChange={(e) => setLock(e.target.value)} />
+        </label>
+        <Button data-testid="backup-export-btn" onClick={doExport} disabled={exporting || (lock.length > 0 && lock.length < 8)} className="bg-brand-500 hover:bg-brand-400 text-white">
           {exporting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Download className="w-4 h-4 mr-1.5" />} Baixar backup (.zip)
         </Button>
       </Group>
@@ -85,6 +94,10 @@ export const BackupSection = () => {
           Substitui as conversas, projetos, memórias, skills e configurações deste aparelho pelas do backup. Antes, uma cópia do estado
           atual é guardada automaticamente.
         </p>
+        <label className="block space-y-1.5 text-sm text-fg">
+          <span>Senha das chaves <span className="text-xs text-fg-subtle">(se o backup foi feito com uma)</span></span>
+          <Input data-testid="backup-unlock" type="password" autoComplete="off" value={unlock} onChange={(e) => setUnlock(e.target.value)} />
+        </label>
         <input ref={picker} type="file" accept=".zip,application/zip" className="hidden" data-testid="backup-restore-input"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setPending(f); }} />
         <Button data-testid="backup-restore-btn" variant="outline" onClick={() => picker.current?.click()} disabled={restoring} className="border-line-strong text-fg">

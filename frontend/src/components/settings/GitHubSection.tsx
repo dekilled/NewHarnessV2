@@ -83,7 +83,7 @@ export const GitHubSection = () => {
       {secrets.length > 0 && (
         <section className="space-y-2 pt-2" data-testid="github-secrets">
           <h3 className="text-sm font-semibold text-fg">Segredos que a Emma criou</h3>
-          <p className="text-xs text-fg-subtle">Guarde a chave de assinatura: sem ela, uma versão nova do app não instala por cima da antiga. A Emma não vê esses valores.</p>
+          <p className="text-xs text-fg-subtle">Guarde a chave de assinatura: sem ela, uma versão nova do app não instala por cima da antiga. Faça também um backup com senha em Configurações → Backup. A Emma não vê esses valores.</p>
           {secrets.map((s) => (
             <div key={s.id} className="rounded-lg border border-line px-3 py-2 text-[12.5px]">
               <div className="flex items-center gap-2">
