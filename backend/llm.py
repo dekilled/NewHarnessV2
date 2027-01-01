@@ -306,8 +306,8 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
                 async for got in it:
                     yield got
             return
-        except Layer:
-            pass
+        except Layer:  # (no pictures in a tool's result there)
+            messages = [{**m, "content": m["content"][0]["text"]} if m["role"] == "tool" and isinstance(m["content"], list) else m for m in messages]
     c = client_for(p)
     stream = await create(c, p, model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
     slots: dict = {}

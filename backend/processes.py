@@ -3,6 +3,7 @@
 kind: "app" (what the preview shows, one per project), "api" (the server behind it) or "task" (an install).
 An app has a door of its own (preview_tap.py): the preview goes through it, and what the page shows or breaks lands here."""
 import asyncio
+import json
 import os
 import re
 import signal
@@ -41,6 +42,8 @@ class AppProcess:
         self.broke = 0            # how many of them were errors
         self.news = asyncio.Event()
         self.opened = False       # some page already opened it
+        self.looking: Optional[list[str]] = None  # Emma is about to open it: what to tap before looking
+        self.photo: Optional[str] = None  # the picture of that opening ("": it couldn't be taken)
         self.hers = False         # Emma started it (app_tools.py)
         self.project_id, self.folder, self.command, self.port, self.profile = project_id, folder, command, port, profile
         self.status = "starting"
@@ -75,6 +78,15 @@ class AppProcess:
             if not self.logs[-1]["error"]:
                 self.logs[-1]["error"] = True
                 self.errors += 1
+        self.news.set()
+
+    def for_her(self) -> str:
+        """What the page's script does when it is Emma who opens it: taps, then a picture. Only for that opening."""
+        taps, self.looking = self.looking, None
+        return f"var hers={'true' if taps is not None else 'false'},taps={json.dumps(taps or [])};"
+
+    def pictured(self, url: str):
+        self.photo = url if re.fullmatch(r"data:image/jpeg;base64,[A-Za-z0-9+/=]+", url) else ""
         self.news.set()
 
     def failed(self, line: str):

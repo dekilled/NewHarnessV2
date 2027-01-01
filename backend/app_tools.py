@@ -14,6 +14,7 @@ import json
 import os
 import re
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -32,6 +33,7 @@ from tools import Ask, Outcome, Tool
 NAMES = ("run_app", "app_health", "app_logs", "stop_app")
 STATIC = "python3 -m http.server {PORT} --bind 127.0.0.1"
 START = 150     # seconds for a dev server to answer (a phone takes its time)
+PHOTO = 6.0     # and for its picture to arrive
 OPEN = float(os.environ.get("HARNESS_OPEN_WAIT", "20"))  # seconds for a page to open once the server answers
 SETTLE = 0.7    # what breaks right after opening still counts
 FOLDERS = ("frontend", "client", "web", "app", "site", "www", "public", "docs")
@@ -42,6 +44,7 @@ RELOADS = re.compile(r"\b(?:vite|next|nuxt|astro|remix|craco|react-scripts|webpa
 RULES = """O APP RODANDO: run_app sobe o app do projeto, abre a tela de verdade e conta o que apareceu e o que quebrou nela.
 - Mudou algo que aparece na tela? Abra com run_app antes de entregar. Se quebrou, leia o erro (app_logs mostra o resto), conserte e confira de novo com app_health. Entregue quando abrir sem erro; o botão de abrir o app vai sozinho com a sua resposta, não escreva endereço nem porta.
 - Só diga que o app abriu ou está rodando depois de um run_app ou app_health que deu certo, e depois da última mudança. Abrir sem erro não prova teste.
+- Quando vier a foto da tela, olhe como ele vai olhar: está bonito, tem cara própria, sobra vazio, algo desalinhado? Veja as outras telas com "tocar". Não diga que viu uma tela que não abriu.
 - Se o app tem um servidor por trás, suba os dois: run_app com "papel": "servidor" para o de trás e run_app normal para a tela."""
 
 
@@ -137,14 +140,17 @@ async def _fetch(ap: pm.AppProcess, path: str) -> tuple[str, list[str]]:
         return title, bad
 
 
-async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "") -> tuple[bool, str, dict]:
+async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "", taps: Optional[list] = None) -> tuple[bool, str, dict]:
     """Opens the app and tells how it went: (right, text for her, {seen, title, errors, mark})."""
     path = path.strip().lstrip("/")
     h = await pm.health(ap)
     if not h["ok"]:
         return False, f"O app não abriu: {h['detail']}.", {"seen": False, "errors": [h["detail"]], "mark": ap.told}
     mark, opened = ap.told, None
+    taps = [str(x).strip()[:80] for x in (taps if isinstance(taps, list) else [taps] if taps else []) if str(x).strip()][:5]
+    ap.photo = None
     if show:
+        ap.looking = taps
         show({"app": ap.public(), "path": path})  # his screen opens it, out of sight (AppEye.tsx)
     end = time.monotonic() + OPEN
     while show and ap.view_port and not opened and (left := end - time.monotonic()) > 0 and ap.status == "running":
@@ -155,6 +161,11 @@ async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "") -> t
                 await asyncio.wait_for(ap.news.wait(), left)
             except asyncio.TimeoutError:
                 break
+    end = time.monotonic() + PHOTO
+    while opened and ap.photo is None and (left := end - time.monotonic()) > 0 and ap.status == "running":
+        ap.news.clear()
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(ap.news.wait(), left)
     await asyncio.sleep(SETTLE)
     notes = ap.page_errors(mark)
     bad = [x for x in notes if broken(x)]
@@ -164,7 +175,7 @@ async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "") -> t
         blank = not text and not opened.get("things")
         if blank:
             bad.append({"text": "a tela ficou em branco"})
-        head = f"A tela abriu{' EM BRANCO' if blank else ''} em /{path}. Título: {opened['title'] or '(sem título)'}." + (f"\nO que está escrito nela:\n{text[:900]}" if text else "")
+        head = f"A tela abriu{' EM BRANCO' if blank else ''} em /{path}{f' (depois de tocar em {chr(44).join(taps)})' if taps else ''}. Título: {opened['title'] or '(sem título)'}." + (f"\nO que está escrito nela:\n{text[:900]}" if text else "")
         if opened.get("wide", 0) > opened.get("width", 0) + 4:
             lines.append(f"- a página é mais larga que a tela ({opened['wide']} px em {opened['width']} px): sobra para o lado")
     else:
@@ -179,8 +190,11 @@ async def look(ap: pm.AppProcess, show: Optional[Callable], path: str = "") -> t
     if ap.status != "running":
         bad.append({"text": "o app parou logo depois de abrir"})
         lines.append("- o app parou logo depois de abrir")
+    if opened and opened.get("raw"):
+        head += "\nVISUAL, medido na tela:\n" + "\n".join(f"- {x}" for x in opened["raw"])
     told = ("\nO QUE QUEBROU OU AVISOU:\n" + "\n".join(lines)) if lines else "\nNenhum erro na tela." if opened else ""
-    return not bad, head + told, {"seen": bool(opened), "title": opened["title"] if opened else "", "errors": [x["text"][:300] for x in bad][:5], "mark": ap.told}
+    return not bad, head + told, {"seen": bool(opened), "title": opened["title"] if opened else "", "errors": [x["text"][:300] for x in bad][:5], "mark": ap.told,
+                                     "raw": (opened.get("raw") or []) if opened else []}
 
 
 def bridge(ap: pm.AppProcess) -> str:
@@ -261,7 +275,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
         run = {"command": name + (f" (em {ap.sub})" if ap.sub else ""), "kinds": ["app"], "ok": ok, "exit": ap.exit_code, "ms": ms, "changed": False, "output": out[-3000:],
                "app": {"id": ap.id, "project_id": project.id, "kind": ap.kind, **page}}
         return Outcome(text, f"{doing} · {how} · {shell_tools.seconds(ms)}", untrusted=True, status="ok" if ok else "error", run=run,
-                       same="" if ok else f"app:{shell_tools._same(' '.join(errors) or out[-500:])}")
+                       image=ap.photo or "", same="" if ok else f"app:{shell_tools._same(' '.join(errors) or out[-500:])}")
 
     async def run_app(args: dict) -> Outcome:
         got = prepare(args)
@@ -298,7 +312,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             ok = bool(h["status"]) and (h["status"] < 500)
             return receipt(ap, ok, took(), out, {"seen": False, "errors": [] if ok else [h["detail"]], "mark": ap.told},
                            f"O servidor de trás {'está respondendo na porta ' + str(ap.port) if ok else 'não respondeu: ' + h['detail']}.\n\n{shell_tools.condense(out)}", "Subiu o servidor")
-        ok, text, page = await look(ap, tell, str(args.get("caminho") or ""))
+        ok, text, page = await look(ap, tell, str(args.get("caminho") or ""), args.get("tocar"))
         text += bridge(ap)
         out = await asyncio.to_thread(shell_tools.clean, folder, tail(ap))
         return receipt(ap, ok, took(), text + "\n\n" + out, page, text + ("" if ok else f"\n\nÚltimas linhas do servidor:\n{shell_tools.condense(out)}"), "Abriu o app")
@@ -317,7 +331,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
         if isinstance(ap, Outcome):
             return ap
         began = time.monotonic()
-        ok, text, page = await look(ap, shell_tools.PROGRESS.get(), str(args.get("caminho") or ""))
+        ok, text, page = await look(ap, shell_tools.PROGRESS.get(), str(args.get("caminho") or ""), args.get("tocar"))
         text += bridge(ap)
         return receipt(ap, ok, int((time.monotonic() - began) * 1000), text, page, text, "Conferiu o app")
 
@@ -340,7 +354,8 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
     async def free(args: dict, outside: bool) -> None:
         return None
 
-    page = {"caminho": {"type": "string", "description": "A página a abrir, ex.: /produtos (sem ele: a inicial)"}}
+    page = {"caminho": {"type": "string", "description": "A página a abrir, ex.: /produtos (sem ele: a inicial)"},
+            "tocar": {"type": "array", "items": {"type": "string"}, "description": "Para ver outra tela do app: o que tocar antes de olhar, em ordem, pelo texto do botão ou seletor CSS. Ex.: [\"Nova receita\"]"}}
     return [
         Tool("run_app", "Abrir o app do projeto", "Sobe o app do projeto, espera responder, abre a tela e devolve o que apareceu e os erros dela. Sem \"comando\", descobre sozinho (script dev ou start, ou o index.html). Serve também para mostrar como uma tela vai ficar: um index.html simples aberto aqui, em vez de desenhar com traços no texto.",
              {"type": "object", "properties": {"comando": {"type": "string", "description": "Só se precisar de um diferente; use {PORT} no lugar da porta. Ex.: python3 app.py"},
@@ -371,6 +386,23 @@ def prompt(project: Project) -> str:
     elif cmd:
         lines.append(f"- Como este projeto sobe: {cmd}{f' (pasta {sub})' if sub else ''}. run_app sem argumentos já faz isso.")
     return "\n".join(lines)
+
+
+POLISH = "A tela funciona, mas saiu crua."
+ABOUT_LOOKS = re.compile(r"\b(?:visual|bonit\w*|fei[oa]s?|interface|layout|design|aparencia|aparência|capricho\w*|estilo)\b", re.I)
+
+
+def crude(project: Project, done: list[dict], trail: list[dict], request: str) -> str:
+    """Screens made in this answer that opened well and still look unfinished (measured on the page): she goes back to them, once."""
+    mine = [d for d in done if d["project_id"] == project.id and d["type"] == "edit" and not d.get("generated") and SCREEN.search(d["path"])]
+    if not mine or not (any(not d["base_hash"] for d in mine) or ABOUT_LOOKS.search(request)):
+        return ""
+    seen = next((a for t in reversed(trail) if t["status"] == "ok" and (a := (t.get("run") or {}).get("app")) and a["project_id"] == project.id and a.get("seen")), None)
+    if not seen or len(seen.get("raw") or []) < 3:
+        return ""
+    return ("[Conferência do app; não é mensagem do usuário] " + POLISH + " Medido nela:\n" + "\n".join(f"- {x}" for x in seen["raw"])
+            + "\nRefaça o visual de verdade, em todas as telas e não só nesta: estrutura, hierarquia, ícones, profundidade, tela vazia e resposta ao toque, com a cara do assunto. "
+            "Depois abra de novo, veja também as outras telas com \"tocar\" e escreva a resposta de novo, sem comentar esta conferência. Só deixe como está se ele pediu simples assim.")
 
 
 def owes(project: Project, done: list[dict], trail: list[dict]) -> str:

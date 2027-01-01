@@ -36,7 +36,7 @@ import refusals
 from duo import Duo
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Provider, Session, Skill, audit, db, get_project, get_settings, now_iso, oid
-from llm import error_detail, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
+from llm import error_detail, native_claude, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
 import story
 from destructive import command_level
@@ -351,7 +351,8 @@ def _as_text(msgs: list[dict], family: str) -> list[dict]:
                     args = {}
                 out.append({"role": "assistant", "content": lumna_tools.call_text(c["function"]["name"], args, family)})
         elif mm.get("role") == "tool":
-            out.append({"role": "user", "content": f"<<<RESULTADO>>>\n{mm['content']}\n<<<FIM>>>\n(Resultado da ferramenta, executada pelo app.)"})
+            said = mm["content"] if isinstance(mm["content"], str) else mm["content"][0]["text"]
+            out.append({"role": "user", "content": f"<<<RESULTADO>>>\n{said}\n<<<FIM>>>\n(Resultado da ferramenta, executada pelo app.)"})
         else:
             out.append(mm)
     return out
@@ -758,6 +759,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         meter = (spend.METER.get() if duo else None) or spend.Meter()  # what this answer costs
         spend.METER.set(meter)
         caught: list[str] = []  # what the app sent back to her before he saw it
+        polished = False  # she was sent back to a screen that came out crude
         opened_late = 0  # times she was told to open the app before delivering
 
         async def gap() -> str:
@@ -949,6 +951,14 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                             yield sse({"type": "rewrite", "content": lead})
                         acc["text"], hold["on"], hold["text"] = lead, True, ""
                         continue
+                    if not problem and can_run and not polished and tool_list and rnd < max_rounds and not body.voice and (owes := next((x for p in ([project] if project else desk.used) if (x := app_tools.crude(p, file_done, trail, body.content))), "")):
+                        polished = True
+                        trace["rounds"][-1]["check"] = "tela crua"
+                        msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
+                        if not hold["on"]:
+                            yield sse({"type": "rewrite", "content": lead})
+                        acc["text"], hold["on"], hold["text"] = lead, True, ""
+                        continue
                     if filled and re.fullmatch(r"\W*ok\W*", acc["round"], re.I):
                         acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])].rstrip()
                         yield sse({"type": "rewrite", "content": acc["text"]})
@@ -1105,6 +1115,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                                                                     "Responda numa frase curta, com sua personalidade, confirmando o que aconteceu "
                                                                     "(ou explicando o problema). Não chame essa ferramenta de novo.)"})
                     elif native_round and not written:
+                        if o.image and native_claude(provider, model):  # she sees the screen she made
+                            result = [{"type": "text", "text": result}, {"type": "image_url", "image_url": {"url": o.image}}]
                         msgs.append({"role": "tool", "tool_call_id": c.id, "content": result})
                     else:
                         msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'

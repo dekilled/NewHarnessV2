@@ -224,6 +224,7 @@ export interface AppProcess {
   profile: string;
   uptime_s: number | null;
   kind?: "app" | "api" | "task";
+  folder?: string;
   /** The app's door, which hears what breaks in its page (backend preview_tap.py). */
   view_port?: number | null;
   page_errors?: string[];

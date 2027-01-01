@@ -15,9 +15,10 @@ from contextlib import suppress
 HERE = "/__lumna/"
 MAX_HTML = 5_000_000
 MAX_TOLD = 20_000
+MAX_PHOTO = 1_500_000
 
 EYE = r"""(function(){
-if(window.__lumnaEye)return;window.__lumnaEye=1;
+if(window.__lumnaEye)return;window.__lumnaEye=1;var hers=false,taps=[];
 var me=document.currentScript,to=me&&me.src?me.src.replace(/olho\.js.*$/,'recado'):'/__lumna/recado',sent=0;
 function text(v){try{if(v instanceof Error)return (v.stack&&v.stack.indexOf(v.message)>=0?v.stack:v.name+': '+v.message+'\n'+(v.stack||''));return typeof v==='object'?JSON.stringify(v):String(v)}catch(e){return String(v)}}
 function tell(o){if(sent++>60)return;o.at=location.pathname+location.hash;var b=JSON.stringify(o).slice(0,8000);
@@ -29,8 +30,36 @@ addEventListener('unhandledrejection',function(e){tell({kind:'error',text:'prome
 var old=console.error;console.error=function(){try{tell({kind:'console',text:[].map.call(arguments,text).join(' ').slice(0,3000)})}catch(e){}return old.apply(console,arguments)};
 function look(kind){var b=document.body,o=document.querySelector('vite-error-overlay'),t=b?(b.innerText||'').trim():'';
 if(o&&o.shadowRoot)tell({kind:'error',text:'erro de compilação: '+((o.shadowRoot.querySelector('.message')||o.shadowRoot).textContent||'').trim().slice(0,2000)});
-tell({kind:kind,title:document.title,text:t.replace(/\s+\n/g,'\n').slice(0,1500),things:b?b.querySelectorAll('img,svg,canvas,video,input,button,a,iframe').length:0,width:innerWidth,wide:document.documentElement.scrollWidth})}
-function ready(){setTimeout(function(){look('open')},900)}
+tell({kind:kind,raw:crude(),title:document.title,text:t.replace(/\s+\n/g,'\n').slice(0,1500),things:b?b.querySelectorAll('img,svg,canvas,video,input,button,a,iframe').length:0,width:innerWidth,wide:document.documentElement.scrollWidth})}
+function seen(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'&&r.top<innerHeight&&r.bottom>0}
+/* What makes a screen look unfinished, measured and not guessed. */
+function crude(){var out=[];try{var b=document.body,all=[].filter.call(b.querySelectorAll('*'),seen).slice(0,1500);if(all.length<4||document.querySelector('canvas'))return out;
+var deep=0,pic=0,low=0,wide=0,move=0,tap=0,grip=0;all.concat([b,document.documentElement]).forEach(function(e){var s=getComputedStyle(e),t=e.tagName.toLowerCase(),r=e.getBoundingClientRect();
+if(s.boxShadow!=='none'||/gradient/.test(s.backgroundImage)||(s.backdropFilter||'none')!=='none')deep++;if(t==='svg'||t==='img'||t==='video'||/url\(/.test(s.backgroundImage)||/icon|symbol/i.test(s.fontFamily))pic++;
+if(e!==b&&e!==document.documentElement&&(pic&&(t==='svg'||t==='img')||[].some.call(e.childNodes,function(n){return n.nodeType===3&&n.data.trim()})||/^(input|textarea|select|button)$/.test(t)))low=Math.max(low,Math.min(r.bottom,innerHeight));
+if(t==='button'||t==='a'||e.getAttribute('role')==='button'){tap++;if(r.width>innerWidth*.8)wide++;if(parseFloat(s.transitionDuration)>0||s.animationName!=='none')move++}
+if(t==='textarea'&&s.resize!=='none'&&innerWidth<600)grip++});
+if(!pic)out.push('nenhum ícone, desenho ou imagem');if(!deep)out.push('tudo chapado: nenhuma sombra, degradê ou camada');if(wide>1)out.push(wide+' botões de largura inteira empilhados');
+if(tap&&!move)out.push('nenhum botão responde ao toque com transição');if(grip)out.push('campo de texto com a alça de redimensionar do navegador');if(low<innerHeight*.6)out.push('mais de um terço da tela vazio embaixo ('+Math.round(100-100*low/innerHeight)+'%)');
+if(/^\s*("?(times|arial|helvetica|roboto|segoe)[^,]*"?|serif|sans-serif|system-ui|-apple-system)/i.test(getComputedStyle(b).fontFamily)&&!all.some(function(e){return /^H[1-3]$/.test(e.tagName)&&getComputedStyle(e).fontFamily!==getComputedStyle(b).fontFamily}))out.push('a letra padrão do sistema em tudo, também nos títulos')}catch(e){}return out}
+/* A picture of the page, for her to see it: the page itself drawn inside an SVG, with its styles and images within. */
+function data(u){return fetch(u).then(function(r){return r.blob()}).then(function(b){return new Promise(function(ok){var f=new FileReader();f.onload=function(){ok(f.result)};f.onerror=function(){ok('')};b.size<2e6?f.readAsDataURL(b):ok('')})}).catch(function(){return ''})}
+function photo(){var W=innerWidth,H=Math.min(Math.max(innerHeight,document.documentElement.scrollHeight),innerHeight*1.8),d=document.documentElement,c=d.cloneNode(true),from=d.querySelectorAll('*'),to=c.querySelectorAll('*'),jobs=[],css='';
+[].forEach.call(from,function(e,i){var k=to[i],t=e.tagName.toLowerCase();if(t==='input'){if(e.type==='checkbox'||e.type==='radio'){e.checked?k.setAttribute('checked',''):k.removeAttribute('checked')}else if(e.type!=='password')k.setAttribute('value',e.value)}
+if(t==='textarea')k.textContent=e.value;if(t==='img'&&e.currentSrc){k.removeAttribute('srcset');k.removeAttribute('loading');jobs.push(data(e.currentSrc).then(function(u){k.setAttribute('src',u)}))}
+if(t==='canvas'){try{var g=document.createElement('img');g.src=e.toDataURL();g.setAttribute('style',(e.getAttribute('style')||'')+';width:'+e.clientWidth+'px;height:'+e.clientHeight+'px');k.parentNode.replaceChild(g,k)}catch(x){}}});
+[].forEach.call(c.querySelectorAll('script,link,style,noscript,iframe,video,audio'),function(e){e.remove()});
+[].forEach.call(document.styleSheets,function(s){try{var base=s.href||location.href;css+=[].map.call(s.cssRules,function(r){return r.cssText}).join('\n').replace(/url\("?([^")]+)"?\)/g,function(a,u){return /^(data:|#)/.test(u)?a:'url("'+new URL(u,base).href+'")'})+'\n'}catch(e){}});
+var urls=(css.match(/url\("(?!data:|#)[^"]+"\)/g)||[]).filter(function(u,i,a){return a.indexOf(u)===i}).slice(0,12);urls.forEach(function(u){jobs.push(data(u.slice(5,-2)).then(function(x){css=css.split(u).join(x?'url("'+x+'")':'none')}))});
+return Promise.all(jobs).then(function(){var st=document.createElement('style');st.textContent=css+'\n*,*::before,*::after{animation-delay:-30s!important;animation-play-state:paused!important;transition:none!important}';(c.querySelector('head')||c).appendChild(st);
+c.setAttribute('xmlns','http://www.w3.org/1999/xhtml');var x=new XMLSerializer().serializeToString(c).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,''),im=new Image();
+return new Promise(function(ok,no){im.onload=ok;im.onerror=no;im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'"><foreignObject width="100%" height="100%">'+x+'</foreignObject></svg>')}).then(function(){
+var z=Math.min(1.5,900/W,1400/H),v=document.createElement('canvas'),g;v.width=W*z;v.height=H*z;g=v.getContext('2d');[['#fff'],[getComputedStyle(document.body).backgroundColor],[getComputedStyle(d).backgroundColor]].forEach(function(q){g.fillStyle=q[0];g.fillRect(0,0,v.width,v.height)});g.drawImage(im,0,0,v.width,v.height);return v.toDataURL('image/jpeg',.8)})})}
+function touch(what){var w=what.toLowerCase(),e=null;try{e=document.querySelector(what)}catch(x){}
+if(!e)e=[].filter.call(document.querySelectorAll('button,a,[role=button],[role=tab],summary,label,li,input[type=submit]'),seen).filter(function(x){return ((x.getAttribute('aria-label')||'')+' '+(x.innerText||x.value||'')).toLowerCase().indexOf(w)>=0})[0];
+if(!e){tell({kind:'console',text:'não achei na tela o que tocar: '+what});return}e.click()}
+function ready(){var i=0;(function step(){setTimeout(function(){if(i<taps.length){touch(taps[i++]);return step()}
+look('open');if(hers)photo().then(function(u){return fetch(to.replace(/recado$/,'foto'),{method:'POST',body:u,mode:'no-cors'})}).catch(function(){return fetch(to.replace(/recado$/,'foto'),{method:'POST',body:'',mode:'no-cors'})}).catch(function(){})},i?600:900)})()}
 if(document.readyState==='complete')ready();else addEventListener('load',ready);
 })();"""
 
@@ -51,6 +80,8 @@ def told(body: bytes) -> dict | None:
     if not isinstance(v, dict) or v.get("kind") not in ("open", "error", "console", "file"):
         return None
     keep = {k: str(v.get(k) or "")[:3000] for k in ("kind", "text", "where", "title", "at")}
+    if isinstance(v.get("raw"), list):
+        keep["raw"] = [str(x)[:120] for x in v["raw"][:8]]
     return {**keep, **{k: int(v[k]) for k in ("things", "width", "wide") if isinstance(v.get(k), (int, float))}}
 
 
@@ -106,8 +137,13 @@ async def serve(app, port: int) -> asyncio.Server:
             method, target, _ = (first.split(" ") + ["", ""])[:3]
             if target.startswith(HERE):
                 if target.startswith(HERE + "olho.js"):
-                    js = EYE.encode()
+                    js = EYE.replace("var hers=false,taps=[];", app.for_her(), 1).encode()
                     writer.write(_raw("HTTP/1.1 200 OK", [("Content-Type", "application/javascript; charset=utf-8"), ("Cache-Control", "no-store"), ("Content-Length", str(len(js))), ("Connection", "close")]) + js)
+                elif target.startswith(HERE + "foto"):
+                    size = int(_get(headers, "content-length") or 0)
+                    if method == "POST" and size <= MAX_PHOTO:
+                        app.pictured((await asyncio.wait_for(reader.readexactly(size), 15)).decode("latin-1") if size else "")
+                    writer.write(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
                 else:
                     size = min(int(_get(headers, "content-length") or 0), MAX_TOLD)
                     note = told(await asyncio.wait_for(reader.readexactly(size), 10)) if method == "POST" and size else None

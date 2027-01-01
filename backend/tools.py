@@ -47,6 +47,7 @@ class Outcome:
     untrusted: bool = False     # came from outside: later "act" tools need the user's OK
     status: str = "ok"          # ok | error | denied
     run: Optional[dict] = None  # a command's receipt (shell_tools.py): what it proves, how it ended, its output
+    image: str = ""             # a picture for her to look at, as a data URL (only where the model sees it in a tool's result)
     same: str = ""              # how it failed, when the arguments alone don't tell ("the same error three times")
 
 

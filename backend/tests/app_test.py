@@ -55,6 +55,7 @@ def eye(*openings):
                 pages.append(WEB.get(f"{base}/{ev['path']}").text)
                 for n in notes:
                     WEB.post(f"{base}/__lumna/recado", data=json.dumps(n))
+                WEB.post(f"{base}/__lumna/foto", data="")
             threading.Thread(target=open_it).start()
     on.pages = pages
     return on
@@ -238,3 +239,34 @@ def test_the_screens_inside_an_android_project(client, site):
     p, on = site({f"{at}/index.html": page, f"{at}/s.css": FILES["s.css"], "android/build.gradle": "// gradle\n", "README.md": "# Receitas\n"}), eye([OPEN])
     m, asked, evs, sid = work(client, p, "abre o app pra eu ver", [("run_app", {}), "O app abriu sem erro."], on=on)
     assert not asked and m["content"] == "O app abriu sem erro." and "<header>Loja</header>" in on.pages[0] and m["app"]
+
+
+RAW = ["nenhum ícone, desenho ou imagem", "tudo chapado: nenhuma sombra, degradê ou camada", "2 botões de largura inteira empilhados"]
+page = lambda name: ("write_file", {"caminho": name, "conteudo": "<!doctype html><title>Receitas</title><h1>Receitas</h1>\n"})  # noqa: E731
+
+
+def test_a_crude_screen_goes_back_once(client, site):
+    p, on = site(FILES), eye([{**OPEN, "raw": RAW}], [{**OPEN, "raw": RAW}])
+    done = "Criei a tela de receitas e ela abriu sem erro."
+    m, _, _, _ = work(client, p, "cria uma tela de receitas", [page("receitas.html"), ("run_app", {}), done, color("red", "navy"), ("app_health", {}), done], on=on)
+    sent = [str(b["messages"][-1]["content"]) for b in Model.seen]
+    assert sum("saiu crua" in x for x in sent) == 1 and "largura inteira" in result(2) and m["content"] == done
+
+
+def test_a_small_change_does_not_ask_for_a_new_look(client, site):
+    p, on = site(FILES), eye([{**OPEN, "raw": RAW}])
+    done = "Troquei a cor para azul, e o app abriu sem erro."
+    m, _, _, _ = work(client, p, "deixa a cor do site azul", [color("red", "blue"), ("run_app", {}), done], on=on)
+    assert not any("saiu crua" in str(b["messages"][-1]["content"]) for b in Model.seen) and m["content"] == done
+
+
+def test_the_picture_and_the_taps_are_only_for_her():
+    import processes as pm
+    ap = pm.AppProcess("p", "f", "c", 1, "full")
+    assert "hers=false" in ap.for_her()  # he opened it
+    ap.looking = ['Nova "receita"']
+    assert ap.for_her() == 'var hers=true,taps=["Nova \\"receita\\""];' and "hers=false" in ap.for_her()
+    ap.pictured("data:image/jpeg;base64,AAAA")
+    assert ap.photo
+    ap.pictured("https://fora.example/x.jpg")
+    assert ap.photo == ""

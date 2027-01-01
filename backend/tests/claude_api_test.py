@@ -144,3 +144,11 @@ def test_a_note_between_steps_is_shown_and_a_refusal_is_told(api):
     answers += [(200, sse([("thinking", "Achei o erro, vou trocar."), ("tool_use", ("t8", "write_file", ARGS))])), (200, sse([], "refusal"))]
     assert turn(p, START)[0] == ("text", "Achei o erro, vou trocar.")
     assert "filtro de segurança" in turn(p, START)[0][1]
+
+
+def test_a_picture_goes_inside_the_tools_result():
+    call = {"id": "a1", "type": "function", "function": {"name": "write_file", "arguments": "{}"}}
+    shown = [{"type": "text", "text": "A tela abriu."}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
+    _, _, out, _ = claude_api.convert([{"role": "user", "content": "oi"}, {"role": "assistant", "content": None, "tool_calls": [call]}, {"role": "tool", "tool_call_id": "a1", "content": shown}], TOOLS)
+    got = out[-1]["content"][0]
+    assert got["type"] == "tool_result" and [b["type"] for b in got["content"]] == ["text", "image"] and got["content"][1]["source"]["media_type"] == "image/jpeg"
