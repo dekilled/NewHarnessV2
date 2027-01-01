@@ -646,7 +646,18 @@ async def chat(sid: str, body: ChatIn):
         # An answer that should come from something done is only shown once the app checked it, so a false
         # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
         hold = {"on": facts("", "", []).hands or truth.asks_device(body.content), "text": ""}
-        sent_back, failed = 0, {}
+        sent_back, failed, filled = 0, {}, False
+
+        async def gap() -> str:
+            """What the files still miss of what he told (story.py), for the projects of this answer."""
+            if observe or not (agent or desk) or truth.talk_here(body.content):
+                return ""
+            told = [m["content"] for m in history if m["role"] == "user"]
+            for p in [project] if project else desk.used:
+                wrote = list(dict.fromkeys(d["path"] for d in file_done if d["project_id"] == p.id and d["type"] == "edit"))
+                if (project or wrote) and (owes := story.gap(p.folder, (await modes.mode_of(p.id)).template, body.content, told, wrote)):
+                    return owes
+            return ""
         problem = None
 
         def show(piece: str) -> Optional[str]:
@@ -776,6 +787,17 @@ async def chat(sid: str, body: ChatIn):
                                         "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
                 if not calls:
                     problem = truth.check(now := facts(acc["text"], acc["round"], trail))
+                    if not problem and not filled and rnd < max_rounds and (owes := await gap()):
+                        # True, but the files stayed poorer than what he told (story.py): she goes on from here, once.
+                        filled = True
+                        trace["rounds"][-1]["check"] = "arquivos ralos"
+                        if hold["on"] and (held := release()):
+                            yield sse({"type": "delta", "content": held})
+                        msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
+                        continue
+                    if filled and re.fullmatch(r"\W*ok\W*", acc["round"], re.I):
+                        acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])].rstrip()
+                        yield sse({"type": "rewrite", "content": acc["text"]})
                     if not problem or sent_back >= truth.CHANCES:
                         break
                     # Back to her: what she wrote in this answer leaves the screen and is written again.

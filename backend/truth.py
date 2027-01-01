@@ -116,6 +116,10 @@ def only_talk(request: str, w: list[str]) -> bool:
     return _has(request, HERE) or _has(request, TALK_ANY) or f in TALK_FIRST or (f in LOOK and not _starts(w, ASK) and not _is(w, ASK_WORD))
 
 
+def talk_here(request: str) -> bool:
+    return _has(request, HERE)
+
+
 ART = _set("o a os as um uma uns umas esse essa esses essas isso aquele aquela mais meu minha no na lá aí aqui logo")
 NOT_VERB = _set("essa esse ela ele para pra sobre hoje ainda nessa nesse toda todo acha sabe lembra olha imagina que de e a uma minha nossa adora parece "
                 "história historia cena tela página onde quase gente agora cada")

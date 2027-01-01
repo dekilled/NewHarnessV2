@@ -21,6 +21,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+import story
 import workspace_runtime as wr
 from core import Action, Project, audit, db, get_project, now_iso, oid
 from llm import complete, resolve
@@ -141,7 +142,14 @@ STORY_FOCUS = (
     "- Antes de escrever ou opinar sobre uma cena, use o contexto do projeto: o que já aconteceu, quem sabe o quê, como "
     "cada personagem fala. Aponte contradições com o que já está escrito.\n"
     "- Proponha, não decida: ofereça caminhos e pergunte quando a escolha for do autor. Escreva no estilo que ele já usa.\n"
-    "- Quando a história muda (capítulo novo), as fichas e a linha do tempo acompanham.")
+    "- Quando a história muda (capítulo novo), as fichas e a linha do tempo acompanham.\n"
+    "- Estes arquivos são material para escrever depois, não formulário. Cada seção leva parágrafos concretos (quem, onde, por quê, quanto "
+    "custa, o que isso muda na história), nunca uma linha solta, e nada de \"a definir\" onde ele já disse algo.\n"
+    "- O que ele conta ou decide é canon: registre na mesma resposta, desenvolvido, com as palavras e a intenção dele. O que é ideia "
+    "sua, para preencher um buraco, vai em \"Propostas (ainda não são canon)\" até ele aprovar.\n"
+    "- Ficha de personagem: quem é, aparência, passado, o que quer e o que teme, jeito de falar (com um exemplo de fala), relações, "
+    "segredos, arco. Lugar: como é, o que se ouve e se cheira, quem vive ali, o que já aconteceu, para que serve na trama.\n"
+    "- Comece cada arquivo com uma linha `> Status:` dizendo o que já está decidido e o que falta.")
 STUDY_FOCUS = (
     "Você continua sendo a Emma, com o seu jeito de sempre; neste projeto o seu foco é ENSINAR o usuário no assunto que "
     "ele escolheu.\n"
@@ -159,6 +167,16 @@ IDEAS_FOCUS = (
 # The focus a template had before, as it was shipped: a stored copy still equal to one of them was
 # never edited, so it follows the new text (refresh_templates).
 OLD_FOCUS = {
+    "historia": [(
+    "Você é a parceira de escrita do usuário, numa história que é DELE.\n"
+    "- A história vive em arquivos Markdown do projeto: `historia/guia.md` (o jeito da história, do autor: tom, "
+    "narração, estilo, limites, fórmula), `historia/bible.md` (premissa e regras do mundo), "
+    "`historia/personagens/<nome>.md`, `historia/lugares/<nome>.md`, `historia/capitulos/NN-titulo.md` e "
+    "`historia/linha-do-tempo.md`.\n"
+    "- Antes de escrever ou opinar sobre uma cena, use o contexto do projeto: o que já aconteceu, quem sabe o quê, como "
+    "cada personagem fala. Aponte contradições com o que já está escrito.\n"
+    "- Proponha, não decida: ofereça caminhos e pergunte quando a escolha for do autor. Escreva no estilo que ele já usa.\n"
+    "- Quando a história muda (capítulo novo), as fichas e a linha do tempo acompanham.")],
     "aprendizado": [(
         "Você é a professora particular do usuário no assunto que ele escolheu.\n"
         "- Descubra o que ele já sabe e o objetivo; monte uma trilha curta em `aprendizado/trilha.md` e marque o progresso.\n"
@@ -790,6 +808,8 @@ async def set_project_mode(project_id: str, key: str) -> str:
     if key not in {m.key for m in await all_modes()}:
         raise HTTPException(400, "Modo desconhecido")
     await db.projects.update_one({"_id": oid(project_id)}, {"$set": {"mode": key}})
+    if (d := await db.projects.find_one({"_id": oid(project_id)})):
+        story.start(d["folder"], (await mode_of(project_id)).template)
     return key
 
 

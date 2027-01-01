@@ -229,7 +229,7 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
                  "todas": {"type": "boolean", "description": "true para trocar todas as vezes em que o trecho aparece"}},
               "required": ["caminho", "trecho", "novo"]}, edit_file, risk="act"),
         Tool("write_file", "Escrever arquivo", "Cria um arquivo, ou reescreve inteiro um que já existe (as pastas são criadas sozinhas). Para mudar só uma parte, use edit_file.",
-             {"type": "object", "properties": {"caminho": path_prop, "conteudo": {"type": "string", "description": "O conteúdo COMPLETO e final do arquivo"}},
+             {"type": "object", "properties": {"caminho": path_prop, "conteudo": {"type": "string", "description": "O conteúdo COMPLETO e desenvolvido do arquivo, nunca um resumo ou um esqueleto no lugar dele"}},
               "required": ["caminho", "conteudo"]}, write_file, risk="act"),
         Tool("delete_file", "Apagar arquivo", "Apaga um arquivo do projeto (o usuário confirma antes).",
              {"type": "object", "properties": {"caminho": path_prop}, "required": ["caminho"]}, delete_file, risk="act", default="ask"),

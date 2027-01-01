@@ -156,3 +156,55 @@ def test_spoken_or_plain_chat_has_no_mode_to_switch(client, two):
     talk(client, None, "muda o preço da loja", ["Pelo Chat escrito eu faço."], voice=True)
     system = Model.seen[0]["messages"][0]["content"]
     assert "sugira mudar para o modo" not in system
+
+
+# ---------- story files: a full start, and what he told goes into them ----------
+IDEA = ("A história é da Aiko, uma ladra de memórias que vive numa cidade flutuante chamada Kharah. Ela rouba lembranças para pagar a dívida do irmão, "
+        "até roubar a memória de um crime do próprio governador. A magia custa anos de vida de quem usa.")
+BODY = "Aiko rouba lembranças nos mercados suspensos de Kharah porque herdou a dívida do irmão, e cada roubo lhe custa um pedaço do que ela mesma lembra."
+
+
+@pytest.fixture()
+def tale(client):
+    t = client.post(f"{API}/modes/templates/historia")
+    key = next(m["key"] for m in client.get(f"{API}/modes").json()["modes"] if m["template"] == "historia")
+    p = client.post(f"{API}/projects", json={"name": "Kharah", "folder": f"h-{uuid.uuid4().hex[:6]}", "mode": key}).json()
+    yield p
+    client.delete(f"{API}/projects/{p['id']}")
+
+
+def test_a_story_starts_with_full_files_and_keeps_his(client, tale):
+    bible = disk(tale, "historia/bible.md")
+    assert all(x in bible for x in ("Tom e voz narrativa", "Facções e instituições", "Lugares principais", "ainda não são canon")) and disk(tale, "historia/linha-do-tempo.md")
+    folder = f"h-{uuid.uuid4().hex[:6]}"
+    os.makedirs(os.path.join(ROOT, folder, "historia"))
+    with open(os.path.join(ROOT, folder, "historia", "bible.md"), "w") as f:
+        f.write("# A minha\n")
+    p = client.post(f"{API}/projects", json={"name": "Velha", "folder": folder, "mode": tale["mode"]}).json()
+    assert disk(p, "historia/bible.md") == "# A minha\n" and disk(p, "historia/linha-do-tempo.md") is None
+    client.delete(f"{API}/projects/{p['id']}")
+
+
+def full(*names):
+    return "# Bíblia\n\n" + "\n\n".join(f"## {n}\n\n{BODY}" for n in names) + "\n"
+
+
+def test_the_idea_he_tells_goes_to_the_files(client, tale):
+    whole = full("Premissa", "Conflito", "O mundo", "Regras")
+    m, screens, _ = talk(client, tale, IDEA, ["Adorei a Aiko, que premissa boa.", ("read_file", {"caminho": "historia/bible.md"}), write("historia/bible.md", whole), "Registrei isso na bíblia."], fluid=True)
+    assert "foi para os arquivos" in Model.seen[1]["messages"][-1]["content"] and disk(tale, "historia/bible.md") == whole
+    assert m["content"].startswith("Adorei a Aiko") and m["content"].endswith("Registrei isso na bíblia.") and not m["check"]
+
+
+def test_a_poor_file_is_developed(client, tale):
+    poor = "# Aiko\n\n## Quem é\nUma ladra.\n\n## Passado\n_A definir._\n\n## Medos\n_A definir._\n"
+    m, _, _ = talk(client, tale, IDEA + " Cria a ficha dela.", [write("historia/personagens/aiko.md", poor), "Criei a ficha da Aiko.", write("historia/personagens/aiko.md", full("Quem é", "Passado", "Medos")), "Deixei a ficha completa."], fluid=True)
+    assert "Passado, Medos" in Model.seen[2]["messages"][-1]["content"] and "definir" not in disk(tale, "historia/personagens/aiko.md") and not m["check"]
+
+
+def test_talk_in_a_story_is_left_alone(client, tale):
+    m, _, _ = talk(client, tale, "tô cansado hoje", ["Descansa um pouco."], fluid=True)
+    assert len(Model.seen) == 1 and m["content"] == "Descansa um pouco."
+    long = "hoje o trabalho foi puxado demais, o chefe pediu relatório em cima da hora, peguei chuva na volta e ainda esqueci a chave de casa, tive que esperar o vizinho chegar"
+    m, _, _ = talk(client, tale, long, ["Que dia, hein. Vem cá.", "OK."], fluid=True)
+    assert m["content"] == "Que dia, hein. Vem cá." and len(Model.seen) == 2

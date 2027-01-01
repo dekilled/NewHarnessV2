@@ -107,3 +107,14 @@ Conferido: `desk_test.py` com modelo simulado, os 89 testes de modos, a suíte i
 Ainda não: o painel do "Oi Emma" não mexe em arquivos, e no Chat não há terminal (Fase 3) nem as memórias e a busca por conteúdo do projeto em uso.
 
 **O LUMNA como projeto:** clonar pelo app vira um projeto comum, que ela lê e edita sem tocar no app instalado. Com uma cópia local do repositório, procurar, ler, editar e ver o Git funcionou. Commit e push esperam aprovação e vão para o ramo em que o clone está. Falta: rodar testes e build (Fase 3) e ela criar o próprio ramo. Mudança lá só chega ao celular num APK novo.
+
+## Arquivos para ler, e cheios (01/01/2027)
+
+Pedido do Eric, comparando o `bible.md` da Dupla com o do Lumna Emma. Nenhum dos dois apps tinha modelo de arquivo: o modelo de IA escrevia os dois, e no Lumna Emma as instruções cobravam desenvolvimento.
+
+- **Leitura:** `.md` abre formatado, em Literata, com Editar ao lado (celular e PC).
+- **Começo:** projeto do tipo História nasce com `historia/bible.md` e `historia/linha-do-tempo.md`, cada seção explicando o que vai nela. Se a pasta `historia/` já tem algum `.md`, nada é criado nem trocado.
+- **Conferência por código (`story.gap`):** quando ele contou bastante e o arquivo que ela gravou ficou quase só com "a definir" ou uma linha por seção, o app devolve uma vez, dizendo quais seções. O mesmo se ele conta a história e nada vai para os arquivos.
+- **Canon:** o que ele diz é registrado; ideia dela fica em "Propostas (ainda não são canon)".
+
+Conferido com modelo simulado e na tela do celular simulada. Não testado: quanto um modelo real desenvolve.
