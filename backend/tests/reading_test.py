@@ -51,7 +51,7 @@ class Model(BaseHTTPRequestHandler):
 def client():
     os.makedirs(ROOT, exist_ok=True)
     env = {**os.environ, "SQLITE_PATH": f"{TMP}/h.db", "WORKSPACE_ROOT": ROOT, "JWT_SECRET": "a" * 64, "SECRETS_KEY": "b" * 64, "ADMIN_EMAIL": "t@t.app", "ADMIN_PASSWORD": "teste-123",
-           "CORS_ORIGINS": BASE_URL, "ALLOW_PRIVATE_URLS": "true", "SANDBOX_DROP_PRIVILEGES": "false", "HARNESS_PORT": str(PORT)}
+           "CORS_ORIGINS": BASE_URL, "ALLOW_PRIVATE_URLS": "true", "SANDBOX_DROP_PRIVILEGES": "false", "HARNESS_PORT": str(PORT), "HARNESS_OPEN_WAIT": "3"}
     with open(f"{TMP}/log", "w") as log:
         app = subprocess.Popen([sys.executable, "-m", "uvicorn", "server:app", "--port", str(PORT)], cwd=os.path.join(os.path.dirname(__file__), ".."), env=env, stdout=log, stderr=log)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Model)

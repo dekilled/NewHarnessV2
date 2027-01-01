@@ -146,6 +146,7 @@ class ToolsConfig(BaseModel):
     """Lumna's tools in the Full sandbox profile (see tools.py)."""
     protocol: str = "auto"  # auto (native tool calls, text protocol if the endpoint refuses) | native | text
     max_steps: int = 30  # tool rounds of one answer inside a project
+    max_cost: float = 2.0  # dollars one answer may cost while she works with tools (spend.py); 0: no limit
     permissions: dict[str, str] = {}  # tool name -> auto | ask | off (missing = the tool's default)
 
 
@@ -240,6 +241,8 @@ class Message(BaseDocument):
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
     tools_offered: list[str] = []  # tools the model had for this answer
+    proofs: Optional[dict] = None  # what she claimed and the receipt of each (truth.ledger): {claims, open, caught, spent}
+    app: Optional[dict] = None  # the app she opened and that works: the button "Abrir o app" ({id, project_id, command, folder})
     check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)

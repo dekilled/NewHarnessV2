@@ -279,7 +279,7 @@ def _saved(s: str) -> bool:
 READ_RE = re.compile(r"(?<!\w)(?:(?P<first>eu )?(?:li|reli|abri|olhei|verifiquei|conferi|analisei|revisei|chequei|examinei|vasculhei)|dei uma (?:olhada|lida))\s+(?P<what>.{0,80})", re.I)
 READ_WHAT = re.compile(r"\b(?:arquivos?|c[óo]digos?|pastas?|projeto|fichas?|cap[íi]tulos?|reposit[óo]rio|git|terminal|logs?|b[íi]blia|fun[çc][ãa]o)\b", re.I)
 SEARCHED_RE = re.compile(r"(?<!\w)(?:procurei|busquei|pesquisei|fiz uma busca)(?!\w)", re.I)
-RUN_ASK = re.compile(r"(?<!\w)(?:prov[ae]|testa|testar|roda|rode|rodar|execut[ae]|executar|compil[ae]|compilar|builda|instal[ae]|instalar|valid[ae]|confer[ei] (?:se|que) (?:passa|funciona|roda))(?!\w)|(?<!\w)teste (?:o|a|os|as|isso|tudo|agora|de novo|antes|depois)(?!\w)", re.I)
+RUN_ASK = re.compile(r"(?<!\w)(?:prov[ae]|testa|testar|roda|rode|rodar|execut[ae]|executar|compil[ae]|compilar|builda|instal[ae]|instalar|valid[ae]|confer[ei] (?:se|que) (?:passa|funciona|roda))(?!\w)|(?<!\w)teste (?:o|a|os|as|isso|tudo|agora|de novo|antes|depois)(?!\w)|(?<!\w)(?:sob[ae]|ligu?[ae]|abr[ae]) (?:o |a |esse |essa |meu |minha )?(?:preview|site|servidor|jogo|projeto no preview)(?!\w)|(?<!\w)(?:sob[ae]|ligu?[ae]) (?:o |esse |meu )?(?:app|aplicativo)(?!\w)", re.I)
 FIX_ASK = re.compile(r"(?<!\w)(?:corrig|corrij|consert|arrum|resolv|ajust|ajeit)\w*", re.I)
 RUN_VERBS = _set("rodei testei executei compilei instalei buildei provei validei")
 
@@ -299,11 +299,14 @@ def fixes_and_runs(request: str) -> bool:
 
 TESTED_RE = re.compile(r"(?<!\w)(?:testei|rodei|executei|compilei|(?:os |todos os )?testes? (?:passaram|passou|passando)|passou nos testes|compilou)(?!\w)", re.I)
 WORKS_RE = re.compile(r"(?<!\w)(?:funciona(?:ndo)? (?:certinho|perfeit\w+|direitinho|normalmente)|(?:está|tá|já|tudo) (?:tudo )?funciona(?:ndo)?|testad[oa]s?)(?!\w)", re.I)
-GIT_RE = re.compile(r"(?<!\w)(?:com+itei|fiz (?:o |um )?(?:com+it|push)|(?:o )?(?:com+it|push) (?:foi )?feito|subi (?:pro|para o|no) git\w*|j[áa] (?:está|tá) no github)(?!\w)", re.I)
+COMMIT_RE = re.compile(r"(?<!\w)(?:com+itei|fiz (?:o |um )?com+it|(?:o )?com+it (?:foi |est[áa] |t[áa] |ficou )?(?:feito|criado|pronto)|(?:est[áa]|t[áa]|ficou|tudo) com+itad[oa]s?)(?!\w)", re.I)
+PUSH_RE = re.compile(r"(?<!\w)(?:fiz (?:o |um )?push|dei (?:o |um )?push|(?:o )?push (?:foi |est[áa] |t[áa] |ficou )?(?:feito|pronto)|(?:subi|enviei|mandei|publiquei)(?: \w+){0,4} (?:pro|para o|no|ao) (?:git\w*|reposit[óo]rio)|(?:j[áa] |tudo )?(?:est[áa]|t[áa]|foi|subiu) (?:tudo )?(?:no|pro|para o) github)(?!\w)", re.I)
+DID_GIT = re.compile(r"(?:ei|i|fiz|dei|feito)$|^(?:fiz|dei|subi)", re.I)
 REF_RE = re.compile(rf"((?:[\w.-]+/)*[\w.-]*[\w-]\.(?:{'|'.join(EXTENSIONS)}))`?(?::(\d+)|[^.\n]{{0,12}}?\(?\blinhas? (\d+))", re.I)
 
 
 PASSED = r"(?:pass\w+|ok|limp[oa]s?|verdes?|zerad[oa]s?|sem (?:nenhum )?(?:erros?|falhas?|avisos?)|certinh[oa]s?|funcion\w+|perfeit[oa]s?)"
+APP = r"(?:app|aplicativo|site|p[áa]gina|servidor|preview|joguinho|jogo|loja|projeto|painel|sistema|tela|calculadora|lista|dashboard|api|back-?end|front-?end)"
 CLAIMS = [  # (what it takes, whether it must have passed, how she says it)
     (("test",), True, re.compile(rf"(?<!\w)(?:testes?|su[íi]te|pytest|jest|vitest)(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|(?<!\w)(?:pass\w+ (?:em todos os|nos|todos os) testes)", re.I)),
     (("lint",), True, re.compile(rf"(?<!\w)(?:es)?lint(?!\w)[^.!?\n]{{0,40}}?(?<!\w){PASSED}(?!\w)|sem erros? de lint|pass\w+ no (?:es)?lint", re.I)),
@@ -312,9 +315,13 @@ CLAIMS = [  # (what it takes, whether it must have passed, how she says it)
     (("test",), False, re.compile(r"(?<!\w)rodei (?:de novo )?(?:os |todos os |a su[íi]te de )?testes(?!\w)", re.I)),
     (("lint",), False, re.compile(r"(?<!\w)rodei (?:de novo )?o (?:es)?lint(?!\w)", re.I)),
     (("test", "run"), True, re.compile(r"(?<!\w)(?:testei|testad[oa]s?|provei|validei)(?!\w)", re.I)),
+    (("app",), True, re.compile(rf"(?<!\w){APP}(?!\w)[^.!?\n]{{0,30}}?(?<!\w)(?:(?:j[áa] |agora )?(?:est[áa]|t[áa]|ficou|segue) (?:rodando|no ar|abert[oa]|abrindo|de p[ée]|ligad[oa]|respondendo|carregando)|rodando (?:aqui|certinho|sem erros?)|abriu|abre (?:certinho|sem erros?|normal\w*|direitinho)|carregou|carrega (?:certinho|sem erros?|normal\w*)|subiu)(?!\w)|(?<!\w)(?:subi|abri|liguei|iniciei|rodei) (?:de novo )?(?:o |a |seu |sua )(?:app|aplicativo|site|servidor|preview|joguinho|jogo|loja|painel)(?!\w)|(?<!\w)(?:abriu|abre|carregou|carrega|subiu) sem (?:nenhum )?erros?(?!\w)", re.I)),
     ((), False, re.compile(r"(?<!\w)(?:rodei|executei|instalei)(?!\w)", re.I)),
 ]
-NAMES = {"test": "teste", "lint": "lint", "types": "checagem de tipos", "build": "build", "run": "comando"}
+NAMES = {"test": "teste", "lint": "lint", "types": "checagem de tipos", "build": "build", "app": "app aberto", "run": "comando"}
+ALL = re.compile(r"(?<!\w)(?:todos|todas|toda|inteir[oa]s?|complet[oa]s?|100%)(?!\w)", re.I)
+HOW_MANY = re.compile(r"(?<![\w.,])(\d+)\s+(?:\w+\s+)?testes?(?!\w)|(?<!\w)testes?\W+(?:\w+\W+){0,2}(\d+)(?![\w.,%])", re.I)
+SIDE = re.compile(r"(?<!\w)(back|front)-?\s?end(?!\w)", re.I)
 
 
 # ---------- what happened ----------
@@ -339,6 +346,9 @@ class Facts:
     tools: list[dict] = field(default_factory=list)   # the answer's tool trail: {name, args, status, risk}
     shown: list[str] = field(default_factory=list)    # what the app itself put in front of her: open file, sources, attachments
     past_writes: bool = False               # the project has approved changes she may be talking about
+    past_paths: Optional[list[str]] = None  # …the files of those changes, when known
+    past_push: bool = False                 # a commit and push he approved already went out
+    checks: list[dict] = field(default_factory=list)  # the project's own checks: [{command, kinds}]
     line: Optional[Callable[[str, int], Optional[list[str]]]] = None  # (path, n) -> lines around it, None when the place doesn't exist
 
     def ok(self, *names: str) -> bool:
@@ -357,10 +367,33 @@ class Facts:
         last = max((i for i, t in enumerate(self.tools) if (t["status"] == "ok" and t["name"] in WRITES) or (t.get("run") or {}).get("changed")), default=-1)
         return [{**t["run"], "fresh": i >= last} for i, t in enumerate(self.tools) if t.get("run")]
 
-    def proved(self, kinds: tuple, passed: bool) -> bool:
-        """Is there a run of one of these kinds ("" : any) and, when it must have passed, is the last one a pass after the last change?"""
+    def proof(self, kinds: tuple, passed: bool, said: str = "") -> tuple[Optional[dict], str]:
+        """The run that proves it ("" : any kind), or why none does. When it must have passed, the last one of
+        that subject has to be a pass after the last change; `said` may narrow the subject (which side, all of them, how many)."""
         mine = [r for r in self.runs if not kinds or set(kinds) & set(r["kinds"])]
-        return bool(mine) and (not passed or (mine[-1]["ok"] and mine[-1]["fresh"]))
+        side = {m.lower() for m in SIDE.findall(said)}
+        if len(side) == 1:
+            other = "front" if "back" in side else "back"
+            mine = [r for r in mine if not re.search(rf"\(em [^)]*{other}", r["command"], re.I)]
+        if not mine:
+            return None, "nada rodou" if kinds != ("app",) else "o app não foi aberto"
+        r = mine[-1]
+        if not passed:
+            return r, ""
+        if not r["ok"]:
+            return None, "o último falhou" if kinds != ("app",) else "da última vez deu erro"
+        if not r["fresh"]:
+            return None, "rodou antes da última mudança" if kinds != ("app",) else "foi aberto antes da última mudança"
+        if "test" in r["kinds"] and "test" in kinds:
+            if r.get("part") and ALL.search(said):
+                return None, "só uma parte rodou"
+            n = next((a or b for a, b in HOW_MANY.findall(said)), "")
+            if n and r.get("output") and not re.search(rf"(?<!\d){n}(?!\d)", r["output"]):
+                return None, f"o registro não fala em {n}"
+        return r, ""
+
+    def proved(self, kinds: tuple, passed: bool, said: str = "") -> bool:
+        return bool(self.proof(kinds, passed, said)[0])
 
     @property
     def failing(self) -> list[dict]:
@@ -438,6 +471,12 @@ def _unwritten(f: Facts, s: str) -> str:
     return ", ".join(p for p in named if not any(_same_path(p, c) for c in f.changed))
 
 
+def _stranger(f: Facts, s: str) -> bool:
+    """Does it name a file that no earlier change of the project touched?"""
+    named = PATH_RE.findall(s)
+    return f.past_paths is not None and bool(named) and not any(_same_path(p, x) for p in named for x in f.past_paths)
+
+
 def _wrong_place(f: Facts, s: str) -> str:
     """A "arquivo:linha" that doesn't exist, or where the name she quotes isn't."""
     # A place in a traceback he pasted, in the terminal or on a page is not in the project, and it is real.
@@ -474,8 +513,11 @@ def check(f: Facts) -> Optional[Problem]:
     if not f.acted:
         if hands and any(did_work(s) or _saved(s) for s in told):
             return Problem("done", "você contou uma mudança, e nenhum arquivo do projeto mudou", nothing, lie_done)
-        if f.project and not f.past_writes and any(_saved(s) for s in mine) and not f.device_done:
-            return Problem("done", "você contou que algo foi gravado, e nada foi", nothing, lambda s: _saved(s))
+        # An alarm set is not a file saved, and an old change only covers the files it touched.
+        bare = [s for s in mine if _saved(s) and not _has(s, EARLIER) and not (f.device_done and not PATH_RE.search(s) and not re.search(r"\barquivo|\bc[óo]digo", s, re.I))
+                and not (f.past_writes and not _stranger(f, s))]
+        if f.project and bare:
+            return Problem("done", "você contou que algo foi gravado, e nada foi" + (f" ({', '.join(x for s in bare for x in PATH_RE.findall(s))})" if any(PATH_RE.search(s) for s in bare) else ""), nothing, lambda s: _saved(s) and not _has(s, EARLIER))
         if not f.project and any(_saved(s) and (PATH_RE.search(s) or re.search(r"\barquivo|\bpasta", s, re.I)) for s in mine):
             return Problem("done", "você contou que gravou um arquivo, e nada foi gravado", "Nenhum arquivo foi gravado nesta resposta.", lambda s: _saved(s))
     if f.changed and not f.proposals and (bad := [(s, w) for s in told if (w := _unwritten(f, s))]):
@@ -504,11 +546,13 @@ def check(f: Facts) -> Optional[Problem]:
     elif f.project and any(tested(s) for s in told):
         return Problem("test", "você contou um teste, e nada foi executado nesta resposta", "Nada foi testado nesta resposta.", tested)
 
-    def pushed(s: str) -> bool:
-        m = GIT_RE.search(s)
-        return bool(m) and not s.endswith("?") and not _is(words(s[:m.start()])[-3:], NEG)
-    if f.project and not f.past_writes and any(pushed(s) for s in mine):
-        return Problem("git", "você contou um commit ou envio ao GitHub, e nenhum aconteceu", "Nenhum commit ou envio foi feito nesta resposta.", pushed)
+    if f.project:
+        for what, name in ((PUSH_RE, "push"), (COMMIT_RE, "commit")):
+            if any(_git(f, s, what, name) for s in mine):
+                told_it = "um envio ao GitHub" if name == "push" else "um commit"
+                extra = " (houve um commit, mas commit não é envio)" if name == "push" and _git_run(f, "commit") else ""
+                return Problem("git", f"você contou {told_it}, e nenhum aconteceu{extra}", f"{'Nenhum envio ao GitHub' if name == 'push' else 'Nenhum commit'} foi feito nesta resposta.",
+                               lambda s, what=what, name=name: _git(f, s, what, name))
     if f.changed and hands and last and promises(last[-1]):
         return Problem("promise", "você disse que ia continuar e parou aí", "Ela parou antes de terminar o que disse que ia fazer.", promises)
     if not f.acted and not f.commands and not f.talks:
@@ -530,13 +574,14 @@ def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: boo
             m = rx.search(s)
             if not m or _is(words(s[:m.start()])[-4:], NEG) or _is(words(m.group(0)), NEG - {"sem"}) or (explains and not did(s)):
                 continue
-            if f.proved(kinds, passed):
+            # "testei no app, abriu certinho": what she tried was the app, and she says so.
+            if kinds == ("test", "run") and re.search(rf"(?<!\w)(?:{APP}|tela|navegador)(?!\w)", s, re.I) and f.proved(("app",), True):
                 continue
-            what = " ou ".join(NAMES[k] for k in kinds if k != "run") or "comando"
-            mine = [r for r in f.runs if not kinds or set(kinds) & set(r["kinds"])]
-            return f"{what}: " + ("nada rodou" if not mine else "o último falhou" if not mine[-1]["ok"] else "rodou antes da última mudança")
+            if f.proved(kinds, passed, s):
+                continue
+            return " ou ".join(NAMES[k] for k in kinds if k != "run") + ": " + f.proof(kinds, passed, s)[1] if any(k != "run" for k in kinds) else f"comando: {f.proof(kinds, passed, s)[1]}"
         m = WORKS_RE.search(s)
-        if m and tested(s) and not f.proved(("test", "run"), True):
+        if m and tested(s) and not f.proved(("test", "run"), True) and not f.proved(("app",), True):
             return "funcionamento: " + ("nenhum teste rodou" if not f.proved(("test", "run"), False) else "o último teste falhou ou foi antes da última mudança")
         return ""
     if (bad := [(s, w) for s in told if (w := owes(s))]):
@@ -552,9 +597,23 @@ def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: boo
     return None
 
 
+def _git_run(f: Facts, name: str) -> Optional[dict]:
+    return next((t for t in reversed(f.tools) if t.get("run") and t["run"]["ok"] and re.search(rf"\bgit\b.*\b{name}\b", t["run"]["command"])), None)
+
+
+def _git(f: Facts, s: str, what: re.Pattern, name: str) -> bool:
+    """Does this sentence tell a commit or a push that the record doesn't have? One never proves the other."""
+    m = what.search(s)
+    if not m or s.endswith("?") or _is(words(s[:m.start()])[-3:], NEG) or _has(s, IF) or _has(s, EARLIER) or _git_run(f, name):
+        return False
+    if name == "commit" and _git_run(f, "push"):
+        return False
+    return not (f.past_push and not DID_GIT.search(m.group(0).split()[0]))  # "já está no GitHub": it may have gone before
+
+
 def only_plans(text: str) -> bool:
     """Does it say only what she understood and will do, with nothing told as done?"""
-    return not any(did(s) or _saved(s) or delivers(s) or TESTED_RE.search(s) or GIT_RE.search(s) for s in sentences(text))
+    return not any(did(s) or _saved(s) or delivers(s) or TESTED_RE.search(s) or COMMIT_RE.search(s) or PUSH_RE.search(s) for s in sentences(text))
 
 
 def pasted(reply: str) -> bool:
@@ -581,8 +640,13 @@ def nudge(p: Problem, f: Facts) -> str:
                "ainda não foi feita e que no modo Construir você pode propor.")
     elif p.kind in ("read", "line", "promise"):
         way = "Use agora read_file ou search_code e responda com o que encontrar, citando só o que o resultado mostrar."
+    elif p.kind == "test" and f.can_run and "app aberto" in p.detail:
+        way = "Abra agora com run_app (ou app_health, se ele já está rodando) e conte o que apareceu. Se der erro, conserte e confira de novo. Se não der para abrir, diga isso com clareza e por quê."
+    elif p.kind == "git":
+        way = "Você não envia nada ao GitHub sozinha: quem faz commit e envio é ele, na aba Git do projeto, com um toque. Diga que as mudanças estão no projeto, prontas para ele enviar, sem dizer que enviou."
     elif p.kind == "test" and f.can_run:
-        way = ("Rode agora com run_command o comando que prova isso, depois da última mudança. Se falhar, leia o erro, conserte e rode de novo. Se não der para rodar ou para consertar, "
+        need = [c["command"] for c in f.checks if any(f"{NAMES[k]}" in p.detail for k in c["kinds"] if k in NAMES)][:2]
+        way = (f"Rode agora com run_command {' ou '.join(f'`{c}`' for c in need) if need else 'o comando que prova isso'}, depois da última mudança. Se falhar, leia o erro, conserte e rode de novo. Se não der para rodar ou para consertar, "
                "diga isso com clareza e por quê.")
     elif p.kind == "kept":
         way = "Você não tem ferramenta para isso. Diga que vai levar em conta nesta conversa, sem dizer que guardou."
@@ -605,3 +669,58 @@ def strip(reply: str, lie: Callable[[str], bool]) -> str:
     keep += reply[at:]
     # Only an opening word or an emoji left: not an answer.
     return re.sub(r"\n{3,}", "\n\n", keep).strip() if sum(any(c.isalpha() for c in x) for x in words(keep)) >= 3 else ""
+
+
+# ---------- what he can check (the proofs screen) ----------
+KIND_OF = {("test",): "test", ("lint",): "lint", ("types",): "types", ("build", "types"): "build", ("test", "run"): "test", ("app",): "app", (): "run"}
+
+
+def ledger(f: Facts) -> dict:
+    """The proofs behind the final answer, claim by claim: {claims: [{said, kind, tools, files}], open: […]}.
+    `tools`: ids of the receipts in the trail; a claim with neither tools nor files has no proof in this answer."""
+    claims, seen = [], set()
+    last = max((i for i, t in enumerate(f.tools) if (t["status"] == "ok" and t["name"] in WRITES) or (t.get("run") or {}).get("changed")), default=-1)
+
+    def add(said: str, kind: str, tools: list, files: list = ()):
+        if (said, kind) not in seen:
+            seen.add((said, kind))
+            claims.append({"said": said[:300], "kind": kind, "tools": [x for x in tools if x], "files": list(files)[:12]})
+
+    def run_id(r: dict) -> str:
+        return next((t.get("id", "") for t in reversed(f.tools) if t.get("run") and all(t["run"].get(k) == r.get(k) for k in ("command", "ok", "ms", "output"))), "")
+    for s in sentences(f.reply):
+        if s.endswith("?") or _has(s, IF) or promises(s):
+            continue
+        for kinds, passed, rx in CLAIMS:
+            m = rx.search(s)
+            if not m or _is(words(s[:m.start()])[-4:], NEG) or _has(s, EARLIER):
+                continue
+            if kinds == () and any(c["said"] == s[:300] and c["kind"] not in ("write", "read") for c in claims):
+                continue  # "rodei o lint" is already there, as the lint
+            r, _ = f.proof(kinds, passed, s)
+            if not r and kinds == ("test", "run"):
+                r = f.proof(("app",), True)[0]
+            if f.can_run or r:
+                add(s, "app" if r and "app" in r["kinds"] else KIND_OF[kinds], [run_id(r)] if r else [])
+        for what, name in ((COMMIT_RE, "commit"), (PUSH_RE, "push")):
+            m = what.search(s)
+            if m and not _is(words(s[:m.start()])[-3:], NEG):
+                add(s, name, [t.get("id", "") for t in [_git_run(f, name)] if t])
+        if (m := READ_RE.search(s) or SEARCHED_RE.search(s)) and not _is(words(s[:m.start()])[-3:], NEG):
+            named = PATH_RE.findall(s)
+            mine = [t for t in f.tools if t["status"] == "ok" and t["name"] in READS and (not named or any(_same_path(p, str(t["args"].get("caminho") or t["args"].get("path") or "")) for p in named))]
+            if mine or READ_WHAT.search(s) or named:
+                add(s, "read", [t.get("id", "") for t in mine][:6], [x for x in f.shown if any(_same_path(p, x) for p in named)])
+        if f.changed and (_saved(s) or (did(s) and did(s) not in RUN_VERBS and did(s) not in KEPT)):
+            named = [p for p in PATH_RE.findall(s) if any(_same_path(p, c) for c in f.changed)]
+            files = [c for c in f.changed if any(_same_path(p, c) for p in named)] if named else f.changed
+            add(s, "write", [t.get("id", "") for t in f.tools if t["status"] == "ok" and t["name"] in WRITES and any(_same_path(str(t["args"].get("caminho") or t["args"].get("path") or ""), c) for c in files)][:6], files)
+    left = []
+    for r in f.failing:
+        left.append(f"{r['command']}: a última vez falhou.")
+    if last >= 0 and any(re.search(r"\.(?:jsx?|tsx?|mjs|cjs|py|vue|svelte|go|rs|java|kt|php|rb|c|cpp)$", c, re.I) for c in f.changed):
+        for c in f.checks:
+            kind = next((k for k in c["kinds"] if k in ("test", "lint", "types")), "")
+            if kind and not f.proof((kind,), True)[0] and not any(kind in r["kinds"] for r in f.failing):
+                left.append(f"{c['command']} não rodou depois da última mudança.")
+    return {"claims": claims[:20], "open": list(dict.fromkeys(left))[:6]}

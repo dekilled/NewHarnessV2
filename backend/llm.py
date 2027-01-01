@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, Omit
 
 import claude_api
+import spend
 from core import Provider, db, get_settings, oid
 from netguard import assert_public_url
 from provider_options import kind_of, request_extras
@@ -261,18 +262,21 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
         except Layer:
             pass
     c = client_for(p)
-    got = False
+    got, wrote, usage = False, 0, None
     try:
         stream = await create(c, p, model, messages=messages, stream=True, **await call_args(p, model, max_tokens))
         try:
             async for ev in stream:
+                usage = getattr(ev, "usage", None) or usage
                 if not ev.choices:
                     continue
                 delta = ev.choices[0].delta
                 if delta and delta.content:
                     got = True
+                    wrote += len(delta.content)
                     yield delta.content
         finally:
+            spend.count(model, usage, messages, None, wrote)
             await stream.close()  # the reader may stop early (a tool call in the text): close it here, not in the GC
         if got:
             return
@@ -281,6 +285,7 @@ async def stream_chat(p: Provider, model: str, messages: list[dict], max_tokens:
             raise
     # Fallback for partially compatible endpoints without streaming
     resp = await create(c, p, model, messages=messages, **await call_args(p, model, max_tokens))
+    spend.count(model, resp.usage, messages, None, len(resp.choices[0].message.content or ""))
     yield resp.choices[0].message.content or ""
 
 
@@ -303,14 +308,17 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
     c = client_for(p)
     stream = await create(c, p, model, messages=messages, tools=tools, stream=True, **await call_args(p, model, max_tokens))
     slots: dict = {}
+    wrote, usage = 0, None
     try:
         async for ev in stream:
+            usage = getattr(ev, "usage", None) or usage
             if not ev.choices:
                 continue
             delta = ev.choices[0].delta
             if not delta:
                 continue
             if delta.content:
+                wrote += len(delta.content)
                 yield "text", delta.content
             for tc in delta.tool_calls or []:
                 # Some servers (Ollama) send whole calls without an index; others stream the arguments.
@@ -328,6 +336,7 @@ async def stream_turn(p: Provider, model: str, messages: list[dict], tools: list
                             s["path"] = path
                             yield "calling", {"name": s["name"], "path": path}
     finally:
+        spend.count(model, usage, messages, tools, wrote + sum(len(x["args"]) + len(x["name"]) for x in slots.values()))
         await stream.close()  # the reader may stop early (a tool call in the text): close it here, not in the GC
     if slots:
         yield "calls", _calls(slots)

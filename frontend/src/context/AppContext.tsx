@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { api, errMsg } from "@/lib/api";
+import { AppEye } from "@/components/app/AppEye";
 import { MODES } from "@/lib/modes";
 import { bootProfile, useProfile } from "@/lib/profile";
 import type { AppProcess, LastRun, Mode, ModeRecipe, ModeSet, Project, Provider, QueuedPrompt, Session, Settings, Skill } from "@/lib/types";
@@ -269,7 +270,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   // The app being previewed: a task (an install from the Deps tab or "Instalar e rodar") is not an app.
   const running = (p: AppProcess) => p.status === "running" || p.status === "starting";
-  const liveProcess = processes.find((p) => p.kind !== "task" && running(p)) ?? null;
+  const liveProcess = processes.find((p) => p.kind !== "task" && p.kind !== "api" && running(p)) ?? null;
   const busyProcess = processes.some(running);
 
   useEffect(() => {
@@ -350,5 +351,5 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       refreshSkills, settings, providers, refreshConfig, lastRun, actionsVersion, memoryVersion, panels, togglePanel, bottomTab, activeFile, setActiveFile, openFiles, closeFile, closeOtherFiles, moveOpenFile, renamePath, queuedPrompt, routeFor, processes, refreshProcesses, liveProcess, pendingCount, paletteOpen, focusMessageId],
   );
 
-  return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
+  return <AppCtx.Provider value={value}>{children}<AppEye /></AppCtx.Provider>;
 };

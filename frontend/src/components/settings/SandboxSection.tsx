@@ -134,6 +134,12 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
           onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 5 && n <= 200) { if (n !== cfg.max_steps) save({ max_steps: n }); } else e.target.value = String(cfg.max_steps); }}
           className="w-20 rounded-md border border-line bg-surface-sunken px-2 py-1.5 text-sm text-fg text-right" />
       </label>
+      <label className="flex items-center gap-3 text-xs text-fg-muted">
+        <span className="flex-1">Limite de gasto por trabalho, em dólares (0: sem limite). Ela só para quando chega nele, sem aviso antes. Para modelos que não são Claude, a conta é uma estimativa.</span>
+        <input type="number" min={0} max={500} step={0.5} defaultValue={cfg.max_cost ?? 2} data-testid="tools-max-cost"
+          onBlur={(e) => { const n = Number(e.target.value); if (e.target.value !== "" && n >= 0 && n <= 500) { if (n !== cfg.max_cost) save({ max_cost: n }); } else e.target.value = String(cfg.max_cost ?? 2); }}
+          className="w-20 rounded-md border border-line bg-surface-sunken px-2 py-1.5 text-sm text-fg text-right" />
+      </label>
       {GROUPS.map((g) => {
         const list = tools.filter((t) => (g.where as readonly string[]).includes(t.where));
         if (!list.length || (g.key === "android" && !IN_ANDROID_APP)) return null;

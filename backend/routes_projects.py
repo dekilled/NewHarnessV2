@@ -9,9 +9,12 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+import app_tools
+import preview_tap
 import processes as pm
 import terminal_log
 import workspace_runtime as wr
+from app_tools import missing_deps
 from auth import download_token, preview_token, verify_download, verify_preview
 from core import Action, Memory, Project, audit, db, get_project, get_settings, now_iso, oid
 from rag import index_project, ingest_url, retrieve
@@ -91,6 +94,8 @@ async def patch_project(pid: str, body: ProjectPatch):
 async def delete_project(pid: str):
     p = await get_project(pid)
     await db.projects.delete_one({"_id": oid(pid)})
+    for ap in [x for x in pm.REGISTRY.values() if x.project_id == pid]:
+        await pm.stop(ap.id)
     for col in ("rag_chunks", "memories", "actions"):
         await db[col].delete_many({"project_id": pid})
     await audit("project", f"Projeto desconectado (arquivos preservados): {p.name}", pid)
@@ -459,6 +464,7 @@ async def reject(aid: str):
 # ---- App processes & live preview ----
 class RunIn(BaseModel):
     command: str
+    folder: str = ""
 
 
 @router.get("/projects/{pid}/processes")
@@ -467,35 +473,15 @@ async def list_processes(pid: str):
     return pm.list_for(pid)
 
 
-def _port_args(runner: str, script: str) -> str:
-    """Vite and Next ignore $PORT: pass the allocated port (and loopback host) on the command line."""
-    sep = " " if runner == "yarn" else " -- "
-    if re.search(r"\bvite\b", script):
-        return f"{sep}--port {{PORT}} --host 127.0.0.1 --strictPort"
-    if re.search(r"\bnext\b", script):
-        return f"{sep}-p {{PORT}} -H 127.0.0.1"
-    return ""
-
-
 @router.get("/projects/{pid}/run-suggestions")
 async def run_suggestions(pid: str):
     p = await get_project(pid)
     base = wr.project_root(p.folder)
-    out = []
-    pkg = base / "package.json"
-    if pkg.is_file():
-        try:
-            scripts = json.loads(pkg.read_text()).get("scripts", {})
-        except ValueError:
-            scripts = {}
-        runner = "yarn" if (base / "yarn.lock").exists() else "npm run"
-        out += [f"{runner} {s}{_port_args(runner, scripts[s])}" for s in ("dev", "start", "serve", "preview") if s in scripts]
-        if not (base / "node_modules").exists():
-            out.insert(0, "yarn install" if runner == "yarn" else "npm install")
+    out = app_tools.suggest(p.folder)
+    if (cmd := missing_deps(p.folder)):
+        out.insert(0, cmd)
     if (base / "requirements.txt").is_file() and not (base / ".venv").exists():
         out.append("python3 -m venv .venv")
-    if (base / "index.html").is_file():
-        out.append("python3 -m http.server {PORT} --bind 127.0.0.1")
     return out
 
 
@@ -512,15 +498,6 @@ async def deps_suggestions(pid: str):
         if (base / "requirements.txt").is_file():
             out.append({"label": "pip install -r requirements.txt", "command": ".venv/bin/pip install -r requirements.txt"})
     return out
-
-
-def missing_deps(folder: str) -> Optional[str]:
-    """The install command a Node project still needs (package.json and no node_modules), or None.
-    The Preview offers "Instalar e rodar" with it, and Emma is told before she proposes a RUN."""
-    base = wr.project_root(folder)
-    if not (base / "package.json").is_file() or (base / "node_modules").is_dir():
-        return None
-    return "yarn install" if (base / "yarn.lock").exists() else "pnpm install" if (base / "pnpm-lock.yaml").exists() else "npm install"
 
 
 @router.get("/projects/{pid}/deps-status")
@@ -545,7 +522,7 @@ async def start_task(pid: str, body: RunIn):
 async def start_process(pid: str, body: RunIn):
     p = await get_project(pid)
     s = await get_settings()
-    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile)
+    ap, reason = await pm.start(pid, p.folder, body.command, s.sandbox_profile, sub=body.folder)
     await audit("process", f"Iniciar app: {body.command}", pid, profile=s.sandbox_profile, denied=bool(reason), reason=reason)
     if reason:
         raise HTTPException(400, reason)
@@ -571,9 +548,9 @@ async def restart_process(xid: str):
     old = _proc(xid)
     p = await get_project(old.project_id)
     s = await get_settings()
-    raw = old.command.replace(str(old.port), "{PORT}")
+    raw = old.raw
     await pm.stop(old.id)
-    ap, reason = await pm.start(p.id, p.folder, raw, s.sandbox_profile)
+    ap, reason = await pm.start(p.id, p.folder, raw, s.sandbox_profile, old.kind, old.sub)
     if reason:
         raise HTTPException(400, reason)
     await audit("process", f"Reiniciar app: {raw}", p.id)
@@ -613,6 +590,12 @@ async def _proxy(pid: str, path: str, request: Request, prefix: str):
     ap = pm.running_for(pid)
     if not ap:
         return Response("<h3 style='font-family:sans-serif'>Nenhum app rodando neste projeto.</h3>", status_code=503, media_type="text/html")
+    if path.startswith(preview_tap.HERE[1:]):  # from another device the page's notes come this way
+        if request.method == "POST":
+            if (note := preview_tap.told((await request.body())[:preview_tap.MAX_TOLD])):
+                ap.tell(note)
+            return Response(status_code=204)
+        return Response(preview_tap.EYE, media_type="application/javascript", headers={"Cache-Control": "no-store"})
     url = f"http://127.0.0.1:{ap.port}/{path}"
     headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "accept-encoding", "content-length", "cookie", "authorization")}
     try:
@@ -623,5 +606,7 @@ async def _proxy(pid: str, path: str, request: Request, prefix: str):
     out_headers = {k: v for k, v in r.headers.items() if k.lower() not in HOP}
     body = r.content
     if "text/html" in r.headers.get("content-type", ""):
-        body = ABS_URL.sub(lambda m: m.group(1) + prefix, r.text).encode()
+        body = preview_tap.with_eye(ABS_URL.sub(lambda m: m.group(1) + prefix, r.text), prefix + preview_tap.HERE[1:] + "olho.js").encode()
+    if r.status_code >= 400 and "favicon" not in path:
+        ap.failed(f"{request.method} /{path[:200]} respondeu {r.status_code}")
     return Response(body, status_code=r.status_code, headers={**out_headers, **SANDBOX_HEADERS})

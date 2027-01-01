@@ -12,6 +12,8 @@ import { SaveDecisionDialog } from "./SaveDecisionDialog";
 import { ChainButton } from "./ChainButton";
 import { CitationSheet } from "./CitationSheet";
 import { ToolTrail } from "./ToolTrail";
+import { Proofs } from "./Proofs";
+import { AppButton } from "@/components/app/AppScreen";
 import type { Action, BuildInfo, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
@@ -355,6 +357,8 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         </div>
       )}
       {plan?.quiet && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
+      {msg.app && !msg.streaming && <div><AppButton app={msg.app} /></div>}
+      <Proofs msg={msg} />
       {!!msg.questions?.length && !msg.streaming && (
         <QuestionCard questions={msg.questions} color={look.hex} answered={msg.answers} onSubmit={onAnswer ? (a) => onAnswer(msg, a) : undefined} />
       )}

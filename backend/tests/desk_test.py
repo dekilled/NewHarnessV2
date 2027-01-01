@@ -77,7 +77,7 @@ def test_nothing_is_written_outside_a_project(client, two):
 
 def test_something_new_gets_its_own_project(client, two):
     name = f"Jogo {uuid.uuid4().hex[:5]}"
-    m, _, _ = chat(client, "cria um projeto de jogo da velha com um arquivo index.html", [("create_project", {"nome": name, "descricao": "velha"}), write("index.html", "<h1>oi</h1>"), f"Criei o projeto {name} com o index.html."])
+    m, _, _ = chat(client, "cria um projeto de jogo da velha com um arquivo index.html", [("create_project", {"nome": name, "descricao": "velha"}), write("index.html", "<h1>oi</h1>"), ("run_app", {}), f"Criei o projeto {name} com o index.html."])
     p = next(x for x in client.get(f"{API}/projects").json() if x["name"] == name)
     assert disk(p, "index.html") == "<h1>oi</h1>\n" and not m["check"] and m["content"].startswith("Criei")
     client.delete(f"{API}/projects/{p['id']}")

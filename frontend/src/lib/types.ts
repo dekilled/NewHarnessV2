@@ -124,6 +124,15 @@ export interface Message {
   error?: string;
   tools?: ToolUse[];
   tools_offered?: string[];
+  /** What she claimed and the receipt of each thing (backend truth.ledger). */
+  proofs?: {
+    claims: { said: string; kind: string; tools: string[]; files: string[] }[];
+    open: string[];
+    caught: string[];
+    spent?: { usd: number; tokens: number; guessed: boolean };
+  } | null;
+  /** The app she opened in this answer and that worked: "Abrir o app". */
+  app?: { id: string; project_id: string; command: string; folder: string } | null;
   check?: string[]; // what the app itself says under the answer (backend/truth.py)
 }
 
@@ -197,7 +206,11 @@ export interface AppProcess {
   errors: number;
   profile: string;
   uptime_s: number | null;
-  kind?: "app" | "task";
+  kind?: "app" | "api" | "task";
+  /** The app's door, which hears what breaks in its page (backend preview_tap.py). */
+  view_port?: number | null;
+  page_errors?: string[];
+  page_total?: number;
 }
 
 export interface Provider {
@@ -260,7 +273,7 @@ export interface Settings {
   /** "Abrir sempre no perfil privado". */
   nsfw_on_start: boolean;
   sandbox_profile: string;
-  tools: { protocol: "auto" | "native" | "text"; max_steps: number; permissions: Record<string, "auto" | "ask" | "off"> };
+  tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 
 export interface LastRun {

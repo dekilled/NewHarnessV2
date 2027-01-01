@@ -3,10 +3,11 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Play, RefreshCw, Ro
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { API, api, errMsg } from "@/lib/api";
+import { appFrame } from "@/lib/appView";
 import { LogActions } from "@/components/bottom/LogActions";
 import { STATUS_CLS, useProcessControls } from "@/components/bottom/ProcessLogs";
 
-type Health = { ok: boolean; status: number | null; detail: string; port?: number };
+type Health = { ok: boolean; status: number | null; detail: string; port?: number; view_port?: number | null };
 
 const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   const { activeProject, settings, liveProcess, refreshProcesses, setBottomTab, processes } = useApp();
@@ -160,12 +161,6 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   );
 };
 
-// When the Harness itself runs on this device (Android app, PC offline), the preview loads the app
-// straight from its port: dev servers such as Vite use absolute paths and a websocket that a path
-// prefix proxy cannot carry. A different port is a different origin, so the app stays isolated
-// from the Harness even with allow-same-origin (needed for module scripts and HMR).
-const LOCAL_HARNESS = ["127.0.0.1", "localhost"].includes(window.location.hostname);
-
 export const PreviewPane = () => {
   const { activeProject, actionsVersion, liveProcess, activeFile } = useApp();
   const [source, setSource] = useState<"static" | "live">("static");
@@ -216,11 +211,8 @@ export const PreviewPane = () => {
   const appPort = appHealth?.port ?? liveProcess?.port;
   const path = source === "live" ? livePathInput : staticPath;
   const setPath = source === "live" ? setLivePathInput : setStaticPath;
-  const livePath = livePathInput.replace(/^\/+/, "");
-  const direct = !!live && LOCAL_HARNESS && String(appPort) !== window.location.port;
-  const src = live
-    ? direct ? `http://127.0.0.1:${appPort}/${livePath}` : `${API}/px/${token}/${livePath}`
-    : `${API}/pv/${token}/${staticPath.replace(/^\/+/, "")}?v=${key}-${actionsVersion}`;
+  const frame = live ? appFrame({ port: appPort ?? liveProcess.port, view_port: appHealth ? appHealth.view_port : liveProcess.view_port }, token, livePathInput) : null;
+  const src = frame?.src ?? `${API}/pv/${token}/${staticPath.replace(/^\/+/, "")}?v=${key}-${actionsVersion}`;
 
   return (
     <div className="h-full flex flex-col" data-testid="preview-pane">
@@ -244,10 +236,10 @@ export const PreviewPane = () => {
         </div>
       ) : (
         <iframe
-          key={`${key}-${source}-${live ? appPort : ""}`}
+          key={`${key}-${source}-${live ? `${appPort}-${/http\.server/.test(liveProcess.command) ? actionsVersion : ""}` : ""}`}
           title="preview"
           src={src}
-          sandbox={direct ? "allow-scripts allow-forms allow-same-origin allow-modals" : "allow-scripts allow-forms"}
+          sandbox={frame?.sandbox ?? "allow-scripts allow-forms"}
           className="flex-1 w-full bg-white"
           data-testid="preview-iframe"
         />

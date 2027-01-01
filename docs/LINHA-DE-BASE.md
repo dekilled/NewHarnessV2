@@ -151,3 +151,32 @@ Não medido: nenhum texto foi gerado por modelo real aqui. Foi uma cena de cada 
 - **Isolamento no Android:** não feito. O PRoot não separa um projeto do outro e daqui não dá para experimentar outra saída num aparelho, então o pedido na primeira vez fica, como o contrato previa.
 
 Conferido com ESLint de verdade, modelo simulado e a tela do celular simulada: roda, lê o erro, conserta, roda de novo, com dois recibos. Não testado: modelo real, aparelho, tela apagada.
+
+**Completado depois (01/01/2027):** limite de custo por trabalho (`spend.py`, US$ 2 no começo, ajustável; estimado quando o provedor não manda o uso) e mais conferências achadas sozinha no projeto (ESLint, tsc, ruff, mypy, pytest, Makefile).
+
+## Fase 4, o app dentro do trabalho (01/01/2027)
+
+- **Ferramentas (`app_tools.py`):** `run_app`, `app_health`, `app_logs`, `stop_app`, no projeto e no Chat. O servidor de desenvolvimento pede na primeira vez e fica lembrado; página estática não pede.
+- **O olho (`preview_tap.py`):** o app abre por uma porta que observa a página: erro de JavaScript, tela em branco, arquivo que não carrega e erro 4xx/5xx chegam à Emma.
+- **Antes de entregar:** mudou tela, tem de abrir. Se quebrou, a resposta volta para ela consertar, até duas vezes.
+- **Na conversa:** botão "Abrir o app" em tela cheia; erro durante o uso aparece numa barra com "Emma, conserta".
+- **Limite:** três apps ao mesmo tempo; o mais antigo que ela abriu em outro projeto cede o lugar.
+- **Limite:** o olho precisa do LUMNA aberto na tela. Sem ele, ela só confirma que o servidor respondeu.
+
+Conferido com um projeto Vite de verdade, Chromium imitando o celular e modelo simulado: a mudança quebrou a tela, ela leu o erro, consertou, conferiu e entregou. Não testado: modelo real, aparelho, tela apagada, app pesado no PRoot, preview visto de outro aparelho.
+
+## Fase 5, provas (01/01/2027)
+
+- **Cada afirmação com a prova do assunto dela:** teste do backend não prova o frontend, um arquivo de teste não prova a suíte, commit não prova push, "está rodando" exige o app aberto.
+- **O que falta é nomeado**, com o comando que resolveria.
+- **Tela "Provas desta resposta":** o que ela disse, a prova de cada coisa, o que o app segurou antes de ele ver, o custo.
+
+Conferido: `proofs_test.py` com modelo simulado, mentiras e respostas honestas; os 89 testes de modos; a suíte inteira sem falha nova contra a beta. Não medido com modelo real.
+
+## Anotado para a Fase 6
+
+Visto nos prints dele de 01/01 (observação nossa, ele não reclamou):
+
+- Telas desenhadas com traços saem tortas no chat e no leitor. A descrição de `run_app` já oferece mostrar a tela de verdade; falta ver se o modelo real segue, e alinhar as que ainda vierem.
+- O Chat que criou um projeto continua mostrando "Chat livre", sem dizer qual projeto está em uso.
+- O resumo "2 arquivos, 1 criado..." é cortado na largura do celular.

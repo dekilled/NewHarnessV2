@@ -88,7 +88,7 @@ export const errMsg = (e: any): string => {
   return e?.message || "Erro inesperado";
 };
 
-export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "calling" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "tool_progress" | "rewrite"; [k: string]: any };
+export type StreamEvent = { type: "meta" | "delta" | "error" | "done" | "calling" | "tool_start" | "tool_confirm" | "tool_client" | "tool_end" | "tool_progress" | "app_open" | "rewrite"; [k: string]: any };
 
 export async function streamChat(sid: string, body: object, onEvent: (ev: StreamEvent) => void, signal?: AbortSignal) {
   return readStream(() => fetch(`${API}/sessions/${sid}/chat`, {
@@ -128,7 +128,10 @@ async function readStream(send: () => Promise<Response>, onEvent: (ev: StreamEve
     while ((i = buf.indexOf("\n\n")) >= 0) {
       const line = buf.slice(0, i);
       buf = buf.slice(i + 2);
-      if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)));
+      if (!line.startsWith("data: ")) continue;
+      const ev: StreamEvent = JSON.parse(line.slice(6));
+      if (ev.type === "app_open") window.dispatchEvent(new CustomEvent("harness:app-open", { detail: ev })); // AppEye.tsx
+      else onEvent(ev);
     }
   }
   return true;

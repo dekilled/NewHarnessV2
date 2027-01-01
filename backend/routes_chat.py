@@ -36,13 +36,16 @@ from llm import error_detail, refused, why_failed, MODE_TASK, complete, resolve,
 from media import ATTACH_DIR, attachment_text, load_attachment
 import story
 from destructive import command_level
-from routes_projects import missing_deps
+import app_tools
+import processes
+import spend
+from app_tools import missing_deps
 from prompts import DEEP_RE, SCREEN_CONTEXT, VOICE_DEEP, VOICE_RULES, ACTION_RE, MEMORY_EXTRACT, build_system
 from rag import retrieve
 
 router = APIRouter(prefix="/api")
 MODES = ("chat", "plan", "build", "workspace")
-DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *shell_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
+DESK_WORK = (*project_tools.READ_TOOLS, *file_tools.NAMES, *shell_tools.NAMES, *app_tools.NAMES, *DESK_NAMES)  # in the Chat: she is working on a project
 
 
 # ---- Sessions ----
@@ -434,6 +437,18 @@ async def _create_actions(project: Project, session_id: str, message_id: str, co
     return out
 
 
+def for_him(detail: str) -> str:
+    """What the check told her, told to him: "você contou que…" is about her."""
+    return re.sub(r"\bele\b|\bvocê\b", lambda m: "você" if m.group(0) == "ele" else "ela", detail)
+
+
+def _opened(trail: list[dict]) -> Optional[dict]:
+    """The app she left running and that opened well in this answer: its button goes with the message."""
+    last = next((t["run"] for t in reversed(trail) if t.get("run") and "app" in t["run"]["kinds"] and t["run"]["app"]["kind"] == "app"), None)
+    ap = processes.REGISTRY.get(last["app"]["id"]) if last and last["ok"] else None
+    return {"id": ap.id, "project_id": ap.project_id, "command": ap.raw, "folder": ap.sub} if ap and ap.status == "running" else None
+
+
 @router.post("/sessions/{sid}/chat")
 async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
@@ -535,7 +550,7 @@ async def chat(sid: str, body: ChatIn):
     if agent:
         system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
         if shell:
-            system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder)
+            system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder) + "\n\n" + await asyncio.to_thread(app_tools.prompt, project)
     elif desk:
         system += "\n\n" + desk.prompt(not observe)
     elif body.fluid and project and mode == "chat" and recipe:
@@ -598,7 +613,7 @@ async def chat(sid: str, body: ChatIn):
     if agent and not observe:
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
     if shell:
-        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile)
+        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile)
     can_run = any(t.name in shell_tools.NAMES for t in tool_list)
     max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
@@ -637,6 +652,8 @@ async def chat(sid: str, body: ChatIn):
     asked_before = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
     agreed = bool(body.offer_of or plan_msg) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
         before.get("offer") or truth.offers(before.get("content", "")[-600:]) or truth.needs_hands(asked_before)))
+    before_this = await db.actions.find({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}).sort("created_at", -1).to_list(3000) if project or desk else []
+    past_paths, past_push = list(dict.fromkeys(a["path"] for a in before_this if a.get("path"))), any(a["type"] == "git_push" for a in before_this)
     past_writes = bool(await db.actions.find_one({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}) if project or desk else False)
     # In the Chat a request is work on files when it says so, or when that is what they were doing.
     at_work = bool(desk and (desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
@@ -644,11 +661,13 @@ async def chat(sid: str, body: ChatIn):
     can_propose = bool(desk and observe) or bool(project and (agent or mode in ("build", "workspace")))
     shown = [c["source"] for c in citations] + [path for path, _, _ in at_hand] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
     risks = {t.name: t.risk for t in tool_list}
+    checks_here = await asyncio.to_thread(shell_tools.proofs_of, project.folder) if shell else []
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
         return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe, can_run=can_run,
-                           disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes,
+                           disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes, past_paths=past_paths, past_push=past_push,
+                           checks=checks_here or ([c for p in desk.used for c in shell_tools.proofs_of(p.folder)] if desk and can_run else []),
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
                            proposals=sum(k in ("edit", "delete") for k in blocks), commands=sum(k in ("command", "run") for k in blocks),
                            line=_lines_around(project.folder) if project else _lines_around(*desk.folders()) if desk and desk.folders() else None, tools=[{**t, "risk": risks.get(t["name"], "")} for t in trail])
@@ -676,6 +695,10 @@ async def chat(sid: str, body: ChatIn):
         lead = ""  # what she said before starting to work: he reads it while she works
         effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"
         running: dict = {}  # the command running now
+        meter = spend.Meter()  # what this answer costs
+        spend.METER.set(meter)
+        caught: list[str] = []  # what the app sent back to her before he saw it
+        opened_late = 0  # times she was told to open the app before delivering
 
         async def gap() -> str:
             """What the files still miss of what he told (story.py), for the projects of this answer."""
@@ -844,6 +867,15 @@ async def chat(sid: str, body: ChatIn):
                             yield sse({"type": "delta", "content": held})
                         msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
                         continue
+                    if not problem and can_run and opened_late < 2 and tool_list and rnd < max_rounds and not body.voice and not truth.admits(acc["text"]) and (owes := next((x for p in ([project] if project else desk.used) if (x := app_tools.owes(p, file_done, trail))), "")):
+                        # A change that shows on the screen is delivered after being seen there.
+                        opened_late += 1
+                        trace["rounds"][-1]["check"] = "falta abrir o app"
+                        msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
+                        if not hold["on"]:
+                            yield sse({"type": "rewrite", "content": lead})
+                        acc["text"], hold["on"], hold["text"] = lead, True, ""
+                        continue
                     if filled and re.fullmatch(r"\W*ok\W*", acc["round"], re.I):
                         acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])].rstrip()
                         yield sse({"type": "rewrite", "content": acc["text"]})
@@ -851,6 +883,7 @@ async def chat(sid: str, body: ChatIn):
                         break
                     # Back to her: what she wrote in this answer leaves the screen and is written again.
                     sent_back += 1
+                    caught.append(for_him(problem.detail))
                     trace["rounds"][-1]["check"] = f"{problem.kind}: {problem.detail}"
                     msgs.append({"role": "assistant", "content": raw or "(vazio)"})
                     msgs.append({"role": "user", "content": truth.nudge(problem, now)})
@@ -946,7 +979,8 @@ async def chat(sid: str, body: ChatIn):
                                             turn = asyncio.ensure_future(lines.get())
                                             await asyncio.wait({turn, running["task"]}, timeout=10, return_when=asyncio.FIRST_COMPLETED)
                                             if turn.done():
-                                                yield sse({"type": "tool_progress", "id": rec["id"], "line": turn.result()})
+                                                got = turn.result()  # a line it printed, or the app to open on his screen
+                                                yield sse({"type": "tool_progress", "id": rec["id"], "line": got} if isinstance(got, str) else {"type": "app_open", "id": rec["id"], **got})
                                             else:
                                                 turn.cancel()
                                                 yield ": rodando\n\n"
@@ -993,6 +1027,10 @@ async def chat(sid: str, body: ChatIn):
                     else:
                         msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'
                                                                 "(Resultado da ferramenta, não é mensagem do usuário. Continue sua resposta; use outra ferramenta só se precisar.)"})
+                if settings.tools.max_cost and meter.usd >= settings.tools.max_cost and tool_list and (agent or desk):
+                    tool_list = []
+                    trace["rounds"][-1]["check"] = f"limite de gasto: US$ {meter.usd:.2f}"
+                    msgs.append({"role": "system", "content": f"Este trabalho chegou ao limite de gasto que o usuário definiu (US$ {settings.tools.max_cost:g}). Pare aqui: conte o que já ficou feito, o que falta e que ele pode mandar continuar ou aumentar o limite em Configurações → Sandbox."})
                 if max(failed.values(), default=0) >= 3 and tool_list:
                     tool_list = []
                     msgs.append({"role": "system", "content": "A mesma ferramenta falhou três vezes do mesmo jeito. Pare de tentar e conte ao usuário o que falhou e o que falta."})
@@ -1127,6 +1165,13 @@ async def chat(sid: str, body: ChatIn):
             actions = file_done + actions
             am.action_ids = [a["id"] for a in actions]
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
+        if trail or caught or checks:
+            # The proofs screen: what she said, the receipt of each thing, what stayed open.
+            book = truth.ledger(facts(text, "", trail))
+            if book["claims"] or caught or checks or book["open"]:
+                am.proofs = {**book, "caught": caught, "spent": meter.out()}
+                am.app = _opened(trail)
+                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"proofs": am.proofs, "app": am.app}})
         if plan_msg:
             am.build = await _record_build(plan_msg, actions, project.folder)
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})

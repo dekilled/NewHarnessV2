@@ -257,7 +257,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
             <div key={r.command} className="flex items-center gap-2 min-w-0 text-[12px]">
               <span className={`w-3.5 text-center shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.ok ? "✓" : "✕"}</span>
               <code className="font-mono text-fg-soft truncate">{r.command}</code>
-              <span className={`shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.ok ? "passou" : "falhou"}</span>
+              <span className={`shrink-0 ${r.ok ? "text-ok-300" : "text-danger-300"}`}>{r.kinds.includes("app") ? (r.ok ? "abriu" : "deu erro") : r.ok ? "passou" : "falhou"}</span>
             </div>
           ))}
           {cut.slice(-2).map((t) => (

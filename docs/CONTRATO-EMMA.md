@@ -35,6 +35,7 @@ O normal será a **Dupla**. Celular, lembretes, luzes e busca na web continuam c
 
 - O botão Parar fica sempre à vista e derruba também o comando que estiver rodando.
 - Cada trabalho tem limite de passos, ajustável. O começo é 30.
+- Cada trabalho tem limite de custo, ajustável. O começo é US$ 2. Sem aviso antes; só para quando chega lá.
 - Se o mesmo erro voltar três vezes, ela para e te conta, em vez de gastar crédito insistindo.
 - Se você mexer no mesmo arquivo, ela avisa e não passa por cima.
 - Toda mudança dela pode ser desfeita.
@@ -54,7 +55,8 @@ No celular, o teste de um projeto roda com o mesmo acesso do app: ele consegue a
 3. **Rodar, ver o erro e consertar**, continuando mesmo com a tela apagada.
 4. **Preview** dentro do trabalho.
 5. **Tela de provas.**
-6. **Aprender** o que deu certo.
+6. **Achados do Eric** usando no aparelho. (Pedido dele, 01/01/2027.)
+7. **Aprender** o que deu certo.
 
 Cada fase só fecha quando funcionar na sua mão, no seu aparelho.
 

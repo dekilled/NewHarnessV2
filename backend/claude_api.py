@@ -18,6 +18,8 @@ from typing import AsyncIterator, Optional
 
 import anthropic
 
+import spend
+
 log = logging.getLogger("claude")
 MAX_TOKENS = 64_000  # the thinking counts too
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -216,6 +218,8 @@ async def turn(address: str, key: str, model: str, messages: list[dict], tools: 
                 continue
             break
     u = final.usage
+    if (meter := spend.METER.get()):
+        meter.add(model, u.input_tokens, u.cache_read_input_tokens or 0, u.cache_creation_input_tokens or 0, u.output_tokens)
     log.info("Claude %s: in %s, cache read %s, cache write %s, out %s, stop %s", model, u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.output_tokens, final.stop_reason)
     if final.stop_reason == "refusal":  # calls cut in the middle are not to be run
         yield "text", ("\n\n" if said else "") + "O filtro de segurança da Anthropic barrou esta resposta. Não foi o app nem um erro na sua chave."

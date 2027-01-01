@@ -15,6 +15,7 @@ from typing import Optional
 
 from fastapi import BackgroundTasks, HTTPException
 
+import app_tools
 import file_tools
 import modes
 import project_tools
@@ -25,6 +26,7 @@ from terminal_log import CURRENT_PROJECT
 from tools import REGISTRY, Ask, Outcome, Tool
 
 NAMES = ("list_projects", "create_project")
+COMMANDS = (*shell_tools.NAMES, *app_tools.NAMES)  # only where the project has the terminal
 MAX_NAMED = 40  # projects named in the system prompt; list_projects has them all
 
 RULES = """PROJETOS E ARQUIVOS, DAQUI DO CHAT: cada projeto é uma pasta. Daqui você lê qualquer projeto e muda os arquivos dele, com as mesmas ferramentas de dentro do projeto. Não existe outro modo nem outra tela para isso: nunca mande o usuário trocar de modo ou abrir o projeto para você trabalhar.
@@ -122,7 +124,7 @@ class Desk:
             shape = Project(name="", folder="x")  # only for the names and parameters; each call makes its own
             out += [self._tool(t) for t in file_tools.make(shape, self.sid, [], {})]
             self.profile = profile
-            out.append(self._tool(shell_tools.make(shape, self.sid, [], profile)[0]))
+            out += [self._tool(t) for t in shell_tools.make(shape, self.sid, [], profile) + app_tools.make(shape, self.sid, [], profile)]
             out.append(Tool("create_project", "Criar projeto", "Cria um projeto novo, com uma pasta própria e vazia. Só para algo novo que não é de nenhum projeto que já existe.",
                             {"type": "object", "properties": {"nome": {"type": "string", "description": "Nome curto, ex.: Loja de bolos"},
                                                               "descricao": {"type": "string", "description": "O que é, em uma frase"}}, "required": ["nome"]}, self._create, risk="act"))
@@ -144,15 +146,15 @@ class Desk:
                 if t.name in file_tools.NAMES:
                     editing = self.editing if self.editing_in == p.id else []
                     tool = next(x for x in file_tools.make(p, self.sid, self.done, seen, editing, self.text) if x.name == t.name)
-                if t.name in shell_tools.NAMES:
-                    tool = self._shell(p)
+                if t.name in COMMANDS:
+                    tool = self._shell(p, t.name)
                 o = await tool.run(args)
             except HTTPException as e:
                 return Outcome(f"Erro: {e.detail}.", str(e.detail), status="error")
             if o.status == "ok" or o.run:
                 await self.use(p)
             return replace(o, content=f"[projeto {p.name}] {o.content}", summary=f"{o.summary} · {p.name}")
-        if t.name not in shell_tools.NAMES:
+        if t.name not in COMMANDS:
             return replace(t, params=params, run=run)
 
         async def gate(args: dict, outside: bool):
@@ -161,15 +163,18 @@ class Desk:
                 return p
             if "terminal" not in (await modes.mode_of(p.id)).tools:
                 return Outcome(f"Erro: comandos não estão ligados no projeto {p.name}.", f"Sem comandos no projeto {p.name}", status="error")
-            v = await self._shell(p).gate(args, outside)
+            gate = self._shell(p, t.name).gate
+            v = await gate(args, outside) if gate else None
             return replace(v, shown=f"{v.shown}   ({p.name})") if isinstance(v, Ask) else v
 
         async def allowed(args: dict, always: bool):
-            await self._shell(self.pick(args)).allowed(args, always)
+            if (ok := self._shell(self.pick(args), t.name).allowed):
+                await ok(args, always)
         return replace(t, params=params, run=run, gate=gate, allowed=allowed)
 
-    def _shell(self, p: Project) -> Tool:
-        return shell_tools.make(p, self.sid, self.done, self.profile, servers=False)[0]
+    def _shell(self, p: Project, name: str) -> Tool:
+        make = shell_tools.make if name in shell_tools.NAMES else app_tools.make
+        return next(x for x in make(p, self.sid, self.done, self.profile) if x.name == name)
 
     async def _list(self, args: dict) -> Outcome:
         rows = [f"- {p.name} (pasta {p.folder})" + (f": {p.description[:160]}" if p.description else "") for p in self.projects]
@@ -203,7 +208,8 @@ class Desk:
         parts = [RULES if writes else OBSERVE_RULES]
         if writes:
             parts.append(file_tools.HOW)
-            parts.append(shell_tools.prompt(self.focus.folder, servers=False) if self.focus else shell_tools.RULES)
+            parts.append(shell_tools.prompt(self.focus.folder) if self.focus else shell_tools.RULES)
+            parts.append(app_tools.prompt(self.focus) if self.focus else app_tools.RULES)
         else:
             parts.append(file_tools.OBSERVE_RULES + "\n" + OBSERVE_PATH)
         if self.focus:

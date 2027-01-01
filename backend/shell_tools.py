@@ -42,11 +42,7 @@ MAX_FILES, MAX_BYTES, MAX_CHANGED = 2000, 20_000_000, 50
 RULES = """COMANDOS: run_command roda um comando do projeto e devolve a saída e o código (0 = passou).
 - Quando o pedido é consertar, criar ou mudar código e o projeto tem teste, lint ou build, feche o ciclo na mesma resposta: mude, rode, leia o erro, conserte e rode de novo até passar. Não pare no primeiro erro nem peça licença a cada passo: quando um comando precisa do OK dele, o app pergunta sozinho.
 - Só diga que testou, que passou ou que funciona depois de o comando certo passar, e depois da última mudança. Lint não prova teste. Se não deu para rodar, diga isso e por quê.
-- Um comando por vez, sem | ; > &. Para rodar numa subpasta use "pasta". Nada de servidor aqui (npm run dev, http.server): ele não termina."""
-SERVERS = """- Servidor ou app que fica rodando: proponha com o bloco abaixo, que o usuário aprova e vê no Preview.
-<<<HARNESS:RUN>>>
-comando que escuta na porta {PORT} (ex.: npm run dev -- --port {PORT})
-<<<END>>>"""
+- Um comando por vez, sem | ; > &. Para rodar numa subpasta use "pasta". Servidor (npm run dev, http.server) não termina: para isso use run_app."""
 
 # ---------- what a command proves ----------
 KINDS = {  # in the command, in the script's name or in what the script runs
@@ -72,6 +68,13 @@ def _scripts(d: Path) -> dict:
         return {k: str(x) for k, x in v.items()} if isinstance(v, dict) else {}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def _text(p: Path) -> str:
+    try:
+        return p.read_text("utf-8", "replace")[:200_000]
+    except OSError:
+        return ""
 
 
 def script_of(d: Path, command: str) -> tuple[str, str]:
@@ -115,13 +118,34 @@ def checks_of(folder: str) -> list[str]:
     for d in dirs:
         where = "" if d == base else f' (pasta "{d.name}")'
         manager = "yarn" if (d / "yarn.lock").exists() else "pnpm" if (d / "pnpm-lock.yaml").exists() else "npm"
+        kinds: set = set()
         for name in _scripts(d):
             cmd = "npm test" if (manager, name) == ("npm", "test") else f"{manager} run {name}"
-            if set(kinds_of(d, cmd)) & set(KINDS) and not SERVER.search(script_of(d, cmd)[1]):
+            if (found := set(kinds_of(d, cmd)) & set(KINDS)) and not SERVER.search(script_of(d, cmd)[1]):
                 out.append(cmd + where)
-        if (d / "pytest.ini").exists() or (d / "conftest.py").exists() or any(d.glob("test_*.py")) or any((d / "tests").glob("*test*.py")):
+                kinds |= found
+        sub = "" if d == base else d.name
+        toml = _text(d / "pyproject.toml") + _text(d / "setup.cfg")
+        if any((d / x).exists() for x in ("pytest.ini", "conftest.py")) or any(d.glob("test_*.py")) or any((d / "tests").glob("*test*.py")) or "[tool.pytest" in toml:
             out.append("pytest" + where)
+        # Set up, but with no script of its own: the program by its name, when the project brought it.
+        for kind, cmd, there in (("lint", "eslint .", any(d.glob(".eslintrc*")) or any(d.glob("eslint.config.*"))), ("types", "tsc --noEmit", (d / "tsconfig.json").exists()),
+                                 ("lint", "ruff check .", "[tool.ruff" in toml or (d / "ruff.toml").exists()), ("types", "mypy .", "[tool.mypy" in toml or (d / "mypy.ini").exists())):
+            if kind not in kinds and there and wr.local_program(folder, cmd.split()[0], sub):
+                out.append(cmd + where)
+        for name in re.findall(r"^([\w.-]+)\s*:(?!=)", _text(d / "Makefile"), re.M):
+            if set(kinds_of(d, f"make {name}")) & set(KINDS):
+                out.append(f"make {name}{where}")
     return out[:12]
+
+
+def proofs_of(folder: str) -> list[dict]:
+    """The same checks with what each one proves (truth.Facts.checks)."""
+    out = []
+    for line in checks_of(folder):
+        cmd, _, sub = line.partition(' (pasta "')
+        out.append({"command": line, "kinds": kinds_of(wr.safe_path(folder, sub.rstrip('")')), cmd)})
+    return out
 
 
 # ---------- the command as it will run ----------
@@ -153,6 +177,15 @@ def _secret_args(command: str) -> str:
         if w and (is_secret(w) or (re.search(r"[*?\[]", w) and any(fnmatch.fnmatch(x, w.rsplit("/", 1)[-1]) for x in (".env", ".env.local", ".npmrc")))):
             return w
     return ""
+
+
+PART = re.compile(r"\s(?:-k|-t|-m|--grep|--testNamePattern|--testPathPattern|--filter)(?:[\s=]|$)|::|\.(?:test|spec)\.|\s\S*\.(?:py|jsx?|tsx?|mjs)(?=\s|$)")
+
+
+def partial(command: str) -> bool:
+    """Does it run only some of the tests? ("node test.js" is the whole of it)"""
+    command = re.sub(r"^python3? -m (?=\S)", "", command)
+    return not re.match(r"(?:node|python3?)\s+(?!-m)", command) and bool(PART.search(f" {command.split(' ', 1)[1]}" if " " in command else ""))
 
 
 def signature(d: Path, command: str) -> str:
@@ -243,7 +276,7 @@ def _differences(folder: str, before: dict) -> list[tuple[str, Optional[str], Op
     return out + [(rel, old[2], None) for rel, old in before.items() if rel not in there]
 
 
-def make(project: Project, sid: str, done: list[dict], profile: str, servers: bool = True) -> list[Tool]:
+def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Tool]:
     """run_command for this project and answer; files it changes go to `done`, undone with the rest of the answer."""
     folder = project.folder
 
@@ -262,7 +295,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str, servers: bo
             return Outcome(f"Erro: {secret} guarda chaves e senhas; o conteúdo não vai para o modelo.", f"Não rodou {cmd[:80]}: mexe em segredos", status="error")
         if SERVER.search(f"{cmd}\n{script_of(here, cmd)[1]}") and not set(kinds_of(here, cmd)) & {"test", "lint", "types"}:
             return Outcome("Erro: isso é um servidor, que fica rodando e não termina. "
-                           + ("Proponha com o bloco <<<HARNESS:RUN>>>, que o usuário abre no Preview; " if servers else "Diga a ele que o app abre pelo Preview, dentro do projeto; ") + "aqui rode teste, lint ou build.",
+                           "Suba com run_app, que também abre a tela e conta o que quebrou; aqui rode teste, lint ou build.",
                            f"Não rodou {cmd[:80]}: é um servidor", status="error")
         if not box and (reason := wr.check_command(folder, cmd, profile, sub)[1]):
             return Outcome(f"Erro: {reason}.", f"Não rodou {cmd[:80]}: {reason[:120]}", status="error")
@@ -362,7 +395,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str, servers: bo
             note += f"\nO comando mudou {len(changed)} arquivo(s): {', '.join(changed[:10])}{'…' if len(changed) > 10 else ''}." + ("" if can_undo else " São muitos: isto não dá para desfazer pelo chat.")
         where = f" (em {sub})" if sub else ""
         shown = condense(text) or "(sem saída)"
-        run = {"command": cmd + where, "kinds": kinds, "ok": ok, "exit": res["exit_code"], "ms": res["duration_ms"], "changed": any(not GENERATED.search(x) for x in changed), "output": "\n".join(text.splitlines()[-40:])[-3000:]}
+        run = {"command": cmd + where, "kinds": kinds, "ok": ok, "exit": res["exit_code"], "ms": res["duration_ms"], "changed": any(not GENERATED.search(x) for x in changed), "part": partial(cmd), "output": "\n".join(text.splitlines()[-40:])[-3000:]}
         return Outcome(f"$ {cmd}{where}\n{end}, em {took}.{note}\n\n{shown}", f"Rodou {cmd}{where} · {'passou' if ok else 'passou do tempo' if res['reason'] else 'falhou'} · {took}",
                        untrusted=True, status="ok" if ok else "error", run=run, same="" if ok else f"{cmd}{where}:{_same(text)}")
 
@@ -372,8 +405,8 @@ def make(project: Project, sid: str, done: list[dict], profile: str, servers: bo
                  run_command, risk="act", gate=gate, allowed=allowed)]
 
 
-def prompt(folder: str, servers: bool = True) -> str:
+def prompt(folder: str) -> str:
     have = checks_of(folder)
-    lines = [RULES] + ([SERVERS] if servers else [])
+    lines = [RULES]
     lines.append(f"- As provas que este projeto já tem: {', '.join(have)}." if have else "- Este projeto ainda não tem teste, lint nem build configurado.")
     return "\n".join(lines)

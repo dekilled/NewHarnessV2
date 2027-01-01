@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, Play, Square, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -10,7 +10,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   create_reminder: Bell, list_reminders: ListChecks, cancel_reminder: BellOff,
   pc_power: Power, pc_lock: Lock, pc_volume: Volume1, pc_open: MonitorUp, pc_notify: BellRing,
   light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
-  read_terminal: SquareTerminal, run_command: SquareTerminal,
+  read_terminal: SquareTerminal, run_command: SquareTerminal, run_app: Play, app_health: MonitorUp, app_logs: SquareTerminal, stop_app: Square,
   list_files: FolderTree, read_file: FileText, write_file: FilePen, edit_file: FilePen, delete_file: Trash2,
   list_projects: FolderTree, create_project: FolderPlus,
   search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
@@ -31,6 +31,10 @@ export const running = (t: ToolUse) => {
   if (t.name.startsWith("pc_")) return "No computador…";
   if (t.name.startsWith("light_")) return "Falando com a lâmpada…";
   if (t.name === "run_command") return `Rodando ${t.args.comando ?? "o comando"}…`;
+  if (t.name === "run_app") return "Abrindo o app…";
+  if (t.name === "app_health") return "Conferindo o app…";
+  if (t.name === "app_logs") return "Lendo os registros do app…";
+  if (t.name === "stop_app") return "Parando o app…";
   if (t.name === "read_terminal") return "Lendo o terminal…";
   if (t.name === "list_projects") return "Olhando os projetos…";
   if (t.name === "create_project") return `Criando o projeto ${t.args.nome ?? ""}…`;
@@ -51,7 +55,7 @@ const argsPreview = (t: ToolUse) => {
     case "web_fetch": case "open_link": return String(a.url ?? "");
     case "open_app": return String(a.name ?? "");
     case "pc_power": return a.action === "cancel" ? "cancelar o desligamento agendado" : `${a.action === "restart" ? "reiniciar" : "desligar"} o computador ${minutes(a.minutes)}`;
-    case "run_command": return t.confirm?.shown || String(a.comando ?? "");
+    case "run_command": case "run_app": return t.confirm?.shown || String(a.comando ?? "");
     case "pc_lock": return "bloquear a tela do computador";
     case "read_file": case "write_file": case "edit_file": return pathOf(t);
     case "delete_file": return `apagar ${pathOf(t)}${a.projeto ? ` do projeto ${a.projeto}` : ""}`;
@@ -71,7 +75,7 @@ const argsPreview = (t: ToolUse) => {
 /** A call waiting for the user's OK: the answer is paused until Permitir/Negar. */
 export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | null }) => {
   const [busy, setBusy] = useState(false);
-  const command = t.name === "run_command";
+  const command = t.name === "run_command" || t.name === "run_app";
   const danger = !!t.confirm?.danger;
   const decide = async (allow: boolean, always = false) => {
     if (!sessionId) return;
@@ -90,7 +94,7 @@ export const ConfirmCard = ({ t, sessionId }: { t: ToolUse; sessionId: string | 
         <div className="min-w-0">
           {command ? (
             <>
-              <div>A Emma quer rodar:</div>
+              <div>{t.name === "run_app" ? "A Emma quer abrir o app:" : "A Emma quer rodar:"}</div>
               <code className="mt-1 block rounded-md bg-surface-sunken/70 px-2 py-1.5 font-mono text-[12px] text-fg break-all whitespace-pre-wrap" data-testid="confirm-command">{argsPreview(t)}</code>
               {t.confirm?.reason && <div className={`mt-1 ${danger ? "text-danger-300" : "text-warn-300/70"}`}>{danger ? `Cuidado: ${t.confirm.reason}.` : `${t.confirm.reason.charAt(0).toUpperCase()}${t.confirm.reason.slice(1)}.`}</div>}
             </>
