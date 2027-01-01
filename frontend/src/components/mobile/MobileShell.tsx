@@ -137,13 +137,14 @@ export const MobileShell = () => {
   const [home] = usePanel<Home>("home", {}, `${area}|${inside}|${activeSessionId}|${now?.state === "ready"}|${projects.length}|${nsfw}`);
 
   // The app opens on the Chat's first screen (unless she was working somewhere: AppContext goes there).
+  const here = useCallback((project: boolean) => { setArea(project ? "projects" : "chat"); setInside(project); setSub(""); }, []);
   useEffect(() => {
     if (!booted) { booted = true; if (localStorage.getItem("harness.project")) setActiveProjectId(null); }
+    else if (pid && area === "chat") here(true);  // the voice screen made a project of the conversation
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (!pid && activeSessionId) lastChat = activeSessionId; }, [pid, activeSessionId]);
 
-  const here = useCallback((project: boolean) => { setArea(project ? "projects" : "chat"); setInside(project); setSub(""); }, []);
   // Anything that changes the conversation from elsewhere (search, a reminder, "Emma, conserta") brings it to the screen.
   const quiet = useRef(true);
   const tool = useRef<Sub>("");
