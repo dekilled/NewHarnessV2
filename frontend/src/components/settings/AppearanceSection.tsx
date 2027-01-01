@@ -6,7 +6,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { Switch } from "@/components/ui/switch";
 import { setNavWay, setStartHidden, useNavWay, useStartHidden, type NavWay } from "@/lib/navBar";
 import { setFluid, setPen, useFluid, usePen } from "@/lib/fluid";
-import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES } from "@/lib/theme";
+import { compressImage, FONTS, rgbHex, Surface, Theme, toneOf, tonePalette, TONES, DEFAULT_THEME, edited, factoryOf } from "@/lib/theme";
 
 const clone = (t: Theme): Theme => structuredClone(t);
 
@@ -226,7 +226,7 @@ export const AppearanceSection = () => {
       <div className="flex flex-wrap items-center gap-2">
         <input data-testid="theme-name-input" value={draft.name} onChange={(e) => patch({ name: e.target.value })} disabled={draft.builtin}
           className="flex-1 min-w-[160px] bg-surface-sunken border border-line rounded-md px-3 py-2 text-sm disabled:opacity-60" placeholder="nome do tema" />
-        {!draft.builtin && (
+        {(!draft.builtin || dirty) && (
           <button data-testid="theme-save-changes-btn" onClick={saveChanges} disabled={!dirty} className="inline-flex items-center gap-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-40 text-white text-sm rounded-md px-3 py-2">
             <Save className="w-3.5 h-3.5" /> Salvar alterações
           </button>
@@ -234,7 +234,12 @@ export const AppearanceSection = () => {
         <button data-testid="theme-save-new-btn" onClick={() => { setNewName(draft.builtin ? "" : `${draft.name} cópia`); setDlg(true); }} className="inline-flex items-center gap-1.5 border border-line-strong hover:border-line-bold text-fg text-sm rounded-md px-3 py-2">
           <Plus className="w-3.5 h-3.5" /> Salvar como novo
         </button>
-        <button data-testid="theme-reset-btn" onClick={resetDefault} className="inline-flex items-center gap-1.5 border border-line text-fg-muted hover:text-fg text-sm rounded-md px-3 py-2">
+        {edited(active) && (
+          <button data-testid="theme-original-btn" onClick={() => { const f = clone(factoryOf(active.id)!); saveTheme(f); setDraft(f); toast.success("Tema de volta ao original"); }} className="inline-flex items-center gap-1.5 border border-line text-fg-muted hover:text-fg text-sm rounded-md px-3 py-2">
+            <RotateCcw className="w-3.5 h-3.5" /> Voltar ao original
+          </button>
+        )}
+        <button data-testid="theme-reset-btn" onClick={() => { resetDefault(); setDraft(clone(DEFAULT_THEME)); }} className="inline-flex items-center gap-1.5 border border-line text-fg-muted hover:text-fg text-sm rounded-md px-3 py-2">
           <RotateCcw className="w-3.5 h-3.5" /> Restaurar padrão
         </button>
       </div>
@@ -297,10 +302,11 @@ export const AppearanceSection = () => {
 
       {/* Superfícies */}
       <Group title="Superfícies translúcidas">
-        <SurfaceRow name="header" label="Header (topo)" s={draft.surfaces.header} header onChange={(p) => patchSurface("header", p)} />
-        <SurfaceRow name="left" label="Barra lateral esquerda" s={draft.surfaces.left} onChange={(p) => patchSurface("left", p)} />
-        <SurfaceRow name="right" label="Painel direito (RAG)" s={draft.surfaces.right} onChange={(p) => patchSurface("right", p)} />
-        <SurfaceRow name="bottom" label="Painel inferior (terminal / aprovações)" s={draft.surfaces.bottom} onChange={(p) => patchSurface("bottom", p)} />
+        <p className="text-xs text-fg-muted -mt-2">No celular: o topo, a lista de conversas, o painel da Emma e a barra de baixo com o campo de texto. No topo, só aparece com papel de parede.</p>
+        <SurfaceRow name="header" label="Topo" s={draft.surfaces.header} header onChange={(p) => patchSurface("header", p)} />
+        <SurfaceRow name="left" label="Barra lateral esquerda · lista de conversas no celular" s={draft.surfaces.left} onChange={(p) => patchSurface("left", p)} />
+        <SurfaceRow name="right" label="Painel direito (RAG) · painel da Emma no celular" s={draft.surfaces.right} onChange={(p) => patchSurface("right", p)} />
+        <SurfaceRow name="bottom" label="Painel inferior (terminal / aprovações) · barra de baixo no celular" s={draft.surfaces.bottom} onChange={(p) => patchSurface("bottom", p)} />
       </Group>
 
       {/* Cores */}
@@ -327,6 +333,7 @@ export const AppearanceSection = () => {
             className="w-full bg-surface-sunken border border-line rounded-md px-3 py-2 text-sm">
             {FONTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
           </select>
+          <span className="block text-[11px] text-fg-subtle mt-1.5">O celular não traz Georgia, Times, Courier, Arial, Verdana e Trebuchet: lá o app usa fontes livres parecidas, que vêm com ele.</span>
         </label>
         <Range testid="font-chat" label="Tamanho do texto do chat (mensagens e campo de digitação)" value={draft.font.chat ?? 1} min={0.85} max={1.6} step={0.05} unit="x" onChange={(v) => patch({ font: { ...draft.font, chat: v } })} />
         <div className="rounded-md border border-line bg-surface-sunken/50 px-3 py-2 text-fg-soft leading-relaxed" style={{ fontSize: `calc(13.5px * ${draft.font.chat ?? 1})` }} data-testid="font-chat-sample">
@@ -334,6 +341,15 @@ export const AppearanceSection = () => {
         </div>
         <Range testid="font-scale" label="Escala da interface inteira (zoom)" value={draft.font.scale} min={0.85} max={1.3} step={0.05} unit="x" onChange={(v) => patch({ font: { ...draft.font, scale: v } })} />
       </Group>
+
+      {dirty && (
+        // What he changes shows at once, but only stays when saved: said while it isn't.
+        <div className="sticky bottom-3 z-20 flex items-center gap-2 rounded-xl border border-line-strong bg-tone-panel shadow-xl p-3" data-testid="theme-unsaved">
+          <span className="flex-1 min-w-0 text-sm text-fg">Mudanças ainda não salvas</span>
+          <button onClick={() => setDraft(clone(active))} className="text-sm text-fg-muted hover:text-fg px-2 min-h-[40px]" data-testid="theme-discard">Descartar</button>
+          <button onClick={saveChanges} className="bg-brand-500 hover:bg-brand-400 text-white text-sm rounded-md px-4 min-h-[40px]" data-testid="theme-unsaved-save">Salvar</button>
+        </div>
+      )}
 
       <Dialog open={dlg} onOpenChange={setDlg}>
         <DialogContent className="bg-tone-panel border-line" data-testid="theme-save-dialog">

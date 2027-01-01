@@ -63,10 +63,10 @@ const ParamsPanel = ({ value, onChange, caps, refused }: { value: Sampling; onCh
 );
 
 const TASKS = [
-  { key: "chat", label: "Chat", hint: "Modo Chat livre" },
-  { key: "planner", label: "Planner", hint: "Modo Plan + extração de memória" },
-  { key: "rag", label: "RAG", hint: "Chat com contexto do projeto" },
-  { key: "coder", label: "Coder", hint: "Modos Build e Workspace" },
+  { key: "chat", label: "Chat", hint: "Conversa fora dos projetos" },
+  { key: "planner", label: "Planner", hint: "Planos num projeto e extração de memória" },
+  { key: "rag", label: "RAG", hint: "Conversa dentro de um projeto" },
+  { key: "coder", label: "Coder", hint: "Trabalho: criar, mudar, consertar e testar" },
   { key: "vision", label: "Visão", hint: "Mensagens com imagem (opcional; sem ele usa a tarefa do modo)" },
 ];
 

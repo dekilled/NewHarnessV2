@@ -77,7 +77,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     if (activeId === id) selectTheme("default");
   }, [activeId, selectTheme, nsfw]);
 
-  const resetDefault = useCallback(() => selectTheme("default"), [selectTheme]);
+  // The default one comes back as it came, edits included.
+  const resetDefault = useCallback(() => saveTheme(structuredClone(DEFAULT_THEME)), [saveTheme]);
 
   return (
     <Ctx.Provider value={{ themes, activeId, active, selectTheme, saveTheme, deleteTheme, resetDefault, preview }}>

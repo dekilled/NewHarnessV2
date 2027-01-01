@@ -73,17 +73,22 @@ export const tonePalette = (tone: Tone) => ({
 const hsl = (c: RGB) => { const [h, s, l] = toHsl(c); return `${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`; };
 export const rgbHex = (c: RGB) => "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("");
 
+// Android answers to these names with its own one serif, one sans and one mono, so there the font that comes with the
+// app (fonts.ts) goes first; a PC that has the real one keeps it.
+const ANDROID = /Android/i.test(navigator.userAgent);
+const near = (real: string, ours: string, last: string) => (ANDROID ? `"${ours}",${last}` : `${real},"${ours}",${last}`);
+
 export const FONTS: { key: string; label: string; stack: string }[] = [
   { key: "default", label: "IBM Plex (padrão)", stack: '"IBM Plex Sans",ui-sans-serif,sans-serif' },
   { key: "display", label: "Bricolage Display", stack: '"Bricolage Grotesque","IBM Plex Sans",sans-serif' },
   { key: "mono", label: "JetBrains Mono", stack: '"JetBrains Mono",ui-monospace,monospace' },
   { key: "system", label: "Sistema", stack: "system-ui,-apple-system,BlinkMacSystemFont,sans-serif" },
-  { key: "georgia", label: "Georgia (serifada)", stack: 'Georgia,"Times New Roman",serif' },
-  { key: "times", label: "Times (serifada)", stack: '"Times New Roman",Times,serif' },
-  { key: "courier", label: "Courier (mono)", stack: '"Courier New",Courier,monospace' },
-  { key: "arial", label: "Arial", stack: "Arial,Helvetica,sans-serif" },
-  { key: "verdana", label: "Verdana", stack: "Verdana,Geneva,sans-serif" },
-  { key: "trebuchet", label: "Trebuchet MS", stack: '"Trebuchet MS",Tahoma,sans-serif' },
+  { key: "georgia", label: "Georgia (serifada)", stack: near('Georgia', "Gelasio", '"Times New Roman",serif') },
+  { key: "times", label: "Times (serifada)", stack: near('"Times New Roman",Times', "Tinos", "serif") },
+  { key: "courier", label: "Courier (mono)", stack: near('"Courier New",Courier', "Cousine", "monospace") },
+  { key: "arial", label: "Arial", stack: near("Arial,Helvetica", "Arimo", "sans-serif") },
+  { key: "verdana", label: "Verdana", stack: near("Verdana,Geneva", "DejaVu Sans", "sans-serif") },
+  { key: "trebuchet", label: "Trebuchet MS", stack: near('"Trebuchet MS"', "Fira Sans", "sans-serif") },
 ];
 
 export const fontStack = (key: string): string => FONTS.find((f) => f.key === key)?.stack || FONTS[0].stack;
@@ -181,6 +186,10 @@ const ACTIVE_KEY = "harness_active_theme";
 // themes the user always had); the SFW one starts from the factory presets, without any wallpaper.
 const themesKey = (nsfw: boolean) => (nsfw ? THEMES_KEY : `${THEMES_KEY}_sfw`);
 const activeKey = (nsfw: boolean) => (nsfw ? ACTIVE_KEY : `${ACTIVE_KEY}_sfw`);
+
+/** An edited preset goes back to how it came. */
+export const factoryOf = (id: string) => PRESETS.find((p) => p.id === id);
+export const edited = (t: Theme) => { const f = t.builtin && factoryOf(t.id); return !!f && JSON.stringify({ ...DEFAULT_THEME, ...t }) !== JSON.stringify({ ...DEFAULT_THEME, ...f }); };
 
 export function loadThemes(nsfw = true): Theme[] {
   try {
@@ -315,6 +324,23 @@ const surfaceCss = (sel: string, base: string, s: Surface, allowNoBlur = false) 
   return `${sel}{background-color:rgba(${base},${s.opacity})!important;${b}}`;
 };
 
+/** The same surfaces in the phone's layout: top, conversations, Emma's panel, and the bottom bar with the box. The
+ * ones as they come leave the drawing he approved; the top only shows with a wallpaper behind it. */
+const phoneSurfaces = (t: Theme, hasImg: boolean) => {
+  const css = (k: keyof Theme["surfaces"], sel: string, color: string) => {
+    const s = t.surfaces[k] as HeaderSurface, was = DEFAULT_THEME.surfaces[k] as HeaderSurface;
+    if (s.opacity === was.opacity && s.blur === was.blur && !s.noBlur) return "";
+    const f = s.blur && !s.noBlur ? `blur(${s.blur}px)` : "none";
+    return `${sel}{background:color-mix(in srgb,var(--lm-${color}) ${Math.round(s.opacity * 100)}%,transparent)!important;backdrop-filter:${f}!important;-webkit-backdrop-filter:${f}!important;}`;
+  };
+  return [
+    hasImg ? css("header", '[data-testid="mobile-shell"]>.lm-head', "bg") : "",
+    css("left", '.lm-sh[data-testid="talks-sheet"]', "sheet"),
+    css("right", '.lm-ov[data-testid="emma-panel"]', "deep"),
+    css("bottom", ".lm-nav,.lm-cp", "nav"),
+  ].join("\n");
+};
+
 // Default title/subtitle colors follow the tone's greys; custom ones are kept.
 const toneText = (value: string, fallback: string, slateVar: string) => (value.toLowerCase() === fallback ? `rgb(var(${slateVar}))` : value);
 
@@ -376,6 +402,7 @@ ${surfaceCss('[data-testid="top-bar"]', BASE.header, t.surfaces.header, true)}
 ${surfaceCss('[data-testid="project-sidebar"]', BASE.left, t.surfaces.left)}
 ${surfaceCss('[data-testid="rag-context-panel"]', BASE.right, t.surfaces.right)}
 ${surfaceCss('[data-testid="bottom-panel"]', BASE.bottom, t.surfaces.bottom)}
+${phoneSurfaces(t, hasImg)}
 body.harness-solid #harness-bg{opacity:0!important;}
 body.harness-solid [data-testid="cockpit-root"],body.harness-solid [data-testid="mobile-shell"]{background:rgb(${BASE.app})!important;}
 body.harness-solid [data-testid="top-bar"]{background-color:rgb(${BASE.header})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}

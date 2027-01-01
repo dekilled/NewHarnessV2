@@ -146,7 +146,7 @@ class ChatIn(BaseModel):
     skill_id: Optional[str] = None
     active_file: Optional[str] = None
     approved_plan: Optional[str] = Field(default=None, max_length=40)
-    marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue|offer)$")  # sent by the app, not typed  # build turn: the Planner message whose plan was approved
+    marker: Optional[str] = Field(default=None, pattern=r"^(plan|build|continue|offer|pen)$")  # sent by the app, not typed; pen: his words, with the pen armed (lib/fluid.ts)  # build turn: the Planner message whose plan was approved
     offer_of: Optional[str] = Field(default=None, max_length=40)  # fluid build: the message whose offer the user accepted (intent.py)
     replace_from: Optional[str] = None  # last user message to replace (edit / retry / regenerate)
     client_tools: list[str] = Field(default=[], max_length=40)  # phone tools the Android app can run for this answer
@@ -466,6 +466,29 @@ def _opened(trail: list[dict]) -> Optional[dict]:
     return {"id": ap.id, "project_id": ap.project_id, "command": ap.raw, "folder": ap.sub} if ap and ap.status == "running" else None
 
 
+OFF = re.compile(r"\b(?:erros?|bugs?|problemas?|quebr\w+|trav\w+|falh\w+|test\w+|commit\w*|push|git)\b", re.I)
+
+
+def turn_route(content: str, history: list[dict], project: bool, named: bool) -> str:
+    """Whose turn this message is, in the one conversation: "coder" (work on files, a go-ahead, something that
+    broke), "planner" (a plan, in a project), or "" for talk, which stays with the usual route."""
+    words, kind = truth.words(content), intent.classify(content)
+    if project and kind == "plan":
+        return "planner"
+    if truth.needs_hands(content) or kind == "build":
+        return "coder"
+    if truth.only_talk(content, words):
+        return ""
+    last = next((m for m in reversed(history) if m["role"] == "assistant"), {})
+    asked = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    yes = kind in ("go", "continue", "undo") or truth.agrees(content) or intent.is_yes(content)
+    if yes and (last.get("offer") or last.get("task") in ("coder", "planner") or truth.offers(last.get("content", "")[-600:]) or truth.needs_hands(asked)):
+        return "coder"
+    if (project or named) and (truth.asks_run(content) or truth.place(words) or OFF.search(content)):
+        return "coder"
+    return ""
+
+
 async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Optional[Message] = None, use: Optional[tuple[Provider, str]] = None, missed: str = ""):
     """The events of one answer. With `duo`, the one who works answers a task and another model tells him
     (duo.py); user_msg: his message, when it is already saved; use: the model, instead of the route's;
@@ -488,6 +511,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     # chat/plan/build modes any more: she talks and, when asked, does the work with the file tools.
     # Outside a project it is the same conversation: her tools reach every project (desk.py).
     agent = bool(body.fluid and project)
+    pen = body.fluid and body.marker == "pen"  # he armed the pen: whatever the words, this message builds
     desk = await Desk.open(session, body.content, file_done := [], body.editing, body.editing_project) if body.fluid and not project else None
     if desk:
         mode = "chat"
@@ -519,6 +543,11 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         user_msg = Message(session_id=sid, role="user", content=body.content, marker=body.marker, mode=mode, mode_id=recipe.key if recipe else None, skill_id=body.skill_id, attachments=attach_ids)
         res = await db.messages.insert_one(user_msg.to_mongo())
         user_msg.id = str(res.inserted_id)
+    # One conversation, but each kind of turn has its route: work goes to the Coder's model, a plan to the Planner's.
+    if not use and task != "vision" and (agent or desk) and not (duo and duo.adult and duo.hot):
+        kind = "coder" if duo or pen else turn_route(body.content, history, bool(project), bool(desk and desk.named))
+        if kind and (r := await duo_mod.route(settings, kind)) and not (duo and duo.adult and duo_mod.is_claude(*r)):
+            task, (provider, model) = kind, r
 
     memories, citations, active = [], [], None
     if project:
@@ -578,6 +607,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         system += "\n\n" + desk.prompt(not observe)
     elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
+    if pen and not observe:
+        system += "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Faça o trabalho nos arquivos nesta resposta."
     if body.offer_of and project and mode in ("build", "workspace"):
         # "vai" to her offer (intent.py): what she offered is what she builds now.
         d = await db.messages.find_one({"_id": oid(body.offer_of)})
@@ -673,13 +704,13 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     # the project already has changes she may be telling about.
     before = next((m for m in reversed(history) if m["role"] == "assistant"), {})
     asked_before = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
-    agreed = bool(body.offer_of or plan_msg) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
+    agreed = bool(body.offer_of or plan_msg or pen) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
         before.get("offer") or truth.offers(before.get("content", "")[-600:]) or truth.needs_hands(asked_before)))
     before_this = await db.actions.find({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}).sort("created_at", -1).to_list(3000) if project or desk else []
     past_paths, past_push = list(dict.fromkeys(a["path"] for a in before_this if a.get("path"))), any(a["type"] == "git_push" for a in before_this)
     past_writes = bool(await db.actions.find_one({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}) if project or desk else False)
     # In the Chat a request is work on files when it says so, or when that is what they were doing.
-    at_work = bool(desk and (desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
+    at_work = bool(desk and (pen or desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
     agreed = agreed or bool(desk and desk.named and truth.orders_in(body.content))
     can_propose = bool(desk and observe) or bool(project and (agent or mode in ("build", "workspace")))
     shown = [c["source"] for c in citations] + [path for path, _, _ in at_hand] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
@@ -1333,7 +1364,7 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
     async def usual():
         """Today's single model in its place. An adult talk doesn't go to a Claude: to who takes it, or to nobody."""
         hot = None
-        if duo_mod.adult(recent) and any([(r := await duo_mod.route(settings, t)) and duo_mod.is_claude(*r) for t in ("chat", "rag", "vision")]):
+        if duo_mod.adult(recent) and any([(r := await duo_mod.route(settings, t)) and duo_mod.is_claude(*r) for t in ("chat", "rag", "coder", "planner", "vision")]):
             hot = await duo_mod.route(settings, duo_mod.HOT)
             if not hot:
                 return None
@@ -1358,7 +1389,7 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
             return truth.Facts(body.content, said, said, project=bool(project) or truth.about_files(body.content), agreed=truth.agrees(body.content) and truth.offers(before[-600:]), can_write=True, can_run=True)
 
         order = quick.match(body.content, set(body.client_tools) | {t.name for t in body.lumna_tools}) if not attached else None
-        due = bool(attached or order)
+        due = bool(attached or order or body.marker == "pen")
         held = due or record("").hands or truth.asks_device(body.content) or truth.asks_run(body.content)
         raw = ""
         if not order:

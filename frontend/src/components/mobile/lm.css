@@ -93,6 +93,7 @@
 .lm-cp .cm-editor .cm-placeholder { color: var(--lm-faint); }
 .lm-cp .k { width: 44px; height: 44px; display: grid; place-items: center; color: var(--lm-icon); border-radius: 50%; flex: none; }
 .lm-cp .k svg { width: 22px; height: 22px; }
+.lm-cp .k.on { background: color-mix(in srgb, var(--lm-vio) 24%, transparent); color: var(--lm-vio); }
 .lm-cp .s { background: var(--lm-send); color: var(--lm-on-send); }
 .lm-cp .s.rec { background: #dc2626; color: #fff; }
 .lm-pill .t small, .lm-pill .t code { display: inline; margin-left: 8px; font-size: 13px; color: var(--lm-faint); }

@@ -30,7 +30,7 @@ import { EmmaAvatar, useAnswerState } from "@/components/common/EmmaAvatar";
 import { setEmmaNow } from "@/lib/emmaNow";
 import { conversationMoved } from "@/lib/moved";
 import { onSeedChat, takeSeed } from "@/lib/seed";
-import { fluidOn, useFluid, type Intent, type IntentOption } from "@/lib/fluid";
+import { fluidOn, useFluid, usePen, type Intent, type IntentOption } from "@/lib/fluid";
 import type { Action, AskAnswer, Message, Mode } from "@/lib/types";
 
 const NOTHING: Message = { id: "", role: "assistant", content: "", mode: "chat" };
@@ -480,6 +480,8 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   // One chat, in a project or outside any (backend/desk.py): she reads and changes the files in the same answer.
   const fluidPref = useFluid();
   const fluid = fluidPref;
+  const penPref = usePen();
+  const [penArmed, setPenArmed] = useState(false);  // the next message builds, whatever its words
   const autoBuild = useRef(false);
   const buildTurn = useRef(false);  // a fluid build was sent: once it's done and nothing waits, back to talking
   const [autoPlan, setAutoPlan] = useState<Message | null>(null);
@@ -537,7 +539,9 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   const fluidSend = async (text: string, attachments: string[]) => {
     setAsk(null);
     if (!fluid || IMAGE_CMD.test(text)) return send(text, { attachments });
-    if (UNDO_RE.test(text)) {
+    const pen = penArmed && penPref;
+    setPenArmed(false);
+    if (!pen && UNDO_RE.test(text)) {
       try {
         const { data: it } = await api.post<Intent>("/intent", { content: text, session_id: activeSessionId, project_id: activeProject?.id });
         if (it.intent === "undo") return dispatch(text, attachments, it);
@@ -547,7 +551,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
     }
     const chat = keyOf("chat");
     if (chat) goTo("chat", chat);
-    return send(text, { attachments, mode: "chat", mode_id: chat });
+    return send(text, { attachments, mode: "chat", mode_id: chat, marker: pen ? "pen" : undefined });
   };
   // "Continuar no projeto": from the Chat she worked on a project that already existed.
   const goLive = useCallback(async (pid: string) => {
@@ -604,7 +608,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   const lastUser = messages.map((x) => x.role).lastIndexOf("user");
   const lu = lastUser >= 0 ? messages[lastUser] : undefined;
   const after = lastUser >= 0 ? messages[lastUser + 1] : undefined;
-  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, mode_id: lu.mode_id ?? undefined, skill_id: lu.skill_id ?? undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
+  const resend = (text?: string) => lu && send(text ?? lu.content, { mode: lu.mode, mode_id: lu.mode_id ?? undefined, skill_id: lu.skill_id ?? undefined, marker: lu.marker === "pen" ? "pen" : undefined, attachments: text === undefined || !IMAGE_CMD.test(text) ? lu.attachments : [], replace_from: lu.id });
   const resendRef = useRef(resend);
   resendRef.current = resend;
   const hasAfter = !!after;
@@ -625,7 +629,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   const more = busy && newest?.role === "assistant" ? detail(newest) : {};
   useEffect(() => { if (slim) setEmmaNow({ state, label }); }, [slim, state, label]);
   useEffect(() => () => { if (slim) setEmmaNow(null); }, [slim]);
-  const composer = <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
+  const composer = <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
   const list = messages.map((msg, i) => (
     <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
       <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}

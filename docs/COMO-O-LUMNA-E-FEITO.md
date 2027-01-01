@@ -359,6 +359,12 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
   `cd desktop && npm i && npm start`.
 
 
+## Rotas e caneta na conversa fluida
+
+Com a conversa fluida ligada, `turn_route` (`backend/routes_chat.py`) lê a mensagem e escolhe a rota: trabalho (criar, mudar, consertar, testar, ou um "pode" a algo combinado) usa a **Coder**; um plano, dentro de um projeto, usa a **Planner**; conversa fica na **RAG** (projeto) ou na **Chat** (fora dele). Rota sem modelo escolhido não muda nada. Foto continua na Visão.
+
+A **caneta** (Aparência) fica ao lado do microfone. Armada, a próxima mensagem vai com `marker: "pen"`: usa a Coder, e a trava da verdade cobra que algo tenha sido feito, mesmo que a frase soe como conversa.
+
 ## Conversa e trabalho em modelos separados (`backend/duo.py`)
 
 Teste, desligado de início: Configurações → Roteamento. Um modelo conversa (rota `talker`) e, quando há trabalho, termina com um bloco de tarefa. Só a tarefa vai para o modelo das rotas de sempre, que usa as mesmas ferramentas, aprovações e conferências. Depois quem conversou conta o resultado a partir dos registros, e a mesma trava da verdade lê o que foi dito.

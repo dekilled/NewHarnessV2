@@ -282,8 +282,12 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="in">
-            <ComposerInput inputRef={input} value={text} onChange={setText} onSubmit={submit} onPaste={onPaste} placeholder={imageMode && canGenerate ? "Descreva a imagem…" : activeProject ? "Fale do projeto…" : "Mensagem pra Emma…"} />
+            <ComposerInput inputRef={input} value={text} onChange={setText} onSubmit={submit} onPaste={onPaste} placeholder={imageMode && canGenerate ? "Descreva a imagem…" : pen?.armed ? "O que eu construo?" : activeProject ? "Fale do projeto…" : "Mensagem pra Emma…"} />
           </div>
+          {pen && !imageMode && (
+            <button className={`k ${pen.armed ? "on" : ""}`} onClick={pen.onToggle} aria-pressed={pen.armed} data-testid="composer-pen-btn"
+              aria-label={pen.armed ? "Caneta armada: a próxima mensagem constrói" : "Construir com a próxima mensagem"}><PenLine /></button>
+          )}
           {micToo && <button className="k" onClick={toggleMic} data-testid="composer-mic-btn" data-state={rec.state} aria-label="Falar"><Mic /></button>}
           {mic && rec.state === "idle" && activeProject && onVoice && !busy && <button className="k" onClick={onVoice} data-testid="voice-mode-btn" aria-label="Conversar por voz"><Ic n="voz" /></button>}
           {mic ? (
@@ -309,7 +313,7 @@ export const Composer = ({ onSend, onStop, onVoice, busy, useRag, setUseRag, fil
           onChange={setText}
           onSubmit={submit}
           onPaste={onPaste}
-          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : file && (mode === "build" || mode === "workspace") ? "muda isso pra mim…"
+          placeholder={imageMode && canGenerate ? "Descreva a imagem que você quer gerar…" : pen?.armed ? "O que eu construo?" : file && (mode === "build" || mode === "workspace") ? "muda isso pra mim…"
             : !["chat", "plan", "build", "workspace"].includes(m.key) ? `Escreva para a Emma: ${m.name}…`
             : projectMode && !projectMode.builtin ? `Escreva para a Emma no modo ${projectMode.name}…`
             : mode === "build" || mode === "workspace" ? "Peça uma mudança — ela segue o plano aprovado…" : mode === "plan" ? "Descreva o que quer planejar…" : "Converse livremente…"}

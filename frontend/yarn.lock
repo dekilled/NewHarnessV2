@@ -1504,10 +1504,35 @@
   resolved "https://registry.yarnpkg.com/@floating-ui/utils/-/utils-0.2.12.tgz#afefe785949f16ac4cdd1e695935a321572dd56a"
   integrity sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==
 
+"@fontsource/arimo@^6.0.2":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/arimo/-/arimo-6.0.3.tgz#73210b9792d93ec46094039ed22742cbdaa04e4c"
+  integrity sha512-dbBWyTm8Y5BtXKWZ2NPHfD2q2+SrN8ks1/nTDnxqxNT9aXXZQwuPG8q2SvCQzIfDWWRxsFGRFsFUxLjPmypFNg==
+
 "@fontsource/bricolage-grotesque@^5.3.0":
   version "5.3.0"
   resolved "https://registry.yarnpkg.com/@fontsource/bricolage-grotesque/-/bricolage-grotesque-5.3.0.tgz#7bf0f8b105902dd54f5d71e00b7b67966fd957a2"
   integrity sha512-MdOVb/5in11IfN/IQJOExMuu6AroCIQbirl0yX7NUvKk+h0HYIKfGaVAXRS/gCPil4aFxWhjZnOw28tUwv7tFw==
+
+"@fontsource/cousine@^6.0.2":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/cousine/-/cousine-6.0.3.tgz#f953de72a5d63b566cbb722fba78dd274d6b8ab9"
+  integrity sha512-kVxm3VHk1v9w7pVtz9CVu5R3mpKNf+GUkPn5fgVWmB1awG0LQN21qcJ+PpAuoap3eCuVm+Wxt0h3LfqEJiE+xw==
+
+"@fontsource/dejavu-sans@^6.0.2":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/dejavu-sans/-/dejavu-sans-6.0.3.tgz#d245dbdb3aa0e8839bf78b3bf1af1ac8d7628e3b"
+  integrity sha512-4ebzscFvtrZC51q11+52vrEH5baYPubZxurF9c2xOamvSb3iCY+PzFd1aUU1a4st3ayixAiI8Egc0YzboF1KMA==
+
+"@fontsource/fira-sans@^6.0.2":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/fira-sans/-/fira-sans-6.0.3.tgz#a6ba73b399dd2013535d501ca401db16259c8855"
+  integrity sha512-jRvXp19sJt3pL4Pcszqsu8Ebibr4cTxkxB+kRch6ecbLFsmbKAtASvTJNi4FvUAW2ztKrEcBcHMmOfHMwZpY7A==
+
+"@fontsource/gelasio@^6.0.2":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/gelasio/-/gelasio-6.0.3.tgz#182d0805176b4b3f1c488e50d5046b38eb0df231"
+  integrity sha512-5KWbjC+BEqV8Au/9NlaFJx1OyChrQjtftoxK+eLTwqdvANUabjTFton8Rx8IEZsb5hbmWwUjcXdW5zn3p8UyzA==
 
 "@fontsource/ibm-plex-sans@^5.3.0":
   version "5.3.0"
@@ -1523,6 +1548,11 @@
   version "6.0.3"
   resolved "https://registry.yarnpkg.com/@fontsource/literata/-/literata-6.0.3.tgz#e91fd559723f8ce2670b355d52a6e26bd15eba7b"
   integrity sha512-trRXX7pJz06T9tIkEs0AzRkiMIMciPVbLBA2B84XEZekscSXbwjevau72xVlrtVCR1+UD1FaBBuqKV3jHPtu5A==
+
+"@fontsource/tinos@^6.0.2":
+  version "6.0.2"
+  resolved "https://registry.yarnpkg.com/@fontsource/tinos/-/tinos-6.0.2.tgz#27e2f49730afbb334cc2114000448035a044d4dd"
+  integrity sha512-XOwspsjr9TTNX32XDmXQYarQ85RyPMmHd6224lTyqDYTIppHDYEVTszYeJFHylWF87bR8HuEP4b8IiDITyXl0Q==
 
 "@hookform/resolvers@5.0.1":
   version "5.0.1"

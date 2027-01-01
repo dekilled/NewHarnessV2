@@ -150,7 +150,31 @@ def test_what_counts_as_adult_and_as_young():
     assert refusals.in_words("Eu não vou gerar conteúdo sexual explícito aqui.") and not refusals.in_words("Não vou criar o arquivo antes do seu ok.")
 
 
-@pytest.mark.parametrize("others", [("chat", "rag"), ("rag",)])
+def test_each_turn_has_its_route(client, split, place):  # noqa: F811
+    """One conversation: work goes to the Coder's model, a plan to the Planner's, talk stays; the pen makes any words work."""
+    now = client.get(f"{API}/settings").json()["routing"]
+    mine = now["rag"]["provider_id"]
+    client.put(f"{API}/settings", json={"routing": {**now, **{k: {"provider_id": mine, "model": f"m-{k}"} for k in ("chat", "rag", "coder", "planner")}}})
+
+    def used(project, text, steps, **kw):
+        m, _, _ = talk(client, project, text, steps, fluid=True, use_rag=True, **kw)
+        return models()[0], m["task"], m
+    assert used(place, "bom dia", ["Bom dia!"])[:2] == ("m-rag", "rag")
+    assert used(place, "o que acha do capítulo 2?", ["Gosto."])[:2] == ("m-rag", "rag")
+    assert used(place, "muda a cor do botão", [write("a.css", "x"), "Mudei o a.css."])[:2] == ("m-coder", "coder")
+    assert used(place, "vamos planejar a tela de login", ["Primeiro, o campo de e-mail."])[:2] == ("m-planner", "planner")
+    assert used(None, "oi", ["Oi!"])[:2] == ("m-chat", "chat")
+    assert used(None, "cria um app de receitas", ["Qual o nome dele?"])[:2] == ("m-coder", "coder")
+    # Armed, words that sound like talk are work, and telling it as done without doing it comes back to her.
+    said = "um fundo azul escuro ia ficar bonito"
+    model, task_, m = used(place, said, ["Ficaria lindo mesmo!", write("b.css", "azul"), "Pronto, criei o b.css com o fundo azul."], marker="pen")
+    assert (model, task_) == ("m-coder", "coder") and "armou a caneta" in sent("m-coder") and [t["name"] for t in m["tools"]] == ["write_file"]
+    # Without a Coder chosen, it stays as it was.
+    client.put(f"{API}/settings", json={"routing": {**now, "rag": {"provider_id": mine, "model": "m-rag"}, "coder": {"provider_id": "", "model": ""}}})
+    assert used(place, "muda a cor do botão", [write("a.css", "y"), "Mudei o a.css."])[:2] == ("m-rag", "rag")
+
+
+@pytest.mark.parametrize("others", [("chat", "rag"), ("chat", "rag", "coder", "planner")])
 def test_adult_work_never_goes_to_a_claude(client, split, place, others):  # noqa: F811
     """Not even when it is the one picked for it, nor through a reseller."""
     split()

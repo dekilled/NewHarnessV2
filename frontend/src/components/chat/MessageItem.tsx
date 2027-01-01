@@ -295,7 +295,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
   const look = lookOf(msg.mode, msg.mode_id ? recipes?.find((r) => r.key === msg.mode_id) : null);
 
   // A message the app sent for you (plan / build): a step in the conversation, not a bubble.
-  if (msg.role === "user" && msg.marker) {
+  if (msg.role === "user" && msg.marker && msg.marker !== "pen") {
     const step = msg.marker === "plan" ? { icon: Compass, text: "Planner · montando o plano" }
       : msg.marker === "build" ? { icon: CheckCircle2, text: "Plano aprovado · Build" }
       : msg.marker === "offer" ? { icon: Sparkles, text: "Emma livre · fazendo o que ofereceu" } : { icon: Hammer, text: "Continuando a construção" };
