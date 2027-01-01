@@ -15,6 +15,8 @@ import { speechQueue, voicePref, type SpeechQueue } from "@/lib/voiceMode";
 import { MessageItem, type PlanHandlers } from "./MessageItem";
 import { modeIcon } from "@/lib/modeIcons";
 import { useVoiceEngine } from "@/lib/voiceMode";
+import { AgentsCard } from "./AgentsCard";
+import { OPEN, useAgents } from "@/lib/agents";
 import { Composer, IMAGE_CMD } from "./Composer";
 
 // "desfaz isso", "reverte", "volta como estava": the one thing the gate (backend intent.py) still reads.
@@ -102,6 +104,25 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
     if (messages.length) loadActions(messages);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actionsVersion]);
+
+  // The agents of this conversation; when one ends, its report is a new message here.
+  const [agents, reloadAgents] = useAgents(activeProject ? activeSessionId : null, busy);
+  const reports = agents.map((a) => a.message_id).filter(Boolean).join();
+  useEffect(() => {
+    if (busy || !activeSessionId || !reports || reports.split(",").every((id) => messages.some((m) => m.id === id))) return;
+    let here = true;
+    api.get<Message[]>(`/sessions/${activeSessionId}/messages`).then(({ data }) => {
+      if (!here || abortRef.current) return;
+      setMessages(data);
+      loadActions(data);
+      bumpActions();
+    }).catch(() => {});
+    return () => { here = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reports, busy, activeSessionId]);
+  // The card grew over the end of the talk: what was being read stays in sight.
+  const cardSize = `${agents.filter((a) => OPEN.has(a.status)).length}${agents.some((a) => a.ask)}`;
+  useEffect(() => { if (!focusMessageId) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [cardSize]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Search result: center the message and make it glow; otherwise follow the newest message.
   const focusLoaded = !!focusMessageId && messages.some((m) => m.id === focusMessageId);
@@ -357,6 +378,10 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
       }
     } catch (e) {
       return toast.error(errMsg(e));
+    }
+    if (busyRef.current && leave.current) {  // with agents he talks over her: the server stops that answer, and she takes both messages
+      leave.current();
+      setMessages((prev) => prev.map((x) => (x.streaming ? { ...x, streaming: false, interrupted: true } : x)));
     }
     const n = ++tmpSeq.current;
     const uId = `tmp-u-${n}`, aId = `tmp-a-${n}`;
@@ -618,17 +643,20 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   // Her photo is on top of the phone's screen: it shows what the newest answer is doing.
   const newest = messages[messages.length - 1];
   const answerState = useAnswerState(newest?.role === "assistant" ? newest : NOTHING);
-  const state = !busy && waiting.length ? "waiting" : answerState;
-  const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : "";
+  const working = agents.filter((a) => a.status === "running");
+  const state = !busy && (waiting.length || agents.some((a) => a.ask)) ? "waiting" : !busy && working.length ? "working" : answerState;
+  const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : state === "working" && working.length ? `${working.length} agente${working.length > 1 ? "s" : ""} trabalhando` : "";
   const more = busy && newest?.role === "assistant" ? detail(newest) : {};
   useEffect(() => { if (slim) setEmmaNow({ state, label }); }, [slim, state, label]);
   useEffect(() => () => { if (slim) setEmmaNow(null); }, [slim]);
-  const composer = <Composer onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
+  const team = !!settings?.agents && !settings.duo && settings.sandbox_profile !== "safe" && !!activeProject && fluid;
+  const agentsCard = <AgentsCard agents={agents} reload={reloadAgents} />;
+  const composer = <Composer free={team} onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
   const list = messages.map((msg, i) => (
     <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
       <MessageItem msg={msg} actions={actions} projectId={activeProject?.id} onAction={onAction} onAnswer={onAnswer}
         sessionId={activeSessionId} recipes={actionDefs} plan={planView}
-        turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" ? answerTurn : undefined} />
+        turn={i === lastUser ? userTurn : i > lastUser && i === messages.length - 1 && msg.role === "assistant" && !msg.agent ? answerTurn : undefined} />
     </div>
   ));
   if (slim) {
@@ -641,6 +669,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
         </div>
         {busy && <div className="lm-pill" data-testid="working-pill"><EmmaAvatar size={34} state={state} /><span className="t"><span data-testid="working-line">{label}</span>{more.files && !more.line && state !== "waiting" && <small>{more.files}</small>}{more.line && <code data-testid="running-line">{more.line}</code>}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
         {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
+        {agentsCard}
         {composer}
       </div>
     );
@@ -686,6 +715,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
         <div className="max-w-3xl mx-auto">
             {!ask && !busy && waiting.length > 0 && <FluidApproval key={waiting[0].id} action={waiting[0]} index={0} total={waiting.length} onDone={onAction} />}
             {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
+            {agentsCard}
             {composer}
         </div>
       </div>

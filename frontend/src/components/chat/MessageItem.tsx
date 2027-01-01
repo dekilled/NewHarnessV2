@@ -406,6 +406,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         )}
       </div>
       )}
+      {msg.agent && <div className="ag-by" data-status={msg.agent.status} data-testid={`agent-report-${msg.agent.n}`}>{msg.agent.status === "done" ? <CheckCircle2 /> : <AlertTriangle />}<b>{msg.agent.title}</b>{msg.agent.status === "done" ? "terminou" : "parou com erro"}</div>}
       <Attachments ids={msg.attachments} />
       {!plan?.quiet && <ToolTrail tools={msg.tools} sessionId={sessionId ?? null} />}
       <div className={msg.streaming && !msg.content && !slim ? "caret text-fg-subtle text-sm" : ""}>

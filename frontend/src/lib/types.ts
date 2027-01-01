@@ -121,6 +121,8 @@ export interface Message {
   skill_id?: string | null;
   created_at?: string;
   streaming?: boolean;
+  /** The report of an agent that ended (lib/agents.ts). */
+  agent?: { id: string; n: number; title: string; status: "done" | "failed"; closing: boolean } | null;
   ended_now?: boolean; // only on this page: the answer ended while he watched
   /** While streaming: how long the text was when her last tool started or ended (she is still working if it didn't grow). */
   calling?: { name: string; path: string };  // the call she is writing now (a long file takes a while)
@@ -295,7 +297,9 @@ export interface Settings {
   sandbox_profile: string;
   /** One model talks, another works (backend duo.py). */
   duo?: boolean;
-  tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; permissions: Record<string, "auto" | "ask" | "off"> };
+  /** On test (Developer): agents work at the same time inside a project (backend agents.py). */
+  agents?: boolean;
+  tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; app_hours?: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 
 export interface LastRun {

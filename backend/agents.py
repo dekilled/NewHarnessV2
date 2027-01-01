@@ -124,6 +124,7 @@ def doing(name: str, path: str, command: str) -> str:
             "web_search": "Pesquisando", "github_build": "Acompanhando o build", "git_commit": "Fazendo o commit", "git_push": "Enviando ao GitHub"}.get(name, "Trabalhando")
 
 
+CLOSE = asyncio.Lock()
 open_: dict[str, Agent] = {}  # by the agent's conversation
 
 
@@ -203,6 +204,9 @@ As partes:
 Leia os arquivos que eles fizeram e veja se as partes encaixam (nomes, importações, caminhos, formatos, visual). Conserte o que não encaixar. Se for um programa, rode o que o projeto tem de teste ou build e abra o app para ver funcionando. Se for texto, confira só a coerência entre os arquivos. Depois conte a ele, numa resposta curta, o que o projeto faz agora e o que ficou em aberto."""
 
 
+CLOSING_END = CLOSING[-40:]
+
+
 async def state(parent: str) -> str:
     """What she knows of them, in her instructions."""
     rows = []
@@ -222,16 +226,18 @@ async def _talk(parent: str) -> str:
 
 
 def _busy() -> int:
-    return sum(a.task is not None and a.info["status"] == "running" for a in open_.values())
+    return sum(a.info["status"] == "running" for a in open_.values())
 
 
 async def _go(a: Agent, content: str):
     """Starts (or starts again) its answer."""
     import routes_chat as chat
+    a.info.update(status="running", why="", started_at=now_iso(), ended_at=None, next="")  # (from here on nobody else starts it)
+    a.paused, a.error, a.message, a.now, a.line, a.again = False, "", None, "Começando", "", False
     others = [f"- {o.info['title']}: {', '.join(o.info['files']) or o.info['task'][:160]}" for o in open_.values() if o.sid != a.sid and o.parent == a.parent]
     a.about = WORKER.format(title=a.info["title"]) + ("\nOS OUTROS, AGORA:\n" + "\n".join(others) if others else "") + f"\n\nO FIM DA CONVERSA DELE COM VOCÊ:\n{await _talk(a.parent)}"
-    a.info.update(status="running", why="", started_at=now_iso(), ended_at=None, next="")
-    a.paused, a.error, a.message, a.now, a.line, a.again = False, "", None, "Começando", "", False
+    if open_.get(a.sid) is not a:
+        return  # stopped, or its conversation deleted, meanwhile
     job = chat.jobs[a.sid] = chat.Job(_work(a, chat.ChatIn(content=content, mode="chat", fluid=True, keep=True, use_rag=False)))
     a.task = job.task
     chat.keep_awake()
@@ -275,7 +281,8 @@ async def _ended(a: Agent, status: str, why: str):
         a.info["message_id"] = await _report(a)
     del open_[a.sid]
     await _save(a)
-    await _close(a)
+    async with CLOSE:  # two ending together: only one of them calls who joins the parts
+        await _close(a)
     await _pump()
 
 

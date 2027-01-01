@@ -734,7 +734,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
-        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe and not team, team=team, team_open=agents.titles(sid) if team else [], team_done=ended_before, can_run=can_run,
+        # (Joining the parts: what fits and what doesn't is the answer, there may be nothing to run or change.)
+        request = "Confira se as partes encaixam." + body.content.partition(agents.CLOSING_END)[2] if ctl and ctl.info["closing"] else body.content
+        return truth.Facts(request, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe and not team, team=team, team_open=agents.titles(sid) if team else [], team_done=ended_before, can_run=can_run,
                            disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes, past_paths=past_paths, past_push=past_push,
                            checks=checks_here or ([c for p in desk.used for c in shell_tools.proofs_of(p.folder)] if desk and can_run else []),
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
@@ -763,7 +765,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
 
         # An answer that should come from something done is only shown once the app checked it, so a false
         # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
-        hold = {"on": facts("", "", []).hands or truth.asks_device(body.content) or (can_run and truth.asks_run(body.content)), "text": ""}
+        hold = {"on": bool(ctl) or facts("", "", []).hands or truth.asks_device(body.content) or (can_run and truth.asks_run(body.content)), "text": ""}
         sent_back, failed, filled = 0, {}, 0
         lead = ""  # what she said before starting to work: he reads it while she works
         effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"

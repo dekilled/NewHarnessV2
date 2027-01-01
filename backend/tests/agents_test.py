@@ -119,6 +119,7 @@ def test_two_at_once_while_he_talks_then_joined(client, project):  # noqa: F811
     msgs = client.get(f"{API}/sessions/{sid}/messages").json()
     said = [x for x in msgs if x.get("agent")]
     assert [x["agent"]["closing"] for x in said] == [False, False, True] and {x["content"] for x in said[:2]} == {"Criei tela.html.", "Criei dados.json."}
+    assert said[2]["content"] == "As duas partes encaixam." and not said[2].get("check"), said[2]
     assert all(x["action_ids"] and x["build"]["applied"] for x in said[:2]) and os.path.exists(f"{base}/tela.html")
     assert "start_agents" not in {x["function"]["name"] for x in SEEN["Tela"][0]["tools"]}
     # his lists don't show the agents' conversations

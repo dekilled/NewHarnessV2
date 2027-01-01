@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, AudioLines, Bell, CloudDownload, Github, ImagePlus, KeyRound, type LucideIcon, Palette, Route, ScanSearch, ShieldCheck, Smile, SlidersHorizontal, TabletSmartphone, UserRound } from "lucide-react";
+import { ArrowLeft, AudioLines, Bell, CloudDownload, FlaskConical, Github, ImagePlus, KeyRound, type LucideIcon, Palette, Route, ScanSearch, ShieldCheck, Smile, SlidersHorizontal, TabletSmartphone, UserRound } from "lucide-react";
 import { Ic } from "@/components/mobile/Ic";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useBackCloses } from "@/lib/backCloses";
@@ -19,6 +19,7 @@ import { GitHubSection } from "@/components/settings/GitHubSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
 import { RemindersSection } from "@/components/settings/RemindersSection";
 import { DevicesSection } from "@/components/settings/DevicesSection";
+import { DeveloperSection } from "@/components/settings/DeveloperSection";
 import { AdvancedSection } from "@/components/settings/AdvancedSection";
 
 const TABS = [
@@ -36,6 +37,7 @@ const TABS = [
   { key: "account", label: "Conta", el: <AccountSection /> },
   { key: "backup", label: "Backup", el: <BackupSection /> },
   { key: "advanced", label: "Avançado", el: <AdvancedSection /> },
+  { key: "developer", label: "Developer", el: <DeveloperSection /> },
 ];
 
 // The phone's first screen: the same areas, in groups, with a line saying what is inside.
@@ -61,6 +63,7 @@ const GROUPS: { title: string; items: [key: string, icon: LucideIcon, about: str
     ["account", UserRound, "Senha, privacidade e atualização"],
     ["backup", CloudDownload, "Guardar e trazer tudo de volta"],
     ["advanced", SlidersHorizontal, "Modos e ações por baixo da conversa"],
+    ["developer", FlaskConical, "Funções em teste, para ligar e desligar"],
   ] },
 ];
 
