@@ -45,7 +45,10 @@ async def _token() -> tuple[str, dict]:
 
 async def _gh(method: str, path: str, token: str, **kw):
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.request(method, GH + path, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, **kw)
+        try:
+            r = await c.request(method, GH + path, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, **kw)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Não consegui falar com o GitHub. Confira a internet e tente de novo.")
     if r.status_code >= 400:
         raise HTTPException(400 if r.status_code != 401 else 401, f"GitHub respondeu {r.status_code}")
     return r.json()
@@ -171,7 +174,7 @@ async def git_status(pid: str):
     cwd = str(wr.project_root(p.folder))
     _, branch = await run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
     _, st = await run_git(["status", "--porcelain"], cwd)
-    return {"is_repo": True, "repo": p.git_repo, "branch": branch.strip(), "changes": [ln for ln in st.splitlines() if ln.strip()]}
+    return {"is_repo": True, "repo": p.git_repo, "branch": branch.strip(), "changes": [ln for ln in st.splitlines() if ln.strip()], "unsent": await _unsent(cwd)}
 
 
 @router.post("/projects/{pid}/git/pull")
@@ -196,13 +199,19 @@ async def propose_push(pid: str, body: CommitIn):
     p = await _repo_project(pid)
     await _token()
     _, st = await run_git(["status", "--porcelain"], str(wr.project_root(p.folder)))
-    if not st.strip():
+    if not st.strip() and not await _unsent(str(wr.project_root(p.folder))):
         raise HTTPException(400, "Nada para commitar")
-    a = Action(project_id=p.id, type="git_push", command=f"git commit + push: {body.message}", new_content=st.strip(), old_content=body.message, origin="user")
+    a = Action(project_id=p.id, type="git_push", command=f"git commit + push: {body.message}", new_content=st.strip() or "Só enviar: o commit já está feito aqui e ainda não foi para o GitHub.", old_content=body.message, origin="user")
     res = await db.actions.insert_one(a.to_mongo())
     a.id = str(res.inserted_id)
     await audit("github", f"Push proposto: {body.message}", p.id, action_id=a.id)
     return a.out()
+
+
+async def _unsent(cwd: str) -> bool:
+    """Commits that didn't reach GitHub (a push that failed half way): there is something to send even with nothing to commit."""
+    code, out = await run_git(["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], cwd)
+    return code == 0 and out.strip().isdigit() and int(out) > 0
 
 
 async def execute_push(p: Project, message: str) -> tuple[bool, str]:
@@ -210,7 +219,7 @@ async def execute_push(p: Project, message: str) -> tuple[bool, str]:
     cwd = str(wr.project_root(p.folder))
     ident = ["-c", f"user.name={cfg['name']}", "-c", f"user.email={cfg['email']}"]
     code, out = await run_git(["add", "--all"], cwd)
-    if code == 0:
+    if code == 0 and (await run_git(["status", "--porcelain"], cwd))[1].strip():
         code, out = await run_git([*ident, "commit", "-m", message], cwd)
     if code == 0:
         code, out2 = await run_git(["push", "origin", "HEAD"], cwd, token, timeout=300)

@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 import pc_actions
-from core import DB_PATH, db
+from core import DB_PATH, db, in_background
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("wake")
@@ -256,7 +256,7 @@ async def download_model():
         raise HTTPException(400, "A palavra de ativação funciona só com o LUMNA rodando direto no computador.")
     if (_state["download"] or {}).get("state") != "downloading":
         _state["download"] = {"state": "downloading", "progress": 0}
-        asyncio.create_task(_download())
+        in_background(_download())
     return status_info()
 
 

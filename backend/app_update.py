@@ -24,6 +24,7 @@ from typing import Optional
 import httpx
 from fastapi import APIRouter, HTTPException
 
+from core import in_background
 from github import _token
 
 router = APIRouter(prefix="/api")
@@ -184,7 +185,7 @@ async def download():
         raise HTTPException(400, f"Pouco espaço livre no celular: {info['free_mb']} MB livres, a atualização precisa de uns {need} MB. "
                                  "Apague arquivos (APKs antigos em Downloads, por exemplo) e tente de novo.")
     _job.update(state="downloading", run=latest["run"], progress=0, error="", file=None)
-    asyncio.create_task(_download(info["current"]["repo"], latest.get("artifact_id"), latest["run"], latest["size_mb"], latest.get("asset_id")))
+    in_background(_download(info["current"]["repo"], latest.get("artifact_id"), latest["run"], latest["size_mb"], latest.get("asset_id")))
     return _job
 
 

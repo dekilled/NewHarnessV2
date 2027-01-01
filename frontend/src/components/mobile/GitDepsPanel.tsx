@@ -7,7 +7,7 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 
 type Repo = { full_name: string; private: boolean; description: string };
-type GitStatus = { is_repo: boolean; repo?: string; branch?: string; changes?: string[] };
+type GitStatus = { is_repo: boolean; repo?: string; branch?: string; changes?: string[]; unsent?: boolean };
 type Dep = { label: string; command: string };
 type Line = { n: number; line: string; error: boolean; t: string };
 
@@ -91,7 +91,7 @@ const GitCard = () => {
         await api.post(`/projects/${activeProject.id}/git/pull`);
         toast.success("Pull concluído");
       } else {
-        await api.post(`/projects/${activeProject.id}/git/commit-push`, { message: msg });
+        await api.post(`/projects/${activeProject.id}/git/commit-push`, { message: msg.trim() || "Enviar o que já está salvo" });
         toast.success("Commit & push enviado para a fila de aprovação");
         setMsg("");
         bumpActions();
@@ -128,8 +128,8 @@ const GitCard = () => {
             {busy === "pull" ? <Loader2 className="w-4 h-4 animate-spin" /> : <GitPullRequestArrow className="w-4 h-4" />} Pull
           </button>
           <input data-testid="git-commit-message-input" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="mensagem do commit" className="w-full min-h-[44px] md:min-h-0 bg-surface-sunken border border-line rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500" />
-          <button data-testid="git-push-btn" disabled={!!busy || !msg.trim() || !gs.changes?.length} onClick={() => run("push")} className={`${btn} w-full bg-ok-600 hover:bg-ok-500 text-white font-medium`}>
-            {busy === "push" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />} Commit & push (requer aprovação)
+          <button data-testid="git-push-btn" disabled={!!busy || (gs.changes?.length ? !msg.trim() : !gs.unsent)} onClick={() => run("push")} className={`${btn} w-full bg-ok-600 hover:bg-ok-500 text-white font-medium`}>
+            {busy === "push" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />} {gs.changes?.length || !gs.unsent ? "Commit & push" : "Enviar o commit que faltou"} (requer aprovação)
           </button>
         </div>
       )}

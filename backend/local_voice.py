@@ -26,7 +26,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import pc_actions
-from core import DB_PATH
+from core import DB_PATH, in_background
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("local_voice")
@@ -110,7 +110,7 @@ async def install(body: InstallIn):
     if _job["state"] == "running":
         raise HTTPException(409, "Já tem uma instalação em andamento")
     _job.update(what=body.what, state="running", log=[], error="")
-    asyncio.create_task(_install(body.what))
+    in_background(_install(body.what))
     return status()
 
 

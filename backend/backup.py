@@ -137,7 +137,7 @@ def restore(src: Path, password: str = "") -> dict:
                 name = info.filename[3:-6]
                 if name in SKIP or not name.replace("_", "").isalnum():
                     continue
-                rows[name] = [(r["id"], r["doc"]) for r in (json.loads(line) for line in z.read(info).decode().splitlines() if line.strip())]
+                rows[name] = [(r["id"], r["doc"]) for r in (json.loads(line) for line in z.read(info).decode().split("\n") if line.strip())]
         if not rows:
             raise HTTPException(400, "O backup não tem dados")
         if password:

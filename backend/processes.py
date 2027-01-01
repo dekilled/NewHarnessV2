@@ -15,7 +15,7 @@ from typing import Optional
 import httpx
 
 import preview_tap
-from core import now_iso
+from core import in_background, now_iso
 from workspace_runtime import build_limits, check_command, kill_tree, preexec, safe_path, sandbox_env
 
 PORTS = range(4100, 4200)
@@ -133,10 +133,24 @@ def _detect_port(ap: AppProcess, line: str):
     ap.port_detected = True
 
 
+async def _lines(stream: asyncio.StreamReader):
+    """Its output line by line, whatever their size (readline gives up at 64 KB, and the app would hang with its output full)."""
+    rest = b""
+    while data := await stream.read(65536):
+        *whole, rest = (rest + data).split(b"\n")
+        for line in whole:
+            yield line
+        if len(rest) > 65536:
+            yield rest
+            rest = b""
+    if rest:
+        yield rest
+
+
 async def _pump(ap: AppProcess):
     assert ap.proc and ap.proc.stdout
-    async for raw in ap.proc.stdout:
-        line = raw.decode("utf-8", "replace").rstrip("\n")
+    async for raw in _lines(ap.proc.stdout):
+        line = raw.decode("utf-8", "replace")
         ap.log(line)
         if ap.kind != "task":
             _detect_port(ap, line)
@@ -199,8 +213,8 @@ async def start(project_id: str, folder: str, command: str, profile: str, kind: 
             ap.tap, ap.view_port = await preview_tap.serve(ap, door), door
         except OSError:
             pass  # without it the preview goes straight to the app, as before
-    asyncio.create_task(_pump(ap))
-    asyncio.create_task(_watchdog(ap))
+    in_background(_pump(ap))
+    in_background(_watchdog(ap))
     return ap, ""
 
 

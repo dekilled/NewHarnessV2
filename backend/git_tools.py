@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 import app_update
 import shell_tools
 import workspace_runtime as wr
-from core import Project, audit, db, dec, enc, now_iso, oid
+from core import Project, audit, db, dec, enc, in_background, now_iso, oid
 from github import GH, REPO_RE, _cfg, _token, run_git
 from project_tools import is_secret
 from tools import Ask, Outcome, Tool
@@ -546,7 +546,7 @@ async def get_apk(body: ApkIn):
     if app_update.free_mb() < need:
         raise HTTPException(400, f"Pouco espaço livre no celular: precisa de uns {need} MB.")
     _job.update(state="downloading", name=body.name, progress=0, error="", file=None)
-    asyncio.create_task(app_update._download(body.repo, body.artifact_id, 0, body.size_mb, body.asset_id, f"app-{int(time.time())}", _job))
+    in_background(app_update._download(body.repo, body.artifact_id, 0, body.size_mb, body.asset_id, f"app-{int(time.time())}", _job))
     return _job
 
 

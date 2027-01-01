@@ -200,7 +200,7 @@ class WakeService : Service() {
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.wake_channel), NotificationManager.IMPORTANCE_MIN))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, MainActivity.open(this), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 2, Intent(this, WakeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -241,9 +241,13 @@ class WakeService : Service() {
                     rec.startRecording()
                     while (alive && !Mic.busy()) {
                         val n = rec.read(buf, 0, block)
-                        if (n <= 0) continue
+                        if (n < 0) { Thread.sleep(1000); break } // the microphone died (another app, the system): opened again
+                        if (n == 0) continue
                         if (recognizer.acceptWaveForm(buf, n) && hit(recognizer.result)) { heard = true; break }
                     }
+                } catch (e: IllegalStateException) { // somebody else has the microphone now
+                    Log.w(TAG, "microphone refused", e)
+                    Thread.sleep(2000)
                 } finally {
                     runCatching { rec.stop() }
                     rec.release()

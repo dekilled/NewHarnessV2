@@ -1621,7 +1621,10 @@ async def extract_memory(sid: str):
         return []
     convo = "\n\n".join(f"{m['role'].upper()}: {m['content'][:2000]}" for m in reversed(msgs))
     provider, model = await duo_mod.talk_route("planner", await get_settings())
-    raw = await complete(provider, model, [{"role": "system", "content": MEMORY_EXTRACT}, {"role": "user", "content": convo}])
+    try:
+        raw = await complete(provider, model, [{"role": "system", "content": MEMORY_EXTRACT}, {"role": "user", "content": convo}])
+    except Exception as e:
+        raise HTTPException(502, f"O modelo ({provider.name} / {model}) não respondeu: {error_detail(e) or str(e)[:200]}")
     match = re.search(r"\[.*\]", raw, re.S)
     try:
         items = json.loads(match.group(0)) if match else []

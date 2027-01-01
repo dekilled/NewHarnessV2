@@ -37,6 +37,7 @@ async def _cfg() -> VoiceConfig:
     return cfg
 
 
+ASR_MODEL = "transcribe-2-pro"
 FREE_TTS_MODEL = "s2.1-pro-free"
 
 
@@ -92,18 +93,22 @@ async def transcribe(data: bytes, filename: str, mime: str) -> str:
     if local_voice.engine_ready(voice.stt_engine, "stt"):
         return await local_voice.transcribe(data, filename, voice.whisper_model, voice.language)
     cfg = await _cfg()
-    form = {"ignore_timestamps": "true"}
+    # Without these two, who spoke ("<|speaker:0|>") and the sounds ("[laughter]") come written in the middle of the words.
+    form = {"ignore_timestamps": "true", "diarize": "false", "tag_audio_events": "false"}
     if cfg.language.strip():
         form["language"] = cfg.language.strip()
+    asr = cfg.asr_model.strip()
+    if asr in ("", "transcribe-1"):  # retired by Fish Audio on 2026-12-31
+        asr = ASR_MODEL
     try:
         async with httpx.AsyncClient(timeout=120) as c:
             r = await c.post(f"{FISH_BASE}/v1/asr", data=form, files={"audio": (filename or "audio.webm", data, mime or "application/octet-stream")},
-                             headers=_headers(cfg, cfg.asr_model))
+                             headers=_headers(cfg, asr))
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Falha ao falar com o Fish Audio: {e}")
     if r.status_code != 200:
         _fail(r, "transcrição")
-    return (r.json().get("text") or "").strip()
+    return re.sub(r"[ \t]+", " ", re.sub(r"<\|speaker:\d+\|>", " ", r.json().get("text") or "")).strip()
 
 
 @router.post("/stt")

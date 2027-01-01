@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebMessage
 import android.webkit.WebMessagePort
@@ -35,6 +36,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var port: WebMessagePort? = null
     private var loaded = false
+    private var ended = false
     private val tools = DeviceTools(context)
 
     // The screen under the panel (see ScreenCapture): in memory only, cleared when the panel closes.
@@ -52,7 +54,9 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
         setOnClickListener { close() }
     }
 
-    private val web = WebView(context).apply {
+    private var web = createWeb()
+
+    private fun createWeb(): WebView = WebView(context).apply {
         setBackgroundColor(Color.TRANSPARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true // same login as the app (shared storage)
@@ -69,6 +73,13 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (Uri.parse(url).let { it.host == "127.0.0.1" && it.port == HarnessService.PORT }) connect(view)
+            }
+
+            // The system took the page's process (memory). Unanswered, it closes the whole app, and the backend
+            // with it in the middle of her work: the panel gets a new page instead.
+            override fun onRenderProcessGone(gone: WebView, detail: RenderProcessGoneDetail): Boolean {
+                main.post { rebuild(gone) }
+                return true
             }
         }
         webChromeClient = object : WebChromeClient() {
@@ -105,6 +116,17 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
                 runCatching { HarnessService.start(context) }.onFailure { showStatus(context.getString(R.string.assist_open_app)) }
             }
         }
+    }
+
+    private fun rebuild(gone: WebView) {
+        if (ended || gone !== web) return
+        view.removeView(gone)
+        gone.destroy()
+        port = null
+        web = createWeb()
+        view.addView(web, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        loaded = HarnessStatus.current == HarnessState.Ready
+        if (loaded) web.loadUrl("${HarnessService.BASE_URL}assistant")
     }
 
     private fun showStatus(text: String) {
@@ -163,7 +185,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
             action == "bio-query" -> send(JSONObject().put("type", "bio").put("supported", false).put("enrolled", false))
             action == "assist-close" -> close()
             action == "assist-open-app" -> {
-                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                context.startActivity(MainActivity.open(context))
                 close()
             }
         }
@@ -203,6 +225,7 @@ class AssistPanel(private val context: Context, private val close: () -> Unit) {
     }
 
     fun destroy() {
+        ended = true
         Mic.release("panel")
         unobserve()
         voice.destroy()

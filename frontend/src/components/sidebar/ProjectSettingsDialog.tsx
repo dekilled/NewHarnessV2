@@ -72,7 +72,7 @@ export const ProjectSettingsDialog = ({ project, onClose }: { project: Project; 
     }
   };
   const remove = async () => {
-    if (!window.confirm("Desconectar projeto? Os arquivos na pasta são preservados; índice, memória e ações são removidos.")) return;
+    if (!window.confirm("Desconectar projeto? Os arquivos na pasta ficam e as conversas vão para as soltas; índice, memória e ações são removidos.")) return;
     await api.delete(`/projects/${project.id}`);
     if (activeProject?.id === project.id) setActiveProjectId(null);
     await refreshProjects();

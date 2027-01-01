@@ -16,13 +16,13 @@ from auth import LOOPBACK_ORIGIN_RE, PUBLIC_PATHS, current_user, ensure_local_ke
 TOKEN_PATHS = ("/api/pv/", "/api/px/", "/api/dl/")
 from auth import router as auth_router  # noqa: E402
 from backup import router as backup_router  # noqa: E402
-from core import Provider, Settings, db  # noqa: E402
+from core import SECRET_CONFIGS, Provider, Settings, db, in_background  # noqa: E402
 from github import router as github_router  # noqa: E402
 from git_tools import router as git_tools_router  # noqa: E402
 from media import router as media_router  # noqa: E402
 from routes_chat import router as chat_router  # noqa: E402
 from routes_config import router as config_router  # noqa: E402
-from routes_projects import router as projects_router  # noqa: E402
+from routes_projects import loose_ends, router as projects_router  # noqa: E402
 from search import router as search_router  # noqa: E402
 from diagnose import router as diagnose_router  # noqa: E402
 from reminders import router as reminders_router  # noqa: E402
@@ -118,9 +118,10 @@ app.add_middleware(
 
 async def encrypt_secrets_at_rest():
     for doc in await db.providers.find().to_list(200):
-        await db.providers.replace_one({"_id": doc["_id"]}, Provider.from_mongo(doc).to_mongo())
+        if not str(doc.get("api_key") or "").startswith("enc:"):  # (rewriting one this install can't read would erase it)
+            await db.providers.replace_one({"_id": doc["_id"]}, Provider.from_mongo(doc).to_mongo())
     doc = await db.settings.find_one({"key": "global"})
-    if doc:
+    if doc and any((key := str((doc.get(n) or {}).get("api_key") or "")) and not key.startswith("enc:") for n in SECRET_CONFIGS):
         await db.settings.replace_one({"_id": doc["_id"]}, Settings.from_mongo(doc).to_mongo())
 
 
@@ -141,8 +142,11 @@ async def startup():
     await nsfw_profile.migrate()  # everything before the SFW/NSFW profiles is NSFW (once)
     await modes.migrate()  # the old per-project lists of "modes" become modes of actions (once)
     await modes.refresh_templates()  # unedited Aprendizado/Ideias follow the new focus
+    import rag
     import search
-    asyncio.create_task(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)
+    in_background(rag.resume())
+    await loose_ends()
+    in_background(asyncio.to_thread(search.ensure_index))  # the search index (filled once, then by triggers)
 
 
 @app.on_event("shutdown")

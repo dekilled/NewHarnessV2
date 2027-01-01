@@ -49,6 +49,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         runCatching { Reminders.scheduleAll(context) }
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { Reminders.showMissed(context) }
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching { AppUpdater.cleanup(context) } // the update is installed
         if (KeepAlive.enabled(context)) runCatching { HarnessService.start(context) }
         runCatching { WakeWord.resume(context) } // allowed before Android 14; later, when the app opens

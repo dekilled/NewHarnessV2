@@ -29,7 +29,7 @@ class WakeTile : TileService() {
         }
         val ready = WakeWord.modelReady(this) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val target = if (ready) Intent(this, WakeTileActivity::class.java)
-        else Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_WAKE_SETUP)
+        else MainActivity.open(this).setAction(MainActivity.ACTION_WAKE_SETUP)
         open(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

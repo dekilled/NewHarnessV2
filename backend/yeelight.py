@@ -40,6 +40,7 @@ log = logging.getLogger("yeelight")
 PORT = 55443
 DISCOVERY = os.environ.get("YEELIGHT_DISCOVERY_ADDR", "239.255.255.250:1982")
 TIMEOUT = 3.0
+LATE = timedelta(minutes=30)  # how late a schedule still runs
 MSEARCH = b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\nMAN: "ssdp:discover"\r\nST: wifi_bulb\r\n\r\n'
 
 
@@ -285,6 +286,10 @@ async def run_due() -> None:
     now = datetime.now(timezone.utc).isoformat()
     for job in await db.light_jobs.find({"status": "pending"}).to_list(500):
         if job["at"] > now:
+            continue
+        if datetime.fromisoformat(job["at"]) < datetime.now(timezone.utc) - LATE:
+            # The LUMNA was closed at that time: a lamp that lights up hours later is worse than one that didn't.
+            await db.light_jobs.update_one({"_id": job["_id"]}, {"$set": {"status": "failed", "ran_at": now_iso(), "error": "a LUMNA estava fechada nesse horário"}})
             continue
         ok, errors = 0, []
         for did in job["devices"]:

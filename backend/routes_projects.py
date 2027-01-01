@@ -1,4 +1,3 @@
-import json
 import os
 import re
 from destructive import command_level
@@ -91,6 +90,13 @@ async def patch_project(pid: str, body: ProjectPatch):
     return (await get_project(pid)).out()
 
 
+async def loose_ends():
+    """Conversations of a project that is gone show among the loose ones: pointing to it, no list would show them."""
+    alive = [str(p["_id"]) for p in await db.projects.find({}, {"_id": 1}).to_list(5000)]
+    for s in await db.sessions.find({"project_id": {"$nin": [None, ""] + alive}}).to_list(5000):
+        await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"project_id": None}})
+
+
 @router.delete("/projects/{pid}")
 async def delete_project(pid: str):
     p = await get_project(pid)
@@ -99,6 +105,7 @@ async def delete_project(pid: str):
         await pm.stop(ap.id)
     for col in ("rag_chunks", "memories", "actions"):
         await db[col].delete_many({"project_id": pid})
+    await loose_ends()
     await audit("project", f"Projeto desconectado (arquivos preservados): {p.name}", pid)
     return {"ok": True}
 
@@ -452,11 +459,26 @@ async def execute_action(a: Action, p: Project):
             await _finish(a, "failed" if reason else "executed", reason or f"App iniciado na porta {ap.port} — veja o Preview")
     except HTTPException as e:
         await _finish(a, "failed", str(e.detail))
+    except (OSError, ValueError) as e:  # no space left, a name the disk doesn't take: told, never left waiting
+        await _finish(a, "failed", f"Não deu: {e}"[:400])
     await audit("action", f"Aprovado: {a.type} {a.path or a.command}", p.id, action_id=a.id, status=a.status)
+
+
+_approving: set[str] = set()  # approved and still running: a second tap doesn't run it again
 
 
 @router.post("/actions/{aid}/approve")
 async def approve(aid: str, body: ApproveIn):
+    if aid in _approving:
+        raise HTTPException(409, "Já aprovada: ainda está rodando")
+    _approving.add(aid)
+    try:
+        return await _approve(aid, body)
+    finally:
+        _approving.discard(aid)
+
+
+async def _approve(aid: str, body: ApproveIn) -> dict:
     a = await _pending(aid)
     p = await get_project(a.project_id)
     if body.always and a.type == "command" and a.command and a.command not in p.allowed_commands and command_level(a.command)[0] != "danger":
@@ -490,6 +512,8 @@ async def forget_command(pid: str, body: CommandIn):
 
 @router.post("/actions/{aid}/reject")
 async def reject(aid: str):
+    if aid in _approving:
+        raise HTTPException(409, "Já aprovada: ainda está rodando")
     a = await _pending(aid)
     await _finish(a, "rejected", "Descartado pelo usuário")
     await audit("action", f"Rejeitado: {a.type} {a.path or a.command}", a.project_id, action_id=a.id)

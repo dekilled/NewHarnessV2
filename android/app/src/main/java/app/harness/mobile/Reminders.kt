@@ -20,6 +20,7 @@ import org.json.JSONObject
  */
 object Reminders {
     private const val CHANNEL = "reminders"
+    private const val LATE_MS = 24 * 3_600_000L
     private fun prefs(context: Context) = context.getSharedPreferences("harness_reminders", Context.MODE_PRIVATE)
 
     fun sync(context: Context, json: String) {
@@ -48,6 +49,18 @@ object Reminders {
         }
     }
 
+    /** The phone was off at their time: they show now, late, instead of never. */
+    fun showMissed(context: Context) {
+        val list = stored(context)
+        val now = System.currentTimeMillis()
+        for (i in 0 until list.length()) {
+            val r = list.optJSONObject(i) ?: continue
+            if (r.optLong("at") in (now - LATE_MS)..(now - 60_000) && r.optString("id") !in shown(context)) show(context, r.optString("id"), r.optString("text"))
+        }
+    }
+
+    private fun shown(context: Context): Set<String> = prefs(context).getStringSet("shown", emptySet()).orEmpty()
+
     private fun cancelAll(context: Context) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val list = stored(context)
@@ -65,6 +78,7 @@ object Reminders {
     }
 
     fun show(context: Context, id: String, text: String) {
+        prefs(context).edit().putStringSet("shown", (shown(context) + id).toList().takeLast(200).toSet()).apply()
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.reminders_channel), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -73,7 +87,7 @@ object Reminders {
         )
         val open = PendingIntent.getActivity(
             context, id.hashCode(),
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            MainActivity.open(context),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(context, CHANNEL)

@@ -103,6 +103,11 @@ export const ModelCombo = ({ value, models, onChange, placeholder = "modelo", te
           ))}
         </ul>
       )}
+      {open && items.length === 0 && (
+        <p className="absolute z-50 mt-1 w-full rounded-md border border-line bg-tone-panel shadow-xl px-2.5 py-2 text-xs text-fg-muted" data-testid={testId ? `${testId}-empty` : undefined}>
+          Nenhum modelo na lista. Escolha um provedor primeiro, ou digite o nome do modelo.
+        </p>
+      )}
     </div>
   );
 };

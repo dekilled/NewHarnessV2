@@ -49,10 +49,13 @@ def _file_chunks(project: Project) -> list[Chunk]:
             if os.path.islink(p):
                 continue
             ext = os.path.splitext(fn)[1].lower()
-            if ext not in TEXT_EXT or os.path.getsize(p) > MAX_FILE:
+            try:
+                if ext not in TEXT_EXT or os.path.getsize(p) > MAX_FILE:
+                    continue
+                with open(p, "rb") as f:
+                    data = f.read()
+            except OSError:  # gone in the meantime (an install, a build)
                 continue
-            with open(p, "rb") as f:
-                data = f.read()
             if is_binary(data):
                 continue
             rel = os.path.relpath(p, base)
@@ -80,7 +83,7 @@ async def index_project(project: Project):
     pid = project.id
     await db.projects.update_one({"_id": oid(pid)}, {"$set": {"index_status": "indexing", "index_error": ""}})
     try:
-        chunks = _file_chunks(project)
+        chunks = await asyncio.to_thread(_file_chunks, project)
         await db.rag_chunks.delete_many({"project_id": pid, "source_type": "file"})
         forget(pid)
         embedded = await _store(chunks)
@@ -90,6 +93,12 @@ async def index_project(project: Project):
     except Exception as e:
         log.exception("index failed")
         await db.projects.update_one({"_id": oid(pid)}, {"$set": {"index_status": "error", "index_error": str(e)[:300]}})
+
+
+async def resume():
+    """The app closed in the middle of an index: done again, instead of "indexando…" forever."""
+    for d in await db.projects.find({"index_status": "indexing"}).to_list(500):
+        await index_project(Project.from_mongo(d))
 
 
 def _html_to_text(raw: str) -> str:

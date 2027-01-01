@@ -74,6 +74,7 @@ const ProviderCard = ({ p, onSaved }: { p: Provider; onSaved: () => void }) => {
     }
   };
   const remove = async () => {
+    if (!window.confirm(`Apagar o provedor "${p.name}"? A chave dele vai junto.`)) return;
     await api.delete(`/providers/${p.id}`);
     onSaved();
   };

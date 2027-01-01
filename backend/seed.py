@@ -71,11 +71,12 @@ Ideia: adicionar seção de depoimentos.
 
 
 async def seed():
-    if not await db.providers.find_one({"preset": "ollama"}):
+    first = not await db.settings.find_one({"key": "global"})  # what he deleted later doesn't come back at the next start
+    if first and not await db.providers.find_one({"preset": "ollama"}):
         p = Provider(name="Ollama Cloud", preset="ollama", base_url="https://ollama.com/v1", api_key=os.environ.get("OLLAMA_API_KEY", ""),
                      models=["gemma4:31b-cloud", "gpt-oss:120b", "kimi-k2.6", "deepseek-v4.1-flash"])
         await db.providers.insert_one(p.to_mongo())
-    if not await db.settings.find_one({"key": "global"}):
+    if first:
         prov = await db.providers.find_one({"preset": "ollama"})
         target = RouteTarget(provider_id=str(prov["_id"]), model="gemma4:31b-cloud")
         gkey = os.environ.get("GEMINI_API_KEY", "")
@@ -83,19 +84,19 @@ async def seed():
                      embedding=EmbeddingConfig(enabled=bool(gkey), api_key=gkey),
                      personality="Direto, técnico e caloroso. Pensa em voz alta quando útil, mas sem enrolação.")
         await db.settings.insert_one(s.to_mongo())
-    if not await db.skills.find_one({"builtin": True}):
+    if first and not await db.skills.find_one({"builtin": True}):
         await db.skills.insert_many([Skill(**k, builtin=True).to_mongo() for k in SKILLS])
-    if not await db.skills.find_one({"name": IMPLEMENT["name"], "builtin": True}):
+    if first and not await db.skills.find_one({"name": IMPLEMENT["name"], "builtin": True}):
         res = await db.skills.insert_one(Skill(**IMPLEMENT, builtin=True).to_mongo())
         await db.skills.update_one({"name": "Gerar spec de feature", "builtin": True, "next_skill_id": None}, {"$set": {"next_skill_id": str(res.inserted_id)}})
-    if not await db.skills.find_one({"name": SERVE["name"], "builtin": True}):
+    if first and not await db.skills.find_one({"name": SERVE["name"], "builtin": True}):
         await db.skills.insert_one(Skill(**SERVE, builtin=True).to_mongo())
     demo = ROOT / "demo-landing"
-    if not demo.exists():
+    if first and not demo.exists():
         demo.mkdir(parents=True)
         for name, content in DEMO_FILES.items():
             (demo / name).write_text(content, encoding="utf-8")
-    if not await db.projects.find_one({"folder": "demo-landing"}):
+    if first and not await db.projects.find_one({"folder": "demo-landing"}):
         p = Project(name="Demo Landing", folder="demo-landing", description="Landing page estática de exemplo.")
         res = await db.projects.insert_one(p.to_mongo())
         p.id = str(res.inserted_id)

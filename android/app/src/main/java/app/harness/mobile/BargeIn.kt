@@ -66,7 +66,8 @@ class BargeIn(private val onBarge: () -> Unit) {
             rec.startRecording()
             while (running) {
                 val n = rec.read(buf, 0, frame)
-                if (n <= 0) continue
+                if (n < 0) break
+                if (n == 0) continue
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 val db = 20 * log10(max(sqrt(sum / n), 1.0) / 32768.0).toFloat()

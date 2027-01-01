@@ -8,6 +8,7 @@ import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -60,13 +61,15 @@ class MainActivity : Activity() {
     private var pendingPhoto: Pair<java.io.File, Uri>? = null
     private val biometric by lazy { BiometricLogin(this) }
     private val deviceTools by lazy { DeviceTools(this) }
+    private val updates: (JSONObject) -> Unit = { sendToPage(it) }
+    private val wakeNews: (JSONObject) -> Unit = { m -> runOnUiThread { sendToPage(m) } }
     private var voiceBridge: VoiceBridge? = null
     // Speech/TTS callbacks may come from other threads; the channel is used from the UI thread.
     private fun voice() = voiceBridge ?: VoiceBridge(this) { m -> runOnUiThread { sendToPage(m) } }.also { voiceBridge = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppUpdater.listener = { sendToPage(it) }
+        AppUpdater.listener = updates
         buildViews()
         drawBehindSystemBars()
         getSharedPreferences(UI_PREFS, MODE_PRIVATE).getString(UI_BG, null)?.let { applyBackground(it, save = false) }
@@ -112,7 +115,7 @@ class MainActivity : Activity() {
         sendToPage(KeepAlive.status(this))
         // "Oi Emma" comes back after a restart (Android doesn't let it start from the background), and
         // the page learns whether LUMNA became the assistant meanwhile.
-        WakeWord.listener = { m -> runOnUiThread { sendToPage(m) } }
+        WakeWord.listener = wakeNews
         WakeWord.resume(this)
         sendToPage(WakeWord.status(this))
     }
@@ -129,8 +132,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        AppUpdater.listener = null
-        WakeWord.listener = null
+        if (AppUpdater.listener === updates) AppUpdater.listener = null
+        if (WakeWord.listener === wakeNews) WakeWord.listener = null
         voiceBridge?.destroy()
         unobserve?.invoke()
         super.onDestroy()
@@ -266,6 +269,12 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 splashReady = true
                 splashCommand?.let { view.evaluateJavascript(it, null) }
+            }
+
+            // Unanswered, the loss of the page's process closes the whole app.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                removeSplash()
+                return true
             }
         }
         loadUrl("file:///android_asset/splash/index.html")
@@ -699,6 +708,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** The app's screen, the one already open when there is one (a second copy would run the page twice). */
+        fun open(context: Context): Intent =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
         const val CHANNEL_HELLO = "harness-app-port"
         const val REQUEST_FILE = 42
         const val REQUEST_MIC = 43

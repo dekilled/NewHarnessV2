@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import os
@@ -188,6 +189,17 @@ class Settings(BaseDocument):
         for name in SECRET_CONFIGS:
             d[name]["api_key"] = enc(d[name]["api_key"])
         return d
+
+
+_running: set[asyncio.Task] = set()
+
+
+def in_background(coro) -> asyncio.Task:
+    """Runs coro on its own. Kept until it ends: Python may throw away a task nobody holds, in the middle of it."""
+    t = asyncio.create_task(coro)
+    _running.add(t)
+    t.add_done_callback(_running.discard)
+    return t
 
 
 class Project(BaseDocument):

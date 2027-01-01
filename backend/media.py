@@ -1,4 +1,5 @@
 """Images: chat attachments (for model vision, or generated), project uploads and raw image reads."""
+import asyncio
 import base64
 import os
 import re
@@ -125,7 +126,7 @@ async def store_file(data: bytes, name: str) -> dict:
             raise HTTPException(422, "Não entendi nada nesse áudio")
         typ, mime, text = "audio", audio, said[:MAX_EXTRACT_CHARS]
     elif data.startswith(b"%PDF-"):
-        typ, mime, text = "pdf", "application/pdf", pdf_text(data)
+        typ, mime, text = "pdf", "application/pdf", await asyncio.to_thread(pdf_text, data)
     else:
         text = as_text(data)
         if text is None:

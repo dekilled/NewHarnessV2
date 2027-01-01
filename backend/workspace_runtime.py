@@ -139,7 +139,10 @@ def tree(folder: str, max_entries: int = 3000) -> list[dict]:
                 node["children"] = [] if (e.name in IGNORED_DIRS or depth > 8) else walk(e, depth + 1)
                 items.append(node)
             else:
-                items.append({"name": e.name, "path": rel, "type": "file", "size": e.stat().st_size})
+                try:
+                    items.append({"name": e.name, "path": rel, "type": "file", "size": e.stat().st_size})
+                except OSError:  # gone in the meantime (a build, an install)
+                    continue
         return items
 
     return walk(base, 0)
