@@ -150,6 +150,8 @@ def _run(q: str, project_id: Optional[str], nsfw: bool = False) -> list[dict]:
             continue
         if bool(s.get("nsfw")) != nsfw:
             continue  # the other profile's conversations (nsfw_profile.py)
+        if s.get("parent"):  # an agent's own conversation: its report is in his
+            continue
         sessions[key] = {"title": s.get("title", ""), "project_id": pid, "project_name": projects.get(pid or "", ""), "updated_at": s.get("updated_at", "")}
 
     hits: list[dict] = []

@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+import agents
 import app_tools
 import artifacts
 import preview_tap
@@ -103,6 +104,8 @@ async def delete_project(pid: str):
     await db.projects.delete_one({"_id": oid(pid)})
     for ap in [x for x in pm.REGISTRY.values() if x.project_id == pid]:
         await pm.stop(ap.id)
+    for a in [a for a in agents.open_.values() if a.project_id == pid]:
+        await agents.forget(a.parent)
     for col in ("rag_chunks", "memories", "actions"):
         await db[col].delete_many({"project_id": pid})
     await loose_ends()

@@ -34,6 +34,7 @@ import modes  # noqa: E402
 import nsfw_profile  # noqa: E402
 import intent  # noqa: E402
 import story  # noqa: E402
+import agents  # noqa: E402
 import panel  # noqa: E402
 import local_voice  # noqa: E402
 from seed import seed  # noqa: E402
@@ -64,6 +65,7 @@ app.include_router(search_router)
 app.include_router(diagnose_router)
 app.include_router(reminders_router)
 app.include_router(panel.router)
+app.include_router(agents.router)
 app.include_router(commands_router)
 app.include_router(yeelight.router)
 app.include_router(app_update.router)

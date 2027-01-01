@@ -8,11 +8,13 @@ answer's changes back (modes.undo_plan, the same as a build).
 """
 import difflib
 import re
+import time
 import unicodedata
 from typing import Callable, Optional
 
 from fastapi import HTTPException
 
+import agents
 import workspace_runtime as wr
 from core import Action, Project, db
 from project_tools import _files, _rel, is_secret
@@ -105,6 +107,9 @@ def his_name(folder: str, request: str, path: str) -> str:
     return next((a for a in asked if len(stem(a)) > 3 and stem(a) in stem(name) and stem(a) not in have and a.rsplit(".", 1)[-1].lower() == name.rsplit(".", 1)[-1].lower()), "")
 
 
+LAST: dict[tuple[str, str], tuple[str, float]] = {}  # (project, path) -> who wrote it last with these tools, and when
+
+
 def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list[str] = (), request: str = "", other: Optional[Callable[[str], Optional[Project]]] = None) -> list[Tool]:
     """The three tools for this project and answer; each change made is appended to `done` (Action.out()).
     `seen` is what she read in this answer (project_tools.SEEN): a whole file is only replaced by who saw it whole.
@@ -120,6 +125,8 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
         res = await db.actions.insert_one(a.to_mongo())
         a.id = str(res.inserted_id)
         done.append(a.out())
+        agents.wrote(sid, path)
+        LAST[(project.id, path)] = (sid, time.monotonic())
         return a.out()
 
     def current(path: str) -> dict | None:
@@ -130,6 +137,9 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
 
     def blocked(path: str, old: dict | None) -> Outcome | None:
         """Why this file can't be touched now, if it can't."""
+        if (who := agents.owner(project.id, path, sid)):
+            return Outcome(f"Erro: {path} é parte do agente \"{who}\", que está trabalhando nele agora. Não mexa: siga com a sua parte e diga no fim o que precisa mudar lá.",
+                           f"Não mexeu em {path}: está com {who}", status="error")
         if path in editing:
             return Outcome(f"Erro: o usuário está com {path} aberto, com mudanças que ainda não salvou. Não mexa nele: avise e peça para salvar ou descartar.",
                            f"Não mexeu em {path}: você está editando", status="error")

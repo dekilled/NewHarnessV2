@@ -42,6 +42,7 @@ class SettingsIn(BaseModel):
     system_prompt: Optional[str] = None
     sandbox_profile: Optional[str] = None
     duo: Optional[bool] = None
+    agents: Optional[bool] = None
 
 
 def public_settings(s: Settings) -> dict:
@@ -230,6 +231,8 @@ async def write_settings(body: SettingsIn):
         s.system_prompt = body.system_prompt
     if body.duo is not None:
         s.duo = body.duo
+    if body.agents is not None:
+        s.agents = body.agents
     if body.sandbox_profile is not None:
         prof = PROFILES.get(body.sandbox_profile)
         if not prof or not prof["enabled"]:

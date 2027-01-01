@@ -173,6 +173,7 @@ class Settings(BaseDocument):
     nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "build"  # safe (Observar) | build (Dupla) | full: what she does by herself (docs/CONTRATO-EMMA.md)
+    agents: bool = False  # on test (Developer): inside a project the work goes to agents and the talk stays free (agents.py)
     duo: bool = False  # one model talks, another works (duo.py): routing["talker"], routing["hot"] and the usual routes
     profiles_v: int = 0  # 2: the profile was picked with the contract's meaning
 
@@ -238,6 +239,8 @@ class Session(BaseDocument):
     assist_log: bool = False
     work_project: str = ""  # a conversation outside projects: the one she is working on, where she writes (desk.py)
     read_project: str = ""  # …and the last one she read there, while she hasn't changed any
+    parent: str = ""  # an agent's own conversation (agents.py): the one it works for; never in his lists
+    agent: Optional[dict] = None  # …and what it is: {n, title, task, files, after, batch, status, changed, told…}
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -266,6 +269,7 @@ class Message(BaseDocument):
     refused: Optional[dict] = None  # who said no to the request: {who: emma | provider | image | app, name, why}
     check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
+    agent: Optional[dict] = None  # the report of an agent that ended (agents.py): {id, n, title, status, closing}
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)
     plan_status: str = ""  # executed | rejected | undone
     questions: list[dict] = []  # the card of questions she ended with (modes.extract_questions)

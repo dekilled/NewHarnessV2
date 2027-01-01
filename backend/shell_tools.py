@@ -30,6 +30,7 @@ import terminal_log
 import workspace_runtime as wr
 from core import Action, Project, db, oid
 from destructive import command_level
+from file_tools import LAST
 from project_tools import _files, _rel, is_secret
 from tools import Ask, Outcome, Tool
 
@@ -276,6 +277,9 @@ def _differences(folder: str, before: dict) -> list[tuple[str, Optional[str], Op
     return out + [(rel, old[2], None) for rel, old in before.items() if rel not in there]
 
 
+TURN: dict[str, asyncio.Lock] = {}  # the command running in each project
+
+
 def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Tool]:
     """run_command for this project and answer; files it changes go to `done`, undone with the rest of the answer."""
     folder = project.folder
@@ -342,11 +346,13 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
         elif always and not sub and cmd not in p.allowed_commands:
             await db.projects.update_one({"_id": oid(p.id)}, {"$set": {"allowed_commands": [*p.allowed_commands, cmd][-200:]}})
 
-    async def keep_changes(before: Optional[dict]) -> tuple[list[str], bool]:
+    async def keep_changes(before: Optional[dict], began: float) -> tuple[list[str], bool]:
         """The files the command changed, kept so that "desfaz isso" puts them back: (names, can be undone)."""
         if before is None:
             return [], False
         diff = await asyncio.to_thread(_differences, folder, before)
+        # What another agent wrote meanwhile isn't this command's.
+        diff = [x for x in diff if not ((w := LAST.get((project.id, x[0]))) and w[0] != sid and w[1] >= began)]
         if len(diff) > MAX_CHANGED:
             return [x[0] for x in diff], False
         for rel, old, new in diff:
@@ -358,6 +364,13 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
 
     async def run_command(args: dict) -> Outcome:
         got = await prepare(args)
+        if isinstance(got, Outcome) or command_level(got[0])[0] == "free":
+            return await _run(got)
+        # One at a time in each project: two installs together break each other, and who changed what would be a guess.
+        async with TURN.setdefault(project.id, asyncio.Lock()):
+            return await _run(got)
+
+    async def _run(got) -> Outcome:
         if isinstance(got, Outcome):
             return got
         cmd, sub, _ = got
@@ -372,14 +385,15 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             if tell and line and time.monotonic() - last["at"] > 0.7:
                 last["at"] = time.monotonic()
                 tell(line[:160])
+        began = time.monotonic()
         before = None if free else await asyncio.to_thread(_photo, folder)
         try:
             res = await wr.run_command(folder, cmd, profile, sub, live)  # (live goes to his screen only)
         except asyncio.CancelledError:
             if not free:
-                await keep_changes(before)
+                await keep_changes(before, began)
             raise
-        changed, can_undo = ([], True) if free else await keep_changes(before)
+        changed, can_undo = ([], True) if free else await keep_changes(before, began)
         text = await asyncio.to_thread(clean, folder, (res["stdout"] + ("\n" + res["stderr"] if res["stderr"].strip() else "")).strip("\n"))
         await terminal_log.record(project.id, cmd if not sub else f"cd {sub} && {cmd}", "emma", {**res, "stdout": text, "stderr": ""})
         if res["denied"]:

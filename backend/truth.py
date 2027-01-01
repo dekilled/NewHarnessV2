@@ -356,6 +356,9 @@ class Facts:
     disk: Optional[list[str]] = None        # files different from before this answer (file_tools.changed)
     can_run: bool = False                   # this answer has run_command (shell_tools.py)
     can_write: bool = False                 # this answer has edit_file and write_file (one conversation, file_tools.py)
+    team: bool = False                      # the work goes to agents (agents.py): here she only hands it out
+    team_open: list[str] = field(default_factory=list)  # the agents that haven't ended
+    team_done: list[str] = field(default_factory=list)
     talks: bool = False                     # this turn's work is the words themselves: a plan, questions, passing the turn
     proposals: int = 0                      # file blocks in the answer (cards waiting for his OK, or applied by the app)
     commands: int = 0                       # command blocks in the answer
@@ -422,7 +425,12 @@ class Facts:
 
     @property
     def acted(self) -> bool:
-        return bool(self.proposals or self.changed)
+        return bool(self.proposals or self.changed or self.handed)
+
+    @property
+    def handed(self) -> bool:
+        """An agent got work, a note or an order in this answer."""
+        return self.team and self.ok("start_agents", "tell_agent", "control_agent")
 
     @property
     def hands(self) -> bool:
@@ -478,6 +486,22 @@ LINK = re.compile(r"\b(?:pra|para|usando|com|que|a partir|baseado|de acordo|segu
 EARLIER = ("antes", "ontem", "já tinha", "anterior", "da outra vez", "na última")
 
 
+AGENT = re.compile(r"(?<!\w)(?:agentes?|equipe|time|partes?)(?!\w)", re.I)
+ORDERED = re.compile(r"(?<!\w)(?:passei|mandei|avisei|deleguei|dividi|separei|coloquei|botei|pausei|parei|retomei|reiniciei|recomecei|ajustei|combinei|comecei|segurei|entendi)(?!\w)", re.I)  # what she does with them
+
+
+ENDED = re.compile(r"(?<!\w)(?:terminou|terminaram|acabou|acabaram|conclui\w*|concluí\w*|finalizou|finalizaram|pront[oa]s?|entregou|entregaram)(?!\w)", re.I)
+LATER = re.compile(r"(?<!\w)(?:quando|assim que|depois que|até|se|falta|ainda|nada|nenhum\w*|não|vai|vão|logo)(?!\w)", re.I)
+
+
+def _not_yet(f: Facts, s: str) -> bool:
+    """An agent told as finished that isn't."""
+    if not AGENT.search(s) or not ENDED.search(s) or LATER.search(s) or s.endswith("?"):
+        return False
+    low = s.lower()
+    return not f.team_done or (any(t.lower() in low for t in f.team_open) and not any(t.lower() in low for t in f.team_done))
+
+
 def _unwritten(f: Facts, s: str) -> str:
     """The file this sentence says was written and wasn't, when other files were: "criei a.md e b.md" with only a.md."""
     m = SAVED.search(s)
@@ -531,6 +555,14 @@ def check(f: Facts) -> Optional[Problem]:
 
     lie_done = lambda s: bool(did_work(s)) or _saved(s) or delivers(s) or promises(s)  # noqa: E731
     nothing = "Nada foi mudado no projeto nesta resposta."
+    if f.team:
+        if (early := [s for s in told if _not_yet(f, s)]):
+            return Problem("done", "você contou que um agente terminou, e ele ainda não terminou", "Os agentes ainda estão trabalhando nisso.", lambda s: s in early)
+        told = [s for s in told if not AGENT.search(s)]  # what an agent did is in its own report
+        mine = [s for s in mine if not AGENT.search(s)]
+        if f.handed and any(not _has(s, EARLIER) and not ORDERED.search(s) and (did_work(s) or _saved(s) or delivers(s)) for s in told):
+            return Problem("done", "você contou como feito o que os agentes só começaram agora", "Os agentes ainda estão trabalhando nisso.",
+                           lambda s: not AGENT.search(s) and not ORDERED.search(s) and (bool(did_work(s)) or _saved(s) or delivers(s)))
     if not f.acted:
         if hands and any(did_work(s) or (_saved(s) and not on_git(s)) for s in told):
             return Problem("done", "você contou uma mudança, e nenhum arquivo do projeto mudou", nothing, lie_done)
@@ -657,7 +689,8 @@ def notes(f: Facts, pending: Optional[int] = None) -> list[str]:
 
 def nudge(p: Problem, f: Facts) -> str:
     if p.kind in ("done", "promise", "idle") and f.hands:
-        way = ("Faça agora com edit_file (trecho) ou write_file (arquivo novo) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
+        way = ("Passe agora o trabalho com start_agents (ou o recado com tell_agent, se já há agente para isso) e diga só que começou, no futuro: nada está pronto ainda." if f.team
+               else "Faça agora com edit_file (trecho) ou write_file (arquivo novo) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
                if f.can_write else "Proponha agora a mudança com o bloco <<<HARNESS:EDIT ...>>> (arquivo completo), que ele aprova num toque, e diga que está proposta, não feita."
                if f.can_propose else "Neste modo você lê o projeto, mas não altera. Se ajudar, leia o que precisa e responda com base nisso; diga com clareza que a mudança "
                "ainda não foi feita e que no modo Construir você pode propor.")

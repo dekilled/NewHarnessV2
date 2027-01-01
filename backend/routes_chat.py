@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import agents
 import quick
 import pc_actions  # noqa: F401  registers the PC tools (when the backend runs on a computer)
 import reminders  # registers the reminder tools
@@ -88,7 +89,7 @@ async def list_sessions(project_id: Optional[str] = None):
     q = {"project_id": project_id if project_id and project_id != "none" else None}
     docs = await db.sessions.find(await nsfw_profile.scope(q)).sort("updated_at", -1).to_list(400)
     # Commands from the assistant panel live in the command log (GET /api/commands), not here.
-    return [Session.from_mongo(d).out() for d in docs if not d.get("assist_log")][:200]
+    return [Session.from_mongo(d).out() for d in docs if not d.get("assist_log") and not d.get("parent")][:200]
 
 
 @router.post("/sessions")
@@ -114,6 +115,7 @@ async def patch_session(sid: str, body: SessionPatch):
 @router.delete("/sessions/{sid}")
 async def delete_session(sid: str):
     await _session(sid)
+    await agents.forget(sid)
     await db.sessions.delete_one({"_id": oid(sid)})
     await db.messages.delete_many({"session_id": sid})
     return {"ok": True}
@@ -315,6 +317,9 @@ def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
     """An earlier answer with its tool use, the way the model itself works: natively, the calls and
     their results as real tool messages; in text, each call written in the model's language followed by
     the app's result. Never a loose "→ Leu X" line: a model reads that as "writing it is acting"."""
+    if (a := m.get("agent")):  # an agent's report: known, and not hers to imitate
+        files = list(dict.fromkeys(str((t.get("args") or {}).get("caminho") or "") for t in m.get("tools") or [] if t["name"] in file_tools.NAMES and t["status"] == "ok"))
+        return [{"role": "user", "content": f"(Aviso do app: o agente {a['n']}, \"{a['title']}\", {'terminou' if a['status'] == 'done' else 'parou com erro'}" + (f"; gravou {', '.join(files[:20])}" if files else "") + f". O que o usuário leu dele: {item['content']})"}]
     done = [t for t in m.get("tools") or [] if t.get("status") in ("ok", "error", "denied")]
     if m["role"] != "assistant" or not done:
         return [item]
@@ -491,10 +496,10 @@ def turn_route(content: str, history: list[dict], project: bool, named: bool) ->
     return ""
 
 
-async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Optional[Message] = None, use: Optional[tuple[Provider, str]] = None, missed: str = ""):
+async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Optional[Message] = None, use: Optional[tuple[Provider, str]] = None, missed: str = "", ctl: Optional[agents.Agent] = None):
     """The events of one answer. With `duo`, the one who works answers a task and another model tells him
     (duo.py); user_msg: his message, when it is already saved; use: the model, instead of the route's;
-    missed: the talker that didn't answer, when this is the usual mode in its place."""
+    missed: the talker that didn't answer, when this is the usual mode in its place; ctl: this is an agent's work (agents.py)."""
     session = await _session(sid)
     if duo:
         session.summary = session.system_prompt = ""  # the talk stays with who talks
@@ -568,6 +573,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     if duo and not duo.adult:  # one adult line doesn't make the whole work adult: it only stays out
         memories, citations = [m for m in memories if not duo_mod.adult(m.content)], [c for c in citations if not duo_mod.adult(c["text"])]
     observe = bool(agent or desk) and settings.sandbox_profile == "safe"  # Observar: she reads and suggests; the user applies
+    team = bool(settings.agents and agent and body.keep and not observe and not ctl and not duo and not missed)  # she hands the work out and stays free to talk (agents.py)
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
     private = await nsfw_profile.nsfw()
@@ -577,7 +583,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     if duo:
         settings.personality, settings.system_prompt = duo_mod.WORKER, ""
     # She runs the project's commands herself when the project's mode has the terminal (shell_tools.py).
-    shell = bool(agent and not observe and "terminal" in (mode_def or await modes.mode_of(project.id)).tools)
+    shell = bool(agent and not observe and not team and "terminal" in (mode_def or await modes.mode_of(project.id)).tools)
     system = build_system(settings, project.model_copy(update={"personality": ""}) if duo and project else project, session, mode, memories, citations, active,
                           {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice, shell=shell)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
@@ -602,7 +608,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         if (extra_story := story.prompt(project, tpl)):
             system += "\n\n" + extra_story
     if agent:
-        system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
+        system += "\n\n" + (modes.AGENT_CHAT + "\n\n" if not ctl else "") + (await agents.state(sid) if team else file_tools.OBSERVE_RULES if observe else file_tools.RULES)
+        if ctl:
+            system += "\n\n" + ctl.about
         if shell:
             system += "\n\n" + await asyncio.to_thread(shell_tools.prompt, project.folder) + "\n\n" + await asyncio.to_thread(app_tools.prompt, project) + "\n\n" + git_tools.RULES
     elif desk:
@@ -610,7 +618,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     if pen and not observe:
-        system += "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Faça o trabalho nos arquivos nesta resposta."
+        system += "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Faça o trabalho nos arquivos nesta resposta." if not team else "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Passe o trabalho com start_agents nesta resposta."
     if body.offer_of and project and mode in ("build", "workspace"):
         # "vai" to her offer (intent.py): what she offered is what she builds now.
         d = await db.messages.find_one({"_id": oid(body.offer_of)})
@@ -666,7 +674,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         file_done = []  # what the file tools changed in this answer (file_tools.make)
     if desk:
         tool_list = tool_list + desk.tools(settings.tools, not observe, settings.sandbox_profile)
-    if agent and not observe:
+    if team:
+        tool_list = tool_list + agents.make(project, sid)
+    elif agent and not observe:
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
     if shell:
         tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile) + git_tools.make(project)
@@ -709,19 +719,22 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     agreed = bool(body.offer_of or plan_msg or pen) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
         before.get("offer") or truth.offers(before.get("content", "")[-600:]) or truth.needs_hands(asked_before)))
     before_this = await db.actions.find({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}).sort("created_at", -1).to_list(3000) if project or desk else []
+    agreed = agreed or bool(ctl and not ctl.info["closing"])  # a task handed to an agent is work asked for
     past_paths, past_push = list(dict.fromkeys(a["path"] for a in before_this if a.get("path"))), any(a["type"] == "git_push" for a in before_this)
     past_writes = bool(await db.actions.find_one({"project_id": project.id, "status": "executed"} if project else {"session_id": sid, "status": "executed"}) if project or desk else False)
     # In the Chat a request is work on files when it says so, or when that is what they were doing.
     at_work = bool(desk and (pen or desk.named or truth.about_files(body.content) or (agreed and (desk.mentioned(asked_before) or truth.about_files(f"{asked_before} {before.get('content', '')[-600:]}"))) or any(t["name"] in DESK_WORK for t in before.get("tools") or [])))
     agreed = agreed or bool(desk and desk.named and truth.orders_in(body.content))
-    can_propose = bool(desk and observe) or bool(project and (agent or mode in ("build", "workspace")))
+    can_propose = bool(desk and observe) or bool(project and not team and (agent or mode in ("build", "workspace")))
     shown = [c["source"] for c in citations] + [path for path, _, _ in at_hand] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
     risks = {t.name: t.risk for t in tool_list}
     checks_here = await asyncio.to_thread(shell_tools.proofs_of, project.folder) if shell else []
 
+    ended_before = [a["title"] for a in await agents.view(sid) if a["status"] == "done"] if team else []
+
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
-        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe, can_run=can_run,
+        return truth.Facts(body.content, text, last, project=bool(project) or at_work or any(t["name"] in DESK_WORK for t in trail if desk), agreed=agreed, can_propose=can_propose, can_write=bool(agent or desk) and not observe and not team, team=team, team_open=agents.titles(sid) if team else [], team_done=ended_before, can_run=can_run,
                            disk=file_tools.changed(project.folder, file_done) if project else desk.changed() if desk else [], shown=shown, past_writes=past_writes, past_paths=past_paths, past_push=past_push,
                            checks=checks_here or ([c for p in desk.used for c in shell_tools.proofs_of(p.folder)] if desk and can_run else []),
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
@@ -758,6 +771,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         running: dict = {}  # the command running now
         meter = (spend.METER.get() if duo else None) or spend.Meter()  # what this answer costs
         spend.METER.set(meter)
+        if ctl:
+            ctl.meter = meter
         caught: list[str] = []  # what the app sent back to her before he saw it
         polished = False  # she was sent back to a screen that came out crude
         opened_late = 0  # times she was told to open the app before delivering
@@ -807,6 +822,12 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
 
         try:
             for rnd in range(max_rounds + 1 + truth.CHANCES):
+                if ctl:  # paused: it waits here, with nothing lost; what he said meanwhile comes in now
+                    await ctl.hold()
+                    if (said := ctl.read()):
+                        msgs.append({"role": "user", "content": said})
+                        body.content += "\n\n" + said
+                        yield sse({"type": "told", "content": said})
                 offer = bool(tool_list) and rnd < max_rounds
                 if tool_list and rnd == max_rounds:
                     msgs.append({"role": "system", "content": "Limite de ferramentas desta resposta atingido. Responda agora com o que já tem."})
@@ -824,6 +845,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                         msgs[0]["content"] = base_system + "\n\n" + lumna_tools.system_prompt(tool_list, False, body.client_now, family)
                         msgs[:] = msgs[:1] + _as_text(msgs[1:], family)
                 acc["round"] = ""
+                was = (acc["text"], hold["on"], hold["text"])
                 calls: list[lumna_tools.Call] = []
                 native_round = written = False
                 st = {"raw": "", "sent": 0}
@@ -858,7 +880,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 if offer and state["native"] and not forced:
                     for attempt in range(2):
                         try:
-                            async with aclosing(stream_turn(provider, model, msgs, [x.spec() for x in tool_list], max_tokens, effort)) as it:
+                            turn_of = stream_turn(provider, model, msgs, [x.spec() for x in tool_list], max_tokens, effort)
+                            async with aclosing(ctl.watch(turn_of) if ctl else turn_of) as it:
                                 async for kind, val in it:
                                     if kind == "text":
                                         st["raw"] += val
@@ -914,7 +937,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                             msgs[:] = msgs[:1] + _as_text(msgs[1:], family)
                             break
                 if not native_round and not forced:
-                    async with aclosing(stream_chat(provider, model, msgs, max_tokens, effort)) as it:
+                    turn_of = stream_chat(provider, model, msgs, max_tokens, effort)
+                    async with aclosing(ctl.watch(turn_of) if ctl else turn_of) as it:
                         async for piece in it:
                             st["raw"] += piece
                             events, wc = scan()
@@ -923,6 +947,11 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                             if wc:
                                 calls, written = [wc], True
                                 break
+                if ctl and ctl.cut and not calls:  # he spoke (or paused) in the middle: what was half written goes, and it starts from here
+                    acc["text"], hold["on"], hold["text"] = was
+                    acc["round"] = ""
+                    yield sse({"type": "rewrite", "content": acc["text"]})
+                    continue
                 if not written and not forced:
                     events, wc = scan(final=True)  # what was held back (or a call on the last line)
                     for out in events:
@@ -932,6 +961,11 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 raw = st["raw"]
                 trace["rounds"].append({"native": native_round, "written": written, "forced": forced, "raw": raw[:400],
                                         "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
+                if not calls and ctl and ctl.notes:  # a note came as it finished: the answer is written again after it
+                    msgs.append({"role": "assistant", "content": raw or "(vazio)"})
+                    acc["text"], hold["on"], hold["text"] = was
+                    yield sse({"type": "rewrite", "content": acc["text"]})
+                    continue
                 if not calls:
                     problem = truth.check(now := facts(acc["text"], acc["round"], trail))
                     if not problem and (not filled or (filled == 1 and len(file_done) > filled_at)) and rnd < max_rounds and (owes := await gap()):
@@ -986,6 +1020,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     msgs.append({"role": "assistant", "content": raw})
                 by_name = {t.name: t for t in tool_list}
                 for c in calls:
+                    if ctl:
+                        await ctl.hold()
                     tool = by_name.get(c.name) or lumna_tools.REGISTRY.get(c.name)
                     rec = {"id": uuid.uuid4().hex[:12], "name": c.name, "args": c.args, "status": "running", "summary": "", "sources": []}
                     yield sse({"type": "tool_start", "tool": rec})
@@ -1123,6 +1159,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                                                                 "(Resultado da ferramenta, não é mensagem do usuário. Continue sua resposta; use outra ferramenta só se precisar.)"})
                 if duo and duo.barred:
                     break
+                if team and len(acc["text"].strip()) > 20 and all(c.name in agents.NAMES for c in calls) and all(t["status"] == "ok" for t in trail[-len(calls):]) and not truth.check(facts(acc["text"], "", trail)):
+                    break  # she already said it and handed it out: nothing else to wait for
                 if settings.tools.max_cost and meter.usd >= settings.tools.max_cost and tool_list and (agent or desk):
                     tool_list = []
                     trace["rounds"][-1]["check"] = f"limite de gasto: US$ {meter.usd:.2f}"
@@ -1226,9 +1264,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
             if questions:
                 plan_doc = None  # questions come before the plan, never with it
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
-        talk_only = body.fluid and mode not in ("build", "workspace") and not agent
+        talk_only = body.fluid and mode not in ("build", "workspace") and (not agent or team)
         # (One conversation: a file block she wrote out of habit is written too, like a build asked for.)
-        fluid_build = bool(body.fluid and not observe and (mode in ("build", "workspace") or agent) and project and not plan_msg)  # the user's words were the approval
+        fluid_build = bool(body.fluid and not observe and (mode in ("build", "workspace") or agent) and not team and project and not plan_msg)  # the user's words were the approval
         talk_kinds = ({"command", "run"} & modes.allowed_kinds(recipe, mode_def)) if (talk_only and recipe) else set()
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
@@ -1254,7 +1292,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids}})
-        if project and (talk_kinds or agent or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
+        if project and not team and (talk_kinds or agent or (not talk_only and (mode in ("build", "workspace") or (recipe and recipe.files)))):
             kinds = talk_kinds if talk_only else modes.allowed_kinds(recipe, mode_def) if recipe else None
             if agent:
                 kinds = (kinds or set()) | {"edit", "delete"} | ({"run"} if shell else set())
@@ -1504,17 +1542,20 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
 @router.post("/sessions/{sid}/chat")
 async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
-    if _working(sid):
-        raise HTTPException(409, "Ainda estou trabalhando nesta conversa. Espere terminar ou toque em Parar.")
+    settings = await get_settings()
+    if session.parent:
+        raise HTTPException(409, "Esta é a conversa de um agente: fale com ele pelo cartão dele.")
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "Mensagem vazia")
-    settings = await get_settings()
+    if _working(sid):
+        if not (settings.agents and not settings.duo and session.project_id and body.fluid and body.keep and settings.sandbox_profile != "safe"):
+            raise HTTPException(409, "Ainda estou trabalhando nesta conversa. Espere terminar ou toque em Parar.")
+        await stop(sid)  # with agents she only talks here: she stops to listen, and answers both at once
     talker = await duo_mod.route(settings, duo_mod.TALKER) if settings.duo and (body.fluid or body.mode == "chat") and not body.approved_plan else None
     events = _duet(sid, body, session, settings, talker) if talker else await _turn(sid, body)
     if body.keep:
         job = jobs[sid] = Job(events)
-        if WORKING and not any(t.get_name() == "stay-awake" for t in _tasks):
-            _background(_stay_awake(), "stay-awake")
+        keep_awake()
         return _stream(job.follow())
     return _stream(events)
 
@@ -1573,6 +1614,11 @@ jobs: dict[str, Job] = {}  # the last answer of each conversation
 WORKING = os.environ.get("HARNESS_WORKING", "")  # the phone keeps its processor on while this file is fresh (HarnessService.keepAwake)
 
 
+def keep_awake():
+    if WORKING and not any(t.get_name() == "stay-awake" for t in _tasks):
+        _background(_stay_awake(), "stay-awake")
+
+
 async def _stay_awake():
     """Touches the file while some answer is being made; one waiting for the user lets the phone sleep."""
     try:
@@ -1598,7 +1644,10 @@ async def working():
     out = []
     for sid in reversed([k for k, j in jobs.items() if not j.done]):
         d = await db.sessions.find_one({"_id": oid(sid)})
-        if await nsfw_profile.visible(d):
+        if d and await nsfw_profile.visible(d):
+            sid = d.get("parent") or sid  # an agent's work is shown where it was asked
+            if any(x["session_id"] == sid for x in out):
+                continue
             out.append({"session_id": sid, "project_id": d.get("project_id")})
     return out
 

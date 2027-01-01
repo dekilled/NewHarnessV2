@@ -21,7 +21,7 @@ LOOKS = (*READ_TOOLS, "list_projects")
 
 async def _talks(project_id: Optional[str], session_id: Optional[str]) -> dict[str, dict]:
     q: dict = {"project_id": project_id} if project_id else {}
-    return {i: d for d in await db.sessions.find(await nsfw_profile.scope(q)).sort("updated_at", -1).to_list(2000) if (i := str(d["_id"])) and session_id in (None, "", i)}
+    return {i: d for d in await db.sessions.find(await nsfw_profile.scope(q)).sort("updated_at", -1).to_list(2000) if (i := str(d["_id"])) and session_id in (None, "", i, d.get("parent") or None)}
 
 
 async def _pushes(project_id: Optional[str], names: dict) -> list[dict]:
@@ -35,12 +35,13 @@ async def _names() -> dict[str, dict]:
 
 
 async def _answers(talks: dict[str, dict]) -> list[dict]:
+    talks = {k: d for k, d in talks.items() if not d.get("parent")}  # an agent's answer is told again in the conversation (agents.py)
     return [m for m in await db.messages.find({"role": "assistant", "session_id": {"$in": list(talks)}}).sort("created_at", -1).to_list(LOOK)] if talks else []
 
 
 def _place(s: dict, names: dict, pid: str = "") -> dict:
     pid = pid or s.get("project_id") or s.get("work_project") or ""
-    return {"session_id": str(s["_id"]), "session": s.get("title") or "Conversa", "project_id": pid or None, "project": (names.get(pid) or {}).get("name", "")}
+    return {"session_id": str(s["_id"]), "session": s.get("title") or "Conversa", "talk_id": s.get("parent") or str(s["_id"]), "project_id": pid or None, "project": (names.get(pid) or {}).get("name", "")}
 
 
 def _path(t: dict) -> str:
@@ -161,7 +162,7 @@ async def home():
     """Projetos and the Chat's first screen: each project's last conversation, and the last one of all."""
     talks, out, last = await _talks(None, None), {}, None
     for i, d in talks.items():  # newest first
-        if d.get("assist_log"):
+        if d.get("assist_log") or d.get("parent"):
             continue
         one = {"id": i, "title": d.get("title") or "Conversa", "updated_at": d["updated_at"], "project_id": d.get("project_id")}
         last = last or one
@@ -175,7 +176,7 @@ async def pulse():
     """What she is doing anywhere: for her photo and the badges, whatever screen he is on."""
     from routes_chat import ASKING, jobs
     talks = await _talks(None, None)
-    where = lambda sid: {"session_id": sid, "project_id": talks[sid].get("project_id")}  # noqa: E731
+    where = lambda sid: {"session_id": talks[sid].get("parent") or sid, "project_id": talks[sid].get("project_id")}  # noqa: E731
     asking = {k.split(":")[0] for k in list(ASKING)}
     acts = await db.actions.find({"status": "pending"}).to_list(300)
     asking |= {a["session_id"] for a in acts if a.get("session_id") and a.get("origin", "ai") == "ai"}
