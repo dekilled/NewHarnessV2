@@ -15,7 +15,7 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
   const control = useProcessControls();
-  // Build and Full run apps (Full is Build with more); only Safe, read-only, doesn't.
+  // Dupla (build) and Full run apps; only Observar (safe), read-only, doesn't.
   const safe = settings?.sandbox_profile === "safe";
   // A Node project without node_modules: "Instalar e rodar" installs (a task), then starts the app.
   const [deps, setDeps] = useState<{ missing: boolean; install: string | null }>({ missing: false, install: null });
@@ -149,7 +149,7 @@ const RunBar = ({ onHealth }: { onHealth: (h: Health | null) => void }) => {
       <input data-testid="run-command-input" list="run-sugs" value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="comando do app — use {PORT}" className="flex-1 bg-transparent font-mono text-xs text-fg focus:outline-none" />
       <datalist id="run-sugs">{sugs.map((s) => <option key={s} value={s} />)}</datalist>
       {safe ? (
-        <span className="text-[11px] text-warn-300" data-testid="run-bar-safe-note">Ative o perfil Build ou Full em Ajustes → Sandbox para rodar apps</span>
+        <span className="text-[11px] text-warn-300" data-testid="run-bar-safe-note">Ative o perfil Dupla ou Full em Ajustes → Sandbox para rodar apps</span>
       ) : (
         <button data-testid="run-start-btn" disabled={busy || !cmd.trim()} onClick={start} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand2-600 hover:bg-brand2-500 text-white text-xs disabled:opacity-40">
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} {deps.missing ? "Instalar e rodar" : "Rodar app"}

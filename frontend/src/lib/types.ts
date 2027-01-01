@@ -254,7 +254,7 @@ export interface Settings {
   /** "Abrir sempre no perfil privado". */
   nsfw_on_start: boolean;
   sandbox_profile: string;
-  tools: { protocol: "auto" | "native" | "text"; permissions: Record<string, "auto" | "ask" | "off"> };
+  tools: { protocol: "auto" | "native" | "text"; max_steps: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 
 export interface LastRun {
@@ -280,3 +280,6 @@ export interface Attachment {
   size: number;
   kind: "upload" | "generated";
 }
+
+/** What the sandbox profiles are called on screen (backend workspace_runtime.PROFILES). */
+export const PROFILE_NAMES: Record<string, string> = { safe: "Observar", build: "Dupla", full: "Full" };

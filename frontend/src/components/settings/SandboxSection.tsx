@@ -56,7 +56,7 @@ export const SandboxSection = () => {
       })}
       <ToolsPanel full={settings?.sandbox_profile === "full"} />
       <ToolsDiagnostics />
-      <p className="text-xs text-fg-subtle leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Safe: CPU 10s, memória 512MB, sem escrita. Build: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, 1h). Observação: neste host a rede não é isolada por namespace — o perfil Safe não a usa porque só permite comandos de leitura.</p>
+      <p className="text-xs text-fg-subtle leading-relaxed">Sempre bloqueado: operadores de shell, caminhos fora da pasta do projeto, rm/sudo/curl/wget/chmod, git de escrita, find -exec/-delete. Observar: CPU 10s, memória 512MB, sem escrita. Dupla: scripts de instalação npm/yarn desativados, pip só wheels e só em .venv, arquivos até 500MB, HOME isolado, apps em portas 4100-4199 (máx. 3, 1h). Observação: neste host a rede não é isolada por namespace — o perfil Observar não a usa porque só permite comandos de leitura.</p>
     </div>
   );
 };
@@ -128,6 +128,12 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
         </div>
         <p className="text-xs text-fg-muted mt-1.5">Ler e procurar no projeto funciona em todos os perfis; as outras, no Full. A Lumna decide sozinha quando usar cada ferramenta. Tudo que vem da internet chega a ela como conteúdo não confiável.</p>
       </div>
+      <label className="flex items-center gap-3 text-xs text-fg-muted">
+        <span className="flex-1">Passos por resposta num projeto: depois disso ela para e conta o que falta.</span>
+        <input type="number" min={5} max={200} defaultValue={cfg.max_steps} data-testid="tools-max-steps"
+          onBlur={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 5 && n <= 200) { if (n !== cfg.max_steps) save({ max_steps: n }); } else e.target.value = String(cfg.max_steps); }}
+          className="w-20 rounded-md border border-line bg-surface-sunken px-2 py-1.5 text-sm text-fg text-right" />
+      </label>
       {GROUPS.map((g) => {
         const list = tools.filter((t) => (g.where as readonly string[]).includes(t.where));
         if (!list.length || (g.key === "android" && !IN_ANDROID_APP)) return null;

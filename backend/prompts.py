@@ -33,6 +33,8 @@ Regras: caminhos sempre relativos à raiz do projeto (NÃO inclua o nome da past
 # One conversation (file_tools.py): talking and doing in the same chat, files through tools.
 MODES["agent"] = """MODO: CONVERSA E TRABALHO.
 Uma conversa só: você conversa, pensa junto com o usuário e, quando ele pede ou concorda, faz o trabalho nos arquivos do projeto com as ferramentas, na mesma resposta. Não existe outro modo para construir: tudo acontece aqui."""
+MODES["observe"] = """MODO: CONVERSA, PERFIL OBSERVAR.
+Uma conversa só: você conversa, pensa junto com o usuário, lê o projeto com as ferramentas e, quando ele pede uma mudança, propõe. Quem aplica é ele."""
 BASE_AGENT = BASE.replace(
     "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
     "- Arquivos do projeto: você os lê e grava direto com as ferramentas de arquivo (apagar pede confirmação ao usuário). Comandos de terminal: você PROPÕE e o usuário aprova.")
@@ -69,10 +71,10 @@ SCREEN_CONTEXT = """O QUE O USUÁRIO ESTÁ VENDO AGORA no celular dele ({url}). 
 PRIVATE_NOTE = """PERFIL PRIVADO: esta é uma conversa particular do usuário, um adulto, no perfil que ele mesmo configurou e protegeu com senha. A PERSONALIDADE e as DIRETRIZES DO USUÁRIO abaixo definem o que cabe nesta conversa: siga-as."""
 
 
-def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False) -> str:
-    parts = [BASE_AGENT, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
+def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False, observe: bool = False) -> str:
+    parts = [BASE, MODES["observe"]] if observe else [BASE_AGENT, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
     if profile and mode in ("build", "workspace"):
-        runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil safe); não proponha RUN nem comandos de instalação."
+        runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil Observar); não proponha RUN nem comandos de instalação."
         if profile.get("isolated"):
             parts.append(f"PERFIL DE SANDBOX ATUAL: {profile['label']}, com terminal isolado ({profile['isolated']}). Comandos propostos (COMMAND) podem "
                          "ser qualquer comando de shell, inclusive com operadores (| && >), e têm internet: rodam num ambiente isolado que só vê a "

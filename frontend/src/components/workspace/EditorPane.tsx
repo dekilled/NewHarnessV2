@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, langOf } from "@/lib/api";
+import { setEditing } from "@/lib/editing";
 import { DiffDialog } from "@/components/common/DiffDialog";
 import { IMAGE_FILE, ImageFileView } from "./ImageFileView";
 
@@ -45,6 +46,8 @@ export const EditorPane = () => {
   }, [pid, closeFile]);
 
   useEffect(() => setEntries({}), [pid]);
+  useEffect(() => setEditing(pid ?? null, Object.keys(entries).filter((p) => isDirty(entries[p]))), [pid, entries]);
+  useEffect(() => () => setEditing(null, []), []);
 
   useEffect(() => {
     if (activeFile && !entriesRef.current[activeFile]) fetchFile(activeFile);

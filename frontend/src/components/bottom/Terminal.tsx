@@ -1,3 +1,4 @@
+import { PROFILE_NAMES } from "@/lib/types";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
@@ -58,8 +59,8 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
       <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2 space-y-2">
         <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
           <ShieldCheck className="w-3.5 h-3.5 text-ok-400" />
-          perfil <span className={`uppercase ${settings?.sandbox_profile && settings.sandbox_profile !== "safe" ? "text-warn-300" : "text-ok-300"}`} data-testid="terminal-profile">{settings?.sandbox_profile || "safe"}</span> ·{" "}
-          {settings?.sandbox_profile === "full" ? "tudo do Build, com mais permissões · timeout 300s" : settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
+          perfil <span className={`uppercase ${settings?.sandbox_profile && settings.sandbox_profile !== "safe" ? "text-warn-300" : "text-ok-300"}`} data-testid="terminal-profile">{PROFILE_NAMES[settings?.sandbox_profile ?? ""] ?? "…"}</span> ·{" "}
+          {settings?.sandbox_profile === "full" ? "tudo da Dupla, com mais permissões · timeout 300s" : settings?.sandbox_profile === "build" ? "leitura + build (npm/yarn/python/pip em .venv) · timeout 300s" : "somente leitura · sem escrita"} · sem operadores de shell · cwd: {activeProject?.folder}/
         </div>
         {entries.map((e, i) => (
           <div key={i} data-testid={`terminal-entry-${i}`}>

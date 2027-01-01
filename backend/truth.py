@@ -264,7 +264,7 @@ REF_RE = re.compile(rf"((?:[\w.-]+/)*[\w.-]*[\w-]\.(?:{'|'.join(EXTENSIONS)}))`?
 
 
 # ---------- what happened ----------
-WRITES = ("write_file", "delete_file")
+WRITES = ("edit_file", "write_file", "delete_file")
 READS = ("read_file", "list_files", "search_code", "git_status", "git_diff", "read_terminal", "web_fetch", "web_search")
 
 
@@ -276,7 +276,8 @@ class Facts:
     project: bool = False
     agreed: bool = False                    # "pode": the work is what she offered or what he had asked before
     can_propose: bool = False               # this mode takes proposal blocks
-    can_write: bool = False                 # this answer has write_file (one conversation, file_tools.py)
+    disk: Optional[list[str]] = None        # files different from before this answer (file_tools.changed)
+    can_write: bool = False                 # this answer has edit_file and write_file (one conversation, file_tools.py)
     talks: bool = False                     # this turn's work is the words themselves: a plan, questions, passing the turn
     proposals: int = 0                      # file blocks in the answer (cards waiting for his OK, or applied by the app)
     commands: int = 0                       # command blocks in the answer
@@ -290,7 +291,9 @@ class Facts:
 
     @property
     def changed(self) -> list[str]:
-        """The files she wrote or deleted in this answer."""
+        """The files she changed in this answer: what the disk says, when the app looked there."""
+        if self.disk is not None:
+            return self.disk
         return [str(t["args"].get("caminho") or t["args"].get("path") or "") for t in self.tools if t["status"] == "ok" and t["name"] in WRITES]
 
     @property
@@ -447,7 +450,7 @@ def notes(f: Facts, pending: Optional[int] = None) -> list[str]:
 
 def nudge(p: Problem, f: Facts) -> str:
     if p.kind in ("done", "promise", "idle") and f.hands:
-        way = ("Faça agora com write_file (ou delete_file) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
+        way = ("Faça agora com edit_file (trecho) ou write_file (arquivo novo) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
                if f.can_write else "Proponha agora a mudança com o bloco <<<HARNESS:EDIT ...>>> (arquivo completo), que ele aprova num toque, e diga que está proposta, não feita."
                if f.can_propose else "Neste modo você lê o projeto, mas não altera. Se ajudar, leia o que precisa e responda com base nisso; diga com clareza que a mudança "
                "ainda não foi feita e que no modo Construir você pode propor.")

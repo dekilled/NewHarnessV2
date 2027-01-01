@@ -130,6 +130,7 @@ class ChatIn(BaseModel):
     lumna_tools: list[LumnaToolDef] = Field(default=[], max_length=120)  # the LUMNA OS shell's actions (it runs them)
     client_now: str = Field(default="", max_length=80)  # the user's local date/time, for alarms and "amanhã"
     defer_launch: bool = False  # the page opens apps/links itself after the answer (see tools.LAUNCHERS)
+    editing: list[str] = Field(default=[], max_length=50)  # files open in the editor with changes not saved yet: she leaves them alone
     fluid: bool = False  # fluid conversation (intent.py): the page picks the action from the user's words; she never hands off by herself
     voice: bool = False  # spoken conversation (conversation screen, assistant panel): short, spoken answers
     # What the user is looking at (assistant panel, 👁 on): the screen's text and a screenshot (an uploaded attachment).
@@ -336,7 +337,7 @@ def _lines_around(folder: str):
     return around
 
 
-async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict], asked: bool = False) -> list[dict]:
+async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict], asked: bool = False, seen: Optional[dict] = None) -> list[dict]:
     """What runs without asking: the files of an approved plan (or, asked: every file of a build the
     user asked for in words, fluid conversation), and the commands the user allowed for good in this
     project ("Permitir sempre"). Everything else stays pending as before."""
@@ -346,7 +347,9 @@ async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[
     out = []
     for d in actions:
         # A build asked for in words writes its files; deleting one still waits for the user (destructive).
-        in_plan = (d["type"] == "edit" and asked) or (d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"], project.folder) is not None)
+        # (A whole file written over one she didn't read, `seen`, waits for the user too: it could lose text.)
+        blind = seen is not None and bool((d.get("old_content") or "").strip()) and not file_tools.saw_all(seen, d["path"], {"hash": d["base_hash"], "content": d["old_content"]})
+        in_plan = (d["type"] == "edit" and asked and not blind) or (d["type"] in ("edit", "delete") and modes.plan_match(paths, d["path"], project.folder) is not None)
         free = d["type"] == "command" and d.get("level") == "free"
         # "Permitir sempre" never covers a destructive command (checked now: older allowances included).
         always = d["type"] == "command" and d["command"] in allowed and command_level(d["command"])[0] != "danger"
@@ -473,12 +476,13 @@ async def chat(sid: str, body: ChatIn):
                 active = wr.read_file(project.folder, body.active_file)
             except HTTPException:
                 active = None
+    observe = agent and settings.sandbox_profile == "safe"  # Observar: she reads and suggests; the user applies
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
     # The Emma of the current profile (SFW / NSFW: nsfw_profile.py); the settings object is per request.
     private = await nsfw_profile.nsfw()
     nsfw_profile.apply(settings, private)
     system = build_system(settings, project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent)
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe)
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -501,7 +505,7 @@ async def chat(sid: str, body: ChatIn):
         if (extra_story := story.prompt(project, tpl)):
             system += "\n\n" + extra_story
     if agent:
-        system += "\n\n" + modes.AGENT_CHAT + "\n\n" + file_tools.RULES
+        system += "\n\n" + modes.AGENT_CHAT + "\n\n" + (file_tools.OBSERVE_RULES if observe else file_tools.RULES)
     elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     if body.offer_of and project and mode in ("build", "workspace"):
@@ -552,9 +556,9 @@ async def chat(sid: str, body: ChatIn):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
     seen: dict = {}  # the files she read in this answer (project_tools.SEEN)
     file_done: list[dict] = []  # what the file tools changed in this answer (file_tools.make)
-    if agent:
-        tool_list = tool_list + file_tools.make(project, sid, file_done, seen)
-    max_rounds = lumna_tools.PROJECT_ROUNDS if project else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
+    if agent and not observe:
+        tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing)
+    max_rounds = settings.tools.max_steps if project else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -598,7 +602,7 @@ async def chat(sid: str, body: ChatIn):
 
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
-        return truth.Facts(body.content, text, last, project=bool(project), agreed=agreed, can_propose=can_propose, can_write=agent, shown=shown, past_writes=past_writes,
+        return truth.Facts(body.content, text, last, project=bool(project), agreed=agreed, can_propose=can_propose, can_write=agent and not observe, disk=file_tools.changed(project.folder, file_done) if project else [], shown=shown, past_writes=past_writes,
                            talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
                            proposals=sum(k in ("edit", "delete") for k in blocks), commands=sum(k in ("command", "run") for k in blocks),
                            line=_lines_around(project.folder) if project else None, tools=[{**t, "risk": risks.get(t["name"], "")} for t in trail])
@@ -881,8 +885,13 @@ async def chat(sid: str, body: ChatIn):
                            skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 
             async def keep():
+                if file_done:  # what she had already written is shown with the answer, and undone with it
+                    part.action_ids = [d["id"] for d in file_done]
+                    part.build = {"plan_id": "", "title": "", "applied": list(dict.fromkeys(d["path"] for d in file_done)), "outside": [], "missing": []}
                 if text.strip() or trail:
-                    await db.messages.insert_one(part.to_mongo())
+                    r = await db.messages.insert_one(part.to_mongo())
+                    for d in file_done:
+                        await db.actions.update_one({"_id": oid(d["id"])}, {"$set": {"message_id": str(r.inserted_id)}})
                 await audit("chat", f"[{mode}] {model}: interrompida pelo usuário", session.project_id, session_id=sid, task=task)
             _background(keep())
             raise
@@ -924,7 +933,7 @@ async def chat(sid: str, body: ChatIn):
         # Fluid conversation: no files or commands outside a build the user asked for (intent.py).
         talk_only = body.fluid and mode not in ("build", "workspace") and not agent
         # (One conversation: a file block she wrote out of habit is written too, like a build asked for.)
-        fluid_build = bool(body.fluid and (mode in ("build", "workspace") or agent) and project and not plan_msg)  # the user's words were the approval
+        fluid_build = bool(body.fluid and not observe and (mode in ("build", "workspace") or agent) and project and not plan_msg)  # the user's words were the approval
         talk_kinds = ({"command", "run"} & modes.allowed_kinds(recipe, mode_def)) if (talk_only and recipe) else set()
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
@@ -945,7 +954,7 @@ async def chat(sid: str, body: ChatIn):
             if actions:
                 am.action_ids = [a["id"] for a in actions]
                 # Approval by plan: this answer's file changes are approved together (modes.py).
-                actions = await _auto_apply(project, actions, plan_msg, asked=fluid_build)
+                actions = await _auto_apply(project, actions, plan_msg, asked=fluid_build, seen=seen if agent else None)
                 am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
         if not checks:
@@ -966,7 +975,7 @@ async def chat(sid: str, body: ChatIn):
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
         elif fluid_build and any(a["type"] in ("edit", "delete") for a in actions):
             # A build asked for in words, no plan: what it wrote, undone with this message ("desfaz isso").
-            am.build = {"plan_id": am.id, "title": "", "applied": [a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed"],
+            am.build = {"plan_id": am.id, "title": "", "applied": list(dict.fromkeys(a["path"] for a in actions if a.get("auto") == "plan" and a["status"] == "executed")),
                         "outside": [], "missing": []}
             await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"build": am.build}})
         await audit("chat", f"[{mode}] {model}: {body.content[:80]}", session.project_id, session_id=sid, task=task, provider=provider.name, actions=len(actions), citations=len(citations))

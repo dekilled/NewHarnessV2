@@ -202,6 +202,7 @@ async def write_settings(body: SettingsIn):
         s.voice = merged(s.voice, body.voice, VoiceConfig)
     if body.tools is not None:
         s.tools = merged(s.tools, body.tools, ToolsConfig)
+        s.tools.max_steps = max(5, min(200, s.tools.max_steps))
         if s.tools.protocol not in ("auto", "native", "text"):
             raise HTTPException(400, "Protocolo de ferramentas inválido")
         s.tools.permissions = {k: v for k, v in s.tools.permissions.items() if k in lumna_tools.REGISTRY}

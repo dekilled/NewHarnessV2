@@ -24,7 +24,6 @@ from fastapi import HTTPException
 
 from netguard import assert_public_url
 
-PROJECT_ROUNDS = 30  # inside a project: look, read, write, look again
 MAX_ROUNDS = 6
 PERMISSIONS = ("auto", "ask", "off")
 # An honest agent name: sites that fingerprint connections block clients posing as a browser.

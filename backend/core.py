@@ -143,6 +143,7 @@ class VoiceConfig(BaseModel):
 class ToolsConfig(BaseModel):
     """Lumna's tools in the Full sandbox profile (see tools.py)."""
     protocol: str = "auto"  # auto (native tool calls, text protocol if the endpoint refuses) | native | text
+    max_steps: int = 30  # tool rounds of one answer inside a project
     permissions: dict[str, str] = {}  # tool name -> auto | ask | off (missing = the tool's default)
 
 
@@ -165,7 +166,8 @@ class Settings(BaseDocument):
     system_prompt_sfw: str = ""  # the global guidelines in the SFW profile (system_prompt: the NSFW one)
     nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
-    sandbox_profile: str = "safe"
+    sandbox_profile: str = "build"  # safe (Observar) | build (Dupla) | full: what she does by herself (docs/CONTRATO-EMMA.md)
+    profiles_v: int = 0  # 2: the profile was picked with the contract's meaning
 
     @classmethod
     def from_mongo(cls, doc):
@@ -328,7 +330,15 @@ async def prune_audit() -> int:
 
 
 async def get_settings() -> Settings:
-    return Settings.from_mongo(await db.settings.find_one({"key": "global"})) or Settings()
+    s = Settings.from_mongo(await db.settings.find_one({"key": "global"})) or Settings()
+    if s.profiles_v < 2:
+        # "Safe" was the factory default, and she wrote files in it all the same. Now it only suggests
+        # (Observar), so who never chose goes on as it was: Dupla.
+        s.profiles_v = 2
+        if s.sandbox_profile == "safe":
+            s.sandbox_profile = "build"
+        await db.settings.update_one({"key": "global"}, {"$set": {"profiles_v": 2, "sandbox_profile": s.sandbox_profile}})
+    return s
 
 
 async def get_project(pid: str) -> Project:

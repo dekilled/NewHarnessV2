@@ -67,7 +67,7 @@ def client():
         s.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
         pid = s.post(f"{API}/providers", json={"name": "roteiro", "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "api_key": "k", "models": ["m"]}).json()["id"]
         routing = s.get(f"{API}/settings").json()["routing"]
-        s.put(f"{API}/settings", json={"routing": {k: {"provider_id": pid, "model": "m"} for k in routing}, "sandbox_profile": "safe"})
+        s.put(f"{API}/settings", json={"routing": {k: {"provider_id": pid, "model": "m"} for k in routing}, "sandbox_profile": "build"})
         yield s
     finally:
         app.terminate()
@@ -98,10 +98,10 @@ def project(client):
     client.delete(f"{API}/projects/{p['id']}")
 
 
-def talk(s, project, text, steps, mode="chat", sid=None, fluid=False):
+def talk(s, project, text, steps, mode="chat", sid=None, fluid=False, **extra):
     Model.steps, Model.seen = list(steps), []
     sid = sid or s.post(f"{API}/sessions", json={"project_id": project["id"] if project else None, "mode": mode}).json()["id"]
-    r = s.post(f"{API}/sessions/{sid}/chat", json={"content": text, "mode": mode, "use_rag": False, "fluid": fluid}, timeout=60)
+    r = s.post(f"{API}/sessions/{sid}/chat", json={"content": text, "mode": mode, "use_rag": False, "fluid": fluid, **extra}, timeout=60)
     evs = [json.loads(x[6:]) for x in r.text.splitlines() if x.startswith("data: ")]
     shown = ""  # what the screen had at each moment
     screens = []
@@ -131,7 +131,7 @@ def test_reading_is_offered_in_every_profile(client, project, profile):
     assert ("web_search" in names) == (profile == "full")
     talk(client, None, "oi", ["Oi!"])
     assert not {t["function"]["name"] for t in Model.seen[0].get("tools") or []} & {"read_file", "read_terminal"}
-    client.put(f"{API}/settings", json={"sandbox_profile": "safe"})
+    client.put(f"{API}/settings", json={"sandbox_profile": "build"})
 
 
 def test_where_is_it_defined_and_who_calls_it(client, project):
@@ -266,3 +266,140 @@ def test_keys_are_never_overwritten_blind(client, project):
 def test_outside_a_project_nothing_is_saved(client):
     m, screens, _ = talk(client, None, "cria o arquivo solto.md", ["Criei o arquivo solto.md.", "Aqui não consigo criar arquivo. Quer fazer isso num projeto?"], fluid=True)
     assert m["content"].startswith("Aqui não consigo") and not m["check"]
+
+
+# ---------- phase 2: editing by piece ----------
+def edit(path, piece, new, **kw):
+    return ("edit_file", {"caminho": path, "trecho": piece, "novo": new, **kw})
+
+
+def put(project, path, text, mode="w"):
+    with open(os.path.join(project[1], path), mode, **({} if "b" in mode else {"newline": ""})) as f:
+        f.write(text)
+
+
+def raw(project, path):
+    with open(os.path.join(project[1], path), "rb") as f:
+        return f.read()
+
+
+def test_two_files_in_one_ask(client, project):
+    put(project, "x.py", "a = 1\nb = 2\n")
+    put(project, "y.py", "a = 1\nc = 3\n")
+    m, _, evs = work(client, project, "troca o a pra 9 no x.py e no y.py", [edit("x.py", "a = 1", "a = 9"), edit("y.py", "a = 1", "a = 9"), "Troquei o a nos dois: x.py e y.py."])
+    assert raw(project, "x.py") == b"a = 9\nb = 2\n" and raw(project, "y.py") == b"a = 9\nc = 3\n" and not m["check"]
+    assert m["build"]["applied"] == ["x.py", "y.py"] and "1: a = 9\n2: b = 2" in result(1)
+    done = next(e for e in evs if e["type"] == "done")
+    assert [(a["old_content"], a["new_content"]) for a in done["actions"]] == [("a = 1\nb = 2\n", "a = 9\nb = 2\n"), ("a = 1\nc = 3\n", "a = 9\nc = 3\n")]
+    client.post(f"{API}/plans/{m['id']}/undo")
+    assert raw(project, "x.py") == b"a = 1\nb = 2\n" and raw(project, "y.py") == b"a = 1\nc = 3\n"
+
+
+def test_an_edit_that_finds_nothing_or_too_much(client, project):
+    put(project, "z.py", "x = 1\ny = 2\nx = 1\n")
+    said = "Mudei o z.py."
+    m, _, _ = work(client, project, "troca o x pra 5 no z.py", [edit("z.py", "x = 7", "x = 5"), edit("z.py", "x = 1", "x = 5"), said, said, said])
+    assert "não está em z.py" in result(1) and "1: x = 1" in result(1) and "aparece 2 vezes em z.py (linhas 1, 3)" in result(2)
+    assert raw(project, "z.py") == b"x = 1\ny = 2\nx = 1\n" and "Mudei" not in m["content"] and m["check"]
+    work(client, project, "troca todos os x pra 5 no z.py", [edit("z.py", "x = 1", "x = 5", todas=True), "Troquei os dois x do z.py."])
+    assert raw(project, "z.py") == b"x = 5\ny = 2\nx = 5\n"
+
+
+def test_line_numbers_and_line_endings(client, project):
+    put(project, "w.txt", "um\r\ndois  \r\ntres\r\n")
+    work(client, project, "muda o dois no w.txt", [edit("w.txt", "1: um\n2: dois", "1: um\n2: DOIS"), "Mudei o w.txt."])
+    assert raw(project, "w.txt") in (b"um\r\nDOIS  \r\ntres\r\n", b"um\r\nDOIS\r\ntres\r\n")
+
+
+def test_what_he_is_editing_is_his(client, project):
+    put(project, "dele.md", "rascunho\n")
+    m, _, _ = work(client, project, "troca rascunho por final no dele.md", [edit("dele.md", "rascunho", "final"), "Você está com o dele.md aberto sem salvar, então não mexi. Salva aí que eu troco."], editing=["dele.md"])
+    assert raw(project, "dele.md") == b"rascunho\n" and "ainda não salvou" in result()
+    # He saved something else after she read: her piece goes in, his change stays.
+    put(project, "dele.md", "rascunho\nfim\n")
+    steps = [("read_file", {"caminho": "dele.md"}), edit("dele.md", "rascunho", "final"), "Troquei no dele.md."]
+    serve = Model.do_POST
+
+    def meddle(self):
+        if len(Model.seen) == 1:
+            put(project, "dele.md", "rascunho\nfim dele\n")
+        serve(self)
+    Model.do_POST = meddle
+    try:
+        work(client, project, "troca rascunho por final no dele.md", steps)
+    finally:
+        Model.do_POST = serve
+    assert raw(project, "dele.md") == b"final\nfim dele\n" and "tinha mudado depois que você leu" in result()
+
+
+def test_changed_and_put_back_is_not_a_change(client, project):
+    put(project, "vai.txt", "a\n")
+    said = "Pronto, mudei o vai.txt."
+    m, _, _ = work(client, project, "troca o a do vai.txt", [edit("vai.txt", "a", "b"), edit("vai.txt", "b", "a"), said, said, said])
+    assert m["check"] and "mudei" not in m["content"]
+    m, _, _ = work(client, project, "reescreve o vai.txt", [("read_file", {"caminho": "vai.txt"}), write("vai.txt", "a"), said, said, said])
+    assert m["check"]  # "já estava com esse conteúdo" is not a change either
+
+
+def test_files_that_would_be_spoiled(client, project):
+    put(project, "latin.txt", "a\xe7\xe3o\n".encode("latin-1"), "wb")
+    work(client, project, "troca no latin.txt", [edit("latin.txt", "a", "b"), "Não consegui mexer no latin.txt: ele não está em UTF-8."])
+    assert raw(project, "latin.txt") == b"a\xe7\xe3o\n" and "estragaria" in result()
+
+
+def test_observe_only_suggests(client, project):
+    client.put(f"{API}/settings", json={"sandbox_profile": "safe"})
+    try:
+        put(project, "obs.md", "a\n")
+        block = 'Te proponho assim:\n<<<HARNESS:EDIT path="obs.md">>>\nb\n<<<END>>>'
+        m, _, evs = work(client, project, "troca o a por b no obs.md", ["Mudei o obs.md.", block])
+        names = {t["function"]["name"] for t in Model.seen[0]["tools"]}
+        assert "read_file" in names and not names & {"edit_file", "write_file", "delete_file"}
+        assert raw(project, "obs.md") == b"a\n" and [a["status"] for a in next(e for e in evs if e["type"] == "done")["actions"]] == ["pending"]
+        client.post(f"{API}/actions/{m['action_ids'][0]}/approve", json={})
+        assert raw(project, "obs.md") == b"b\n"
+    finally:
+        client.put(f"{API}/settings", json={"sandbox_profile": "build"})
+
+
+def test_a_block_over_a_file_she_did_not_read_waits(client, project):
+    put(project, "cego.md", "texto importante\n")
+    block = 'Atualizei.\n<<<HARNESS:EDIT path="cego.md">>>\nresumo\n<<<END>>>'
+    m, _, _ = work(client, project, "atualiza o arquivo cego.md", [block])
+    assert raw(project, "cego.md") == b"texto importante\n" and "espera você aprovar" in m["check"][0]
+
+
+def test_steps_have_a_limit(client, project):
+    client.put(f"{API}/settings", json={"tools": {"max_steps": 5}})
+    try:
+        put(project, "n.txt", "0\n")
+        m, _, _ = work(client, project, "vai lendo o n.txt", [("read_file", {"caminho": "n.txt", "linhas": n}) for n in range(1, 6)] + ["Li o n.txt."])
+        assert len(m["tools"]) == 5 and not Model.seen[5].get("tools")
+    finally:
+        client.put(f"{API}/settings", json={"tools": {"max_steps": 30}})
+
+
+def test_stopping_keeps_what_was_written_undoable(client, project):
+    put(project, "parei.txt", "antes\n")
+    sid = client.post(f"{API}/sessions", json={"project_id": project[0]["id"], "mode": "chat"}).json()["id"]
+    Model.steps, Model.seen = [edit("parei.txt", "antes", "depois")], []
+    serve, hold = Model.do_POST, threading.Event()
+
+    def slow(self):
+        if len(Model.seen) == 1:
+            hold.wait(10)
+        serve(self)
+    Model.do_POST = slow
+    try:
+        with client.post(f"{API}/sessions/{sid}/chat", json={"content": "troca antes por depois no parei.txt", "mode": "chat", "use_rag": False, "fluid": True}, stream=True, timeout=30) as r:
+            for ln in r.iter_lines(decode_unicode=True):
+                if "tool_end" in ln:
+                    break
+        time.sleep(1)
+    finally:
+        hold.set()
+        Model.do_POST = serve
+    m = [x for x in client.get(f"{API}/sessions/{sid}/messages").json() if x["role"] == "assistant"][-1]
+    assert m["interrupted"] and m["build"]["applied"] == ["parei.txt"] and raw(project, "parei.txt") == b"depois\n"
+    client.post(f"{API}/plans/{m['id']}/undo")
+    assert raw(project, "parei.txt") == b"antes\n"

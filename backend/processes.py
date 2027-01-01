@@ -112,7 +112,7 @@ async def _watchdog(ap: AppProcess):
 
 async def start(project_id: str, folder: str, command: str, profile: str, kind: str = "app") -> tuple[Optional[AppProcess], str]:
     if profile == "safe":
-        return None, "Rodar apps exige o perfil Build (o perfil Safe é somente leitura)"
+        return None, "Rodar apps exige o perfil Dupla (no Observar ela só lê e sugere)"
     if sum(p.status in ("starting", "running") for p in REGISTRY.values()) >= MAX_RUNNING:
         return None, f"Limite de {MAX_RUNNING} apps simultâneos atingido. Pare um processo antes."
     current = running_for(project_id) if kind == "app" else None

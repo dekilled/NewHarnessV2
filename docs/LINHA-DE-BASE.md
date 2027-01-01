@@ -49,7 +49,7 @@ O que a beta já tinha: uma conversa só, com escrever e apagar arquivo por ferr
 - **Ler:** `project_tools.py` com `search_code`, `git_status` e `git_diff`, leitura numerada por partes, em todos os perfis, só dentro de um projeto. Arquivos de chaves (`.env`, `*.pem`…) nunca vão para o modelo.
 - **Verdade:** `truth.py` no lugar da lista de frases (`CLAIM_RE`). Decide pelo pedido e pelos recibos das ferramentas, devolve até 2 vezes, depois tira a frase falsa e o app avisa embaixo da resposta. Enquanto confere, a resposta não aparece nem é falada.
 - **Escrita sem perda:** arquivo que já existe só é trocado se ela o leu inteiro naquela resposta e ele não mudou depois. Trocar um arquivo de chaves que já existe é recusado.
-- **Freio:** limite de 30 passos dentro de projeto; a mesma chamada falhando 3 vezes encerra as tentativas. O limite ainda não é ajustável na tela.
+- **Freio:** limite de 30 passos dentro de projeto; a mesma chamada falhando 3 vezes encerra as tentativas. (Ajustável desde a Fase 2.)
 - **App separado:** ramos `claude/*` geram "LUMNA Dupla" (`.dupla`, porta 8003, releases `dupla-N`).
 
 Conferido:
@@ -61,4 +61,21 @@ Conferido:
 
 Não testado: modelo real, aparelho, build do Android, voz, "Oi Emma". As duas opções que impedem o Git de rodar programas do repositório foram postas, mas o teste delas não prova nada neste ambiente, que já bloqueia isso.
 
-Na beta, o perfil Safe dizia "Somente leitura", mas na conversa fluida ela já escrevia arquivos nele. O texto foi corrigido; os perfis Observar, Dupla e Full são da Fase 4.
+Na beta, o perfil Safe dizia "Somente leitura", mas na conversa fluida ela já escrevia arquivos nele. Corrigido na Fase 2.
+
+## Fase 2, no mesmo ramo (01/01/2027, ainda sem APK)
+
+A Fase 1 continua aberta até o teste no aparelho; o que aparecer lá vem antes.
+
+- **Editar trecho:** `edit_file` troca um trecho exato. Se ele não existe, ou aparece mais de uma vez, nada muda e ela recebe as linhas para corrigir. `write_file` fica para arquivo novo ou reescrito inteiro.
+- **Prova no disco:** toda gravação é relida e comparada. Para a conferência da verdade, só vale como mudança o arquivo que está diferente de como estava antes da resposta.
+- **Edição ao mesmo tempo:** arquivo aberto no editor com mudança não salva não é tocado. Se ele foi salvo por outro lado depois que ela leu, só o trecho dela entra e o resto fica.
+- **Diff no chat:** linha por linha, por arquivo, num toque.
+- **Desfazer:** vale também quando a resposta foi parada no meio (antes, essas mudanças ficavam soltas).
+- **Perfis do contrato:** Safe, Build e Full viram Observar, Dupla e Full. No Observar ela só sugere. O normal é Dupla; quem estava no Safe de fábrica passa para Dupla uma vez, porque nele ela já escrevia.
+- **Bloco antigo:** se um modelo ainda escrever o arquivo inteiro num bloco por cima de um arquivo que não leu, espera aprovação em vez de gravar.
+- **Passos por resposta:** de 5 a 200, em Ajustes → Sandbox; o normal é 30.
+
+Conferido com modelo simulado: o aceite (dois arquivos num pedido, diffs, os dois no disco, desfazer), os casos acima em `reading_test.py`, os 89 testes de modos, e a suíte inteira sem falha nova contra a beta. Não testado: modelo real, aparelho, build do Android.
+
+Ainda não: "pede na primeira vez de cada comando" da Dupla vem com a Fase 3, que dá o terminal a ela.

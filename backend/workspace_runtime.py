@@ -59,16 +59,16 @@ LOCAL_BIN = (".venv/bin/", "node_modules/.bin/")
 PROFILES = {
     "safe": {
         "enabled": True,
-        "label": "Safe",
-        "description": "Comandos só de leitura, sem rede nem instalação. A Emma lê e escreve os arquivos do projeto pela conversa; apagar pede confirmação.",
+        "label": "Observar",
+        "description": "A Emma lê e procura sozinha, e só sugere mudanças: você aprova cada uma. Comandos só de leitura, sem rede nem instalação.",
         "network": False,
         "timeout": 15,
         "commands": SAFE_COMMANDS,
     },
     "build": {
         "enabled": True,
-        "label": "Build",
-        "description": "Leitura + build/run (node, npm, yarn, python, pip em .venv). Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
+        "label": "Dupla",
+        "description": "O normal. A Emma lê, cria e edita os arquivos do projeto sozinha; apagar e rodar comandos pede sua confirmação. Terminal com node, npm, yarn, python e pip em .venv. Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
         "network": True,
         "timeout": 300,
         "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
@@ -76,7 +76,7 @@ PROFILES = {
     "full": {
         "enabled": True,
         "label": "Full",
-        "description": "Tudo do Build + a Lumna usa ferramentas por conta própria (web, celular, lembretes, lâmpadas, PC, terminal). "
+        "description": "Tudo da Dupla + a Lumna usa ferramentas por conta própria (web, celular, lembretes, lâmpadas, PC, terminal). "
                        "Ações com efeito pedem sua confirmação. No computador com Docker ou bubblewrap, o terminal aceita qualquer comando, "
                        "isolado só com a pasta do projeto.",
         "network": True,

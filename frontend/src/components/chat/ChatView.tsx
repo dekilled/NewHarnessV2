@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg, streamChat } from "@/lib/api";
 import { MODES } from "@/lib/modes";
+import { editingFiles } from "@/lib/editing";
 import { useLook } from "@/lib/modeLook";
 import { speakable } from "@/lib/speakable";
 import { speak, stopSpeaking } from "@/lib/voice";
@@ -189,7 +190,7 @@ export const ChatView = ({ compact = false }: { compact?: boolean }) => {
     let spoken = 0; // how much of the answer was handed to the voice
     const say = speakable();  // the voice skips the special blocks (files, commands, questions)
     try {
-      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(),
+      await streamChat(sid!, { content, attachments: opts.attachments || [], replace_from, mode: m, mode_id: mid ?? undefined, use_rag: useRag, skill_id: opts.skill_id, active_file: chipFile ?? undefined, approved_plan: opts.approved_plan, marker: opts.marker ?? undefined, offer_of: opts.offer_of, fluid: fluidOn(), editing: editingFiles(activeProject?.id),
         client_tools: await readyClientTools(), client_now: localNow(), defer_launch: true }, (ev) => {
         if (ev.type !== "delta" && ev.type !== "rewrite") flush();  // anything else lands after the text so far
         if (ev.type === "meta") {

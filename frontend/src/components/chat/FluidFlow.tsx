@@ -1,11 +1,12 @@
 // Fluid conversation (lib/fluid.ts): the Planner's plan and the build of it, as part of the text.
 // No buttons: the user answers in words ("pode construir", "continua", "desfaz isso").
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { diffRows } from "@/lib/diff";
 import type { Action, Message, ToolUse } from "@/lib/types";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
-const WRITE_TOOLS = new Set(["write_file", "delete_file"]);
+const WRITE_TOOLS = new Set(["edit_file", "write_file", "delete_file"]);
 // What she looked at in the project: the receipts behind "li", "procurei".
 const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal"]);
 
@@ -126,7 +127,7 @@ export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: strin
   const now = msg.streaming ? [...tools].reverse().find((t) => t.status === "running") : undefined;
   // Between two tools the model is thinking: still working while no new text came after the last one.
   const between = !now && !!msg.streaming && tools.length > 0 && msg.paused_at === msg.content.length;
-  const written = tools.filter((t) => t.name === "write_file" && t.status === "ok").length;
+  const written = new Set(tools.filter((t) => (t.name === "write_file" || t.name === "edit_file") && t.status === "ok").map((t) => t.args.caminho ?? t.args.path)).size;
   if (!now && !between && !waiting.length) return null;
   return (
     <div className="my-2 space-y-2" data-testid={`working-${msg.id}`}>
@@ -145,19 +146,65 @@ export const WorkingLine = ({ msg, sessionId }: { msg: Message; sessionId: strin
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** One file she changed: what happened to it and, on a tap, the lines. */
+const FileRow = ({ a, d, start }: { a: Action; d: { add: number; del: number }; start: boolean }) => {
+  const [show, setShow] = useState(start);
+  const back = a.status === "reverted";
+  const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
+  return (
+    <div className={back ? "opacity-50" : ""}>
+      <button type="button" onClick={() => setShow(!show)} aria-expanded={show} className="w-full flex items-center gap-2 min-w-0 text-left" data-testid={`work-file-${a.path}`}>
+        <span className={`w-4 text-center shrink-0 ${verb === "criei" ? "text-ok-300" : verb === "apaguei" ? "text-danger-300" : "text-warn-300"}`}>{verb === "criei" ? "+" : verb === "apaguei" ? "−" : "✎"}</span>
+        <span className="shrink-0">{back ? "desfeito" : verb}</span>
+        <code className={`font-mono text-[12px] text-fg-soft truncate ${back ? "line-through" : ""}`}>{a.path}</code>
+        {!back && !!d.add && <span className="font-mono text-[11.5px] text-ok-300 shrink-0">+{d.add}</span>}
+        {!back && !!d.del && <span className="font-mono text-[11.5px] text-danger-300 shrink-0">−{d.del}</span>}
+        <ChevronRight className={`w-3.5 h-3.5 ml-auto shrink-0 transition-transform ${show ? "rotate-90" : ""}`} />
+      </button>
+      {show && <DiffLines before={a.old_content || ""} after={a.type === "delete" ? "" : a.new_content || ""} />}
+    </div>
+  );
+};
+
+const MAX_ROWS = 60;
+const DiffLines = ({ before, after }: { before: string; after: string }) => {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => diffRows(before, after), [before, after]);
+  const shown = all ? rows : rows.slice(0, MAX_ROWS);
+  return (
+    <div className="my-1.5 rounded border border-line/60 bg-surface-sunken/60 overflow-x-auto font-mono text-[11.5px] leading-5" data-testid="diff-lines">
+      <div className="min-w-full w-max">
+        {shown.map((r, i) => (
+          <div key={i} className={`flex ${r.kind === "add" ? "bg-ok-500/10 text-ok-300" : r.kind === "del" ? "bg-danger-500/10 text-danger-300" : "text-fg-muted"}`}>
+            <span className="w-9 shrink-0 text-right pr-2 text-fg-faint select-none">{r.kind === "gap" ? "…" : r.n ?? ""}</span>
+            <span className="w-3 shrink-0 select-none">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
+            <span className="whitespace-pre pr-3">{r.text || " "}</span>
+          </div>
+        ))}
+      </div>
+      {rows.length > shown.length && <button type="button" onClick={() => setAll(true)} className="w-full px-3 py-1.5 text-left text-fg-subtle hover:text-fg">ver mais {rows.length - shown.length} linhas</button>}
+    </div>
+  );
+};
+
 /** What she did in this answer, in one block at the end, closed until the user opens it:
  *  the files (created / edited / deleted, +/−) and the other tools (searches, phone, PC). */
 export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] }) => {
   const [open, setOpen] = useState(false);
   if (msg.streaming) return null;
   const b = msg.build;
-  const files = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
+  const changes = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
     && (!b || b.applied.includes(a.path) || a.auto === "plan"));
+  // Several changes in the same file are one: what it was before this answer, and what it became.
+  const files = [...new Set(changes.map((a) => a.path))].map((path) => {
+    const all = changes.filter((a) => a.path === path);
+    return { ...all[all.length - 1], old_content: all[0].old_content };
+  });
   const others: ToolUse[] = (msg.tools ?? []).filter((t) => t.status !== "confirm" && (!WRITE_TOOLS.has(t.name) || t.status === "error" || t.status === "denied"));
   const looks = others.filter((t) => READ_TOOLS.has(t.name)).length;
   const acts = others.length - looks;
   if (!files.length && !others.length) return null;
-  const undone = files.length > 0 && files.every((a) => a.status === "reverted");
+  const undone = changes.length > 0 && changes.every((a) => a.status === "reverted");
   const diffs = files.map((a) => (a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
   const add = diffs.reduce((n, d) => n + d.add, 0);
   const del = diffs.reduce((n, d) => n + d.del, 0);
@@ -184,20 +231,7 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
       </button>
       {open && (
         <div className="px-3 pb-2.5 pt-0.5 space-y-1 text-fg-muted" data-testid={`work-block-list-${msg.id}`}>
-          {files.map((a, i) => {
-            const back = a.status === "reverted";
-            const verb = a.type === "delete" ? "apaguei" : a.old_content ? "editei" : "criei";
-            const d = diffs[i];
-            return (
-              <div key={a.id} className={`flex items-center gap-2 min-w-0 ${back ? "opacity-50" : ""}`}>
-                <span className={`w-4 text-center shrink-0 ${verb === "criei" ? "text-ok-300" : verb === "apaguei" ? "text-danger-300" : "text-warn-300"}`}>{verb === "criei" ? "+" : verb === "apaguei" ? "−" : "✎"}</span>
-                <span className="shrink-0">{back ? "desfeito" : verb}</span>
-                <code className={`font-mono text-[12px] text-fg-soft truncate ${back ? "line-through" : ""}`}>{a.path}</code>
-                {!back && !!d.add && <span className="font-mono text-[11.5px] text-ok-300 shrink-0">+{d.add}</span>}
-                {!back && !!d.del && <span className="font-mono text-[11.5px] text-danger-300 shrink-0">−{d.del}</span>}
-              </div>
-            );
-          })}
+          {files.map((a, i) => <FileRow key={a.path} a={a} d={diffs[i]} start={files.length <= 2} />)}
           {others.map((t) => <ToolRow key={t.id} t={t} />)}
           {!undone && files.length > 0 && <p className="pt-1 text-[11.5px] text-fg-subtle italic">Para voltar tudo, é só dizer “desfaz isso”.</p>}
         </div>
