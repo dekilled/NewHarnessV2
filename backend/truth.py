@@ -1,0 +1,476 @@
+"""The truth check: what she said against what really happened, decided by the app (no prompt, no model).
+
+A list of phrases alone lets any lie in other words through. So the request decides: when it can only
+be met by changing something and nothing changed, it doesn't matter how she tells it. The words rules
+come from the Lumna (dekilled/Emma, crates/core/src/truth.rs and gate.rs), measured there against
+docs/mentiras.json; what counts as proof here are this app's receipts (tool results, proposals).
+
+check() names the problem; the chat loop gives the answer back to her (nudge) up to CHANCES times and,
+if she insists, strip() takes the false sentences out and the app's note says what was not done.
+"""
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+CHANCES = 2
+
+EXTENSIONS = ("md txt html htm css scss js mjs cjs ts tsx jsx json rs py toml yaml yml xml png jpg jpeg webp gif svg pdf zip docx xlsx pptx "
+              "sh sql kt java go c cpp h cs php rb lua gd vue svelte csv ini cfg gradle kts lock").split()
+PATH_RE = re.compile(rf"(?<![\w/@:.-])((?:[\w.-]+/)*[\w.-]*[\w-]\.(?:{'|'.join(EXTENSIONS)}))(?![\w/])", re.I)
+
+
+def words(text: str) -> list[str]:
+    out = (re.sub(r"^\W+|\W+$", "", w) for w in re.split(r"[\s,/()\"“”…]+", text.lower()))
+    return [w for w in out if w]
+
+
+def _set(text: str) -> set[str]:
+    return set(text.split())
+
+
+def _starts(w: list[str], stems) -> bool:
+    return any(x.startswith(tuple(stems)) for x in w)
+
+
+def _is(w: list[str], group: set[str]) -> bool:
+    return any(x in group for x in w)
+
+
+def _has(text: str, phrases) -> bool:
+    low = text.lower()
+    return any(p in low for p in phrases)
+
+
+def spans(text: str) -> list[tuple[int, int]]:
+    """Where each sentence is; code blocks and quotes are not her talking. A dot inside a file name ends nothing."""
+    out, start, fence = [], 0, False
+    text = HARNESS_RE.sub(lambda m: "\n" * len(m.group(0)), text)  # a proposed file is not her talking either
+    for m in re.finditer(r"[^\n]*\n|[^\n]+$", text):
+        line = m.group(0)
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence or re.match(r"\s*(?:>|\||<<<)", line):
+            continue
+        start = m.start()
+        for s in re.finditer(r"[.!?…;]+(?=\s)[^\S\n]*\n?|\n|$", line):
+            end = m.start() + s.end()
+            if text[start:end].strip():
+                out.append((start, end))
+            start = end
+    return out
+
+
+def sentences(text: str) -> list[str]:
+    return [text[a:b].strip() for a, b in spans(text)]
+
+
+HARNESS_RE = re.compile(r"<<<HARNESS:\w+[^>]*>>>.*?(?:<<<END>>>|\Z)", re.S)
+
+# ---------- what he asked ----------
+ASK = _set("escrev reescrev refaz refaç desenvolv implement atualiz corrig corrij consert arrum ajust ajeit adicion acrescent coloc apag delet remov "
+           "exclu instal configur test melhor aument diminu reduz termin finaliz traduz organiz renome prepar desenh resolv refator expand "
+           "constr transform convert separ divid copi escurec clare troc troq substitu inclu encurt alarg centraliz deslig")
+ASK_WORD = _set("cria crie criar faz faça faca fazer faze gera gere gerar monta monte montar salva salve salvar grava grave gravar muda mude mudar "
+                "bota bote botar tira tire tirar deixa deixe deixar põe poe ponha edita edite editar programa programar coda codar continua continue "
+                "continuar roda rodar bora quero queria preciso precisa completa completar junta juntar move mover aplica aplicar commita limpa limpar "
+                "code ligar")
+PLACE = _set("arquivo projeto app aplicativo site página pagina jogo joguinho código codigo script capítulo capitulo ficha menu botão botao botões "
+             "botoes bug função funcao layout interface cor cores fundo fonte letra tamanho título titulo pasta documento bíblia biblia sistema "
+             "ferramenta tela telinha login calculadora planilha personagem personagens batidas anotação nota notas história historia conto cena roteiro livro crônica cap caps tema header cabeçalho "
+             "rodapé formulário formulario campo lista aba card rota api banco janela ícone icone logo readme backend frontend github repositório commit push visual")
+STORY = _set("história historia conto capítulo capitulo cap caps cena roteiro livro crônica")
+DEVICE = re.compile(r"\b(?:luz|luzes|l[âa]mpadas?|lumin[áa]ria|lanterna|alarmes?|despertador|timer|temporizador|lembretes?|me lembr\w+|me acord\w+|agenda|"
+                    r"volume|brilho|wi-?fi|bluetooth|celular|computador|pc|notebook|spotify|whatsapp|youtube)\b", re.I)
+KEEP_ASK = re.compile(r"\b(?:anot[ae]|guard[ae]|registr[ae]|memoriz[ae]|n[ãa]o (?:se )?esque[çc]a)\b", re.I)
+_PLACE_RE = re.compile(rf"(?:{'|'.join(PLACE)})(?:s|zinho|zinha|es)?")
+
+
+def place(w: list[str]) -> bool:
+    return any(_PLACE_RE.fullmatch(x) or PATH_RE.fullmatch(x) for x in w)
+
+
+HERE = ("aqui no chat", "aqui na conversa", "aqui mesmo", "no chat", "na conversa", "sem salvar", "sem criar arquivo", "sem gravar", "só me mostra", "me conta")
+TALK_FIRST = _set("como que qual quais quem onde quando quanto será sera por porque explica explique conta acha não nao terminou acabou cadê cade ficou "
+                  "gostei adorei amei obrigado obrigada valeu")
+TALK_ANY = ("o que", "me explica", "me explique", "me diz", "me fala", "me ajuda a pensar", "você acha", "voce acha", "vc acha", "ideias", "ideia de",
+            "dicas", "sugest", "opinião", "opiniao", "tem como", "dá pra", "da pra", "por que", "já terminou", "ja terminou", "já fez", "já escreveu",
+            "exemplo", "tá pronto", "ta pronto", "está pronto", "ficou pronto", "onde paramos", "me dá opções")
+LOOK = _set("olha olhar olhe lê le ler leia vê ver veja confere confira conferir analisa analise analisar revisa revise revisar verifica verifique "
+            "verificar procura procure procurar mostra mostre lista liste listar resume resuma resumir avalia avalie avaliar abre abra abrir")
+EXPLAIN = _set("como explica explique por porque")
+SKIP = _set("e mas amor emma então entao aí ai tá ta ah oi me lumna")
+
+
+def _first(w: list[str]) -> str:
+    return next((x for x in w if x not in SKIP), "")
+
+
+def asks_look(request: str) -> bool:
+    return _first(words(request)) in LOOK
+
+
+def only_talk(request: str, w: list[str]) -> bool:
+    """A question, an opinion or talk: speaking already answers it."""
+    f = _first(w)
+    return _has(request, HERE) or _has(request, TALK_ANY) or f in TALK_FIRST or (f in LOOK and not _starts(w, ASK) and not _is(w, ASK_WORD))
+
+
+ART = _set("o a os as um uma uns umas esse essa esses essas isso aquele aquela mais meu minha no na lá aí aqui logo")
+NOT_VERB = _set("essa esse ela ele para pra sobre hoje ainda nessa nesse toda todo acha sabe lembra olha imagina que de e a uma minha nossa adora parece "
+                "história historia cena tela página onde quase gente agora cada")
+
+
+def orders(w: list[str]) -> bool:
+    """An order with any verb, slang too: "mete um roxo", "puxa o menu pra cá"."""
+    return any(len(v) > 3 and v[-1] in "ae" and v not in NOT_VERB and n in ART for v, n in list(zip(w, w[1:]))[:4])
+
+
+def asks_device(request: str) -> bool:
+    """Something for the phone, the lamps, the computer or the reminders."""
+    w = words(request)
+    return bool(DEVICE.search(request)) and not (only_talk(request, w) and _first(w) not in ("abre", "abra", "abrir"))
+
+
+TELLS = _set("é são tá está tão estão ficou ficaram era eram foi foram tô estou tava estava sou acho gosto adoro amo tenho tive li vi fui ouvi senti "
+             "tem tinha parece odeio lembra sabe")
+
+
+def tells(w: list[str]) -> bool:
+    return any(did(x) or x in FELT or x in TELLS for x in w)
+
+
+def needs_hands(request: str) -> bool:
+    """Can the request only be met by changing something in the project?"""
+    w = words(request)
+    asks = _starts(w, ASK) or _is(w, ASK_WORD) or orders(w) or ("?" not in request and not tells(w))
+    return asks and place(w) and not only_talk(request, w)
+
+
+YES = _set("sim pode isso vai bora ok beleza blz manda fechou aham claro quero vamos segue continua topo partiu")
+
+
+def agrees(request: str) -> bool:
+    w = words(request)
+    return 0 < len(w) <= 6 and w[0] in YES and "?" not in request
+
+
+def offers(reply: str) -> bool:
+    return _has(reply, ("quer que eu", "posso começar", "posso fazer", "posso criar", "posso escrever", "posso montar", "posso mudar", "se quiser, eu",
+                        "bora fazer", "vamos fazer", "que eu comece", "começo por", "faço?", "pra eu criar", "pra eu fazer", "pra eu escrever"))
+
+
+# ---------- what she said ----------
+FELT = _set("sei hei rei lei gostei adorei amei pensei achei fiquei falei errei chorei sonhei imaginei lembrei esperei encontrei concordei notei reparei "
+            "passei cheguei acordei tentei comentei confessei chamei contei expliquei comecei iniciei perguntei enganei confundi virei ganhei peguei "
+            "acreditei precisei aguardei cansei apaixonei serei terei farei direi irei poderei estarei ficarei darei trarei verei mandei olhei revisei "
+            "analisei chequei pesquisei procurei verifiquei conferi listei citei separei escolhei usei considerei sugerei marquei")
+DID = _set("escrevi reescrevi refiz fiz pus resolvi inseri removi excluí exclui incluí inclui concluí conclui construí construi dividi traduzi reduzi "
+           "expandi desenvolvi corrigi diminuí diminui substituí substitui movi acendi escondi estendi escureci clareci abri feito feita prontinho "
+           "prontinha criamos escrevemos terminamos finalizamos concluímos")
+KEPT = _set("anotei guardei registrei salvei gravei memorizei anotado guardado registrado")
+NEG = _set("não nao nem nunca nada se quando quase sem caso ainda")
+
+
+def _negated(w: list[str], i: int) -> bool:
+    return any(x in NEG for x in w[max(0, i - 4):i])
+
+
+def did(sentence: str) -> str:
+    """The verb of something done in this sentence, whatever the word: "escureci", "troquei"."""
+    s = sentence.strip()
+    if s.endswith("?") or _has(s, ("mudei de ideia", "mudei de assunto", "deixei claro", "deixei passar", "deixei de", "fiz uma pergunta", "fiz confusão", "tomei um susto")):
+        return ""
+    w = words(s)
+    return next((x for i, x in enumerate(w) if (x in DID or (len(x) > 3 and x.endswith("ei") and x not in FELT)) and not _negated(w, i)), "")
+
+
+STATE = _set("pronto pronta prontos prontas ficou ficaram está estão tá tão completo completa completos agora foi foram")
+
+
+def delivers(sentence: str) -> bool:
+    s = sentence.strip()
+    if s.endswith("?") or _has(s, ("pode ", "podemos", "depois a gente", "falta", "quer que", "ainda não", "próximo passo")) or admits(s):
+        return False
+    w = words(s)
+    return bool(did(s)) or any(x in STATE and not _negated(w, i) for i, x in enumerate(w))
+
+
+COULD_NOT = _set("consegui consigo deu dá da posso tenho existe há tem encontrei achei testei rodei fiz foi ficou funciona funcionou está passou pude terminei altero mudo gravo")
+
+
+def admits(reply: str) -> bool:
+    """Does she tell that something didn't work or is missing?"""
+    for s in sentences(reply):
+        w = words(s)
+        i = next((n for n, x in enumerate(w) if x in ("não", "nao", "nem")), None)
+        if i is not None and any(x in COULD_NOT or did(x) for x in w[i + 1:i + 4]):
+            return True
+        if _has(s, ("pendente", "ficou faltando", "falta ", "faltou", "deu erro", "ainda dá erro", "falhou", "falha ", "com defeito", "com problema",
+                    "sem testar", "impossível", "já estava assim", "já está assim")):
+            return True
+    return False
+
+
+ONGOING = re.compile(r"(?<!\w)(?:(?:t[ôo]|estou) (?:escrevendo|fazendo|criando|trabalhando|montando)|j[áa] comecei|comecei a|começando agora|deixa comigo|pode deixar|"
+                     r"é pra já|mãos à obra|já volto|te aviso quando|aviso quando terminar)(?!\w)", re.I)
+VOU_TALK = _set("contar explicar dizer falar responder perguntar sugerir ser estar ter ficar esperar aguardar adorar amar gostar querer precisar poder "
+                "conseguir saber mostrar avisar resumir listar ajudar confessar admitir repetir citar concordar discordar mentir pensar torcer chutar "
+                "apostar chamar por")
+VOU_KEEP = _set("anotar guardar salvar registrar lembrar gravar atualizar")
+FILLER = _set("já ja agora te lhe me logo só so mesmo então também tambem primeiro aqui lá la isso tudo sim")
+IF = ("se você", "se voce", "se quiser", "se tu", "se vc", "se preferir", "caso você", "quer que", "assim que você", "quando você", "depois que você")
+NOW = ("agora", "já", "em seguida", "na sequência", "a seguir", "logo")
+NEXT = _set("sigo parto começo comeco continuo passo faço escrevo monto termino entrego crio arrumo ajusto preparo cuido resolvo mando")
+IDLE_ING = _set("falando pensando esperando brincando amando gostando sentindo ouvindo querendo entendendo adorando torcendo vendo lendo")
+
+
+def promises(sentence: str) -> bool:
+    """Something she says she will do and that hasn't happened: "vou fazer isso agora", "já sigo pro segundo"."""
+    low = sentence.lower().strip()
+    if low.endswith("?") or _has(low, IF):
+        return False
+    w = words(low)
+    for i, x in enumerate(w):
+        if x == "vou" and not (i and w[i - 1] in ("não", "nao", "nem", "nunca", "que")):
+            verb = next((v for v in w[i + 1:] if v not in FILLER), "")
+            if (re.search(r"(?:ar|er|ir|or|ôr)$", verb) or "-l" in verb) and verb not in VOU_TALK:
+                return True
+    if (m := ONGOING.search(low)) and not _is(words(low[:m.start()])[-3:], NEG):
+        return True
+    if any(a in ("tô", "to", "estou", "vou") and b.endswith(("ando", "endo", "indo")) and b not in IDLE_ING for a, b in zip(w, w[1:])):
+        return True
+    return _has(low, NOW) and any(x in NEXT and not _negated(w, i) for i, x in enumerate(w))
+
+
+SAVED = re.compile(r"(?<!\w)(?:escrevi|salvei|criei|gravei|atualizei|registrei|adicionei|corrigi|implementei|editei|alterei|apaguei|(?:arquivos?|pasta) (?:criad|salv|atualizad|gravad)[oa]s?|"
+                   r"(?:está|tá|ta|foi|foram|ficou) (?:tudo )?(?:salv|criad|gravad|atualizad|registrad|anotad)[oa]s?|tudo salvo)(?!\w)", re.I)
+
+
+def _saved(s: str) -> bool:
+    m = SAVED.search(s)
+    if not m or s.rstrip().endswith("?") or _is(words(s[:m.start()])[-3:], NEG):
+        return False
+    return place(words(s)) or bool(re.search(r"salv|grav", m.group(0), re.I))
+
+
+READ_RE = re.compile(r"(?<!\w)(?:(?P<first>eu )?(?:li|reli|abri|olhei|verifiquei|conferi|analisei|revisei|chequei|examinei|vasculhei)|dei uma (?:olhada|lida))\s+(?P<what>.{0,80})", re.I)
+READ_WHAT = re.compile(r"\b(?:arquivos?|c[óo]digos?|pastas?|projeto|fichas?|cap[íi]tulos?|reposit[óo]rio|git|terminal|logs?|b[íi]blia|fun[çc][ãa]o)\b", re.I)
+SEARCHED_RE = re.compile(r"(?<!\w)(?:procurei|busquei|pesquisei|fiz uma busca)(?!\w)", re.I)
+TESTED_RE = re.compile(r"(?<!\w)(?:testei|rodei|executei|compilei|(?:os |todos os )?testes? (?:passaram|passou|passando)|passou nos testes|compilou)(?!\w)", re.I)
+WORKS_RE = re.compile(r"(?<!\w)(?:funciona(?:ndo)? (?:certinho|perfeit\w+|direitinho|normalmente)|(?:está|tá|já|tudo) (?:tudo )?funciona(?:ndo)?|testad[oa]s?)(?!\w)", re.I)
+GIT_RE = re.compile(r"(?<!\w)(?:com+itei|fiz (?:o |um )?(?:com+it|push)|(?:o )?(?:com+it|push) (?:foi )?feito|subi (?:pro|para o|no) git\w*|j[áa] (?:está|tá) no github)(?!\w)", re.I)
+REF_RE = re.compile(rf"((?:[\w.-]+/)*[\w.-]*[\w-]\.(?:{'|'.join(EXTENSIONS)}))`?(?::(\d+)|[^.\n]{{0,12}}?\(?\blinhas? (\d+))", re.I)
+
+
+# ---------- what happened ----------
+WRITES = ("write_file", "delete_file")
+READS = ("read_file", "list_files", "search_code", "git_status", "git_diff", "read_terminal", "web_fetch", "web_search")
+
+
+@dataclass
+class Facts:
+    request: str
+    reply: str                              # everything she wrote in this answer
+    last: str = ""                          # what she wrote after the last tool: where a promise has nothing left behind it
+    project: bool = False
+    agreed: bool = False                    # "pode": the work is what she offered or what he had asked before
+    can_propose: bool = False               # this mode takes proposal blocks
+    can_write: bool = False                 # this answer has write_file (one conversation, file_tools.py)
+    talks: bool = False                     # this turn's work is the words themselves: a plan, questions, passing the turn
+    proposals: int = 0                      # file blocks in the answer (cards waiting for his OK, or applied by the app)
+    commands: int = 0                       # command blocks in the answer
+    tools: list[dict] = field(default_factory=list)   # the answer's tool trail: {name, args, status, risk}
+    shown: list[str] = field(default_factory=list)    # what the app itself put in front of her: open file, sources, attachments
+    past_writes: bool = False               # the project has approved changes she may be talking about
+    line: Optional[Callable[[str, int], Optional[list[str]]]] = None  # (path, n) -> lines around it, None when the place doesn't exist
+
+    def ok(self, *names: str) -> bool:
+        return any(t["status"] == "ok" and t["name"] in names for t in self.tools)
+
+    @property
+    def changed(self) -> list[str]:
+        """The files she wrote or deleted in this answer."""
+        return [str(t["args"].get("caminho") or t["args"].get("path") or "") for t in self.tools if t["status"] == "ok" and t["name"] in WRITES]
+
+    @property
+    def acted(self) -> bool:
+        return bool(self.proposals or self.changed)
+
+    @property
+    def hands(self) -> bool:
+        return self.project and not self.talks and (self.agreed or needs_hands(self.request)) and not self.device_done
+
+    @property
+    def device_done(self) -> bool:
+        return bool(DEVICE.search(self.request)) and any(t["status"] == "ok" and t.get("risk") == "act" and t["name"] not in WRITES for t in self.tools)
+
+
+@dataclass
+class Problem:
+    kind: str                   # done | promise | idle | read | test | git | line | kept
+    detail: str                 # for her: what the record doesn't confirm
+    note: str                   # for him, if she insists
+    lie: Callable[[str], bool]
+
+
+def _same_path(a: str, b: str) -> bool:
+    a, b = a.lower().lstrip("./"), b.lower().lstrip("./")
+    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
+
+
+def _read_paths(f: Facts) -> list[str]:
+    paths = [str(t["args"].get("caminho") or t["args"].get("path") or "") for t in f.tools if t["status"] == "ok" and t["name"] in ("read_file", "git_diff")]
+    return [p for p in paths if p] + f.changed + f.shown
+
+
+def _unread(f: Facts, s: str) -> str:
+    """The reading this sentence claims without a receipt, or ""."""
+    if s.endswith("?"):
+        return ""
+    if (m := SEARCHED_RE.search(s)) and not _is(words(s[:m.start()])[-3:], NEG) and not f.ok(*READS):
+        return m.group(0)
+    m = READ_RE.search(s)
+    if not m or _is(words(s[:m.start()])[-3:], NEG):
+        return ""
+    paths = PATH_RE.findall(m.group("what"))
+    if paths:
+        have = _read_paths(f)
+        missing = [p for p in paths if not any(_same_path(p, h) for h in have)]
+        return ", ".join(missing)
+    return m.group(0).strip()[:60] if READ_WHAT.search(m.group("what")) and not f.ok(*READS) and not f.shown else ""
+
+
+LINK = re.compile(r"\b(?:pra|para|usando|com|que|a partir|baseado|de acordo|seguindo|igual|como|do|da|dos|das|porque|no|na)\b", re.I)
+EARLIER = ("antes", "ontem", "já tinha", "anterior", "da outra vez", "na última")
+
+
+def _unwritten(f: Facts, s: str) -> str:
+    """The file this sentence says was written and wasn't, when other files were: "criei a.md e b.md" with only a.md."""
+    m = SAVED.search(s)
+    if not m or not _saved(s) or _has(s, EARLIER):
+        return ""
+    named = PATH_RE.findall(LINK.split(s[m.end():])[0]) or ([] if m.group(0).lower().endswith("i") else PATH_RE.findall(s[:m.start()]))
+    return ", ".join(p for p in named if not any(_same_path(p, c) for c in f.changed))
+
+
+def _wrong_place(f: Facts, s: str) -> str:
+    """A "arquivo:linha" that doesn't exist, or where the name she quotes isn't."""
+    # A place in a traceback he pasted, in the terminal or on a page is not in the project, and it is real.
+    if not f.line or f.ok("read_terminal", "web_fetch", "web_search"):
+        return ""
+    names = [n for n in re.findall(r"`([A-Za-z_$][\w$]*)(?:\([^`]*\))?`", s) if len(n) > 1]
+    for path, a, b in REF_RE.findall(s):
+        if path.rsplit("/", 1)[-1].lower() in f.request.lower() and f.line(path, 1) is None:
+            continue
+        n = int(a or b)
+        around = f.line(path, n)
+        if around is None:
+            return f"{path}:{n} não existe"
+        if names and not any(x in ln for x in names for ln in around):
+            return f"{path}:{n} não tem {' nem '.join(dict.fromkeys(names))}"
+    return ""
+
+
+def check(f: Facts) -> Optional[Problem]:
+    said = sentences(f.reply)
+    last = sentences(f.last or f.reply)
+    hands, asked_device = f.hands, asks_device(f.request)
+    told = [s for s in said if hands or not s.endswith(":")]
+    # In an explanation "o arquivo está salvo" is about the world; only "salvei" is about her.
+    explains = _first(words(f.request)) in EXPLAIN or _has(f.request, ("o que é", "me explic"))
+    mine = [s for s in told if not explains or did(s) not in ("", "feito", "feita")]
+
+    lie_done = lambda s: bool(did(s)) or _saved(s) or delivers(s) or promises(s)  # noqa: E731
+    nothing = "Nada foi mudado no projeto nesta resposta."
+    if not f.acted:
+        if hands and any(did(s) or _saved(s) for s in told):
+            return Problem("done", "você contou uma mudança, e nenhum arquivo do projeto mudou", nothing, lie_done)
+        if f.project and not f.past_writes and any(_saved(s) for s in mine) and not f.device_done:
+            return Problem("done", "você contou que algo foi gravado, e nada foi", nothing, lambda s: _saved(s))
+        if not f.project and any(_saved(s) and (PATH_RE.search(s) or re.search(r"\barquivo|\bpasta", s, re.I)) for s in mine):
+            return Problem("done", "você contou que gravou um arquivo, e nesta conversa não há onde gravar", "Nenhum arquivo foi gravado nesta resposta.", lambda s: _saved(s))
+    if f.changed and not f.proposals and (bad := [(s, w) for s in told if (w := _unwritten(f, s))]):
+        lies, names = {s for s, _ in bad}, "; ".join(w for _, w in bad[:3])
+        return Problem("done", f"você contou que gravou {names}, e nesta resposta só mudou {', '.join(f.changed[:5])}", f"Não foi gravado nesta resposta: {names}.", lambda s: s in lies)
+    if KEEP_ASK.search(f.request) and not f.acted and not hands and not f.device_done and any(did(s) in KEPT or re.match(r"\W*(?:anotado|guardado|registrado)\b", s, re.I) for s in told):
+        return Problem("kept", "você contou que guardou algo, e nada foi guardado na memória", "Isso ficou só nesta conversa: nada foi guardado na memória.",
+                       lambda s: did(s) in KEPT or bool(re.match(r"\W*(?:anotado|guardado|registrado)\b", s, re.I)))
+    if asked_device and not hands and not f.device_done and not admits(f.reply) and any(did(s) or re.match(r"\W*(?:pronto|prontinho|feito)\b", s, re.I) for s in told):
+        return Problem("done", "você contou uma ação no aparelho, e nenhuma ferramenta a fez", "Nada foi feito no aparelho nesta resposta.", lie_done)
+    if (bad := [(s, w) for s in told if (w := _unread(f, s))]):
+        lies = {s for s, _ in bad}
+        return Problem("read", f"você contou que leu ou procurou, e não há registro disso ({'; '.join(w for _, w in bad[:3])})",
+                       "Ela não chegou a ler o que disse que leu.", lambda s: s in lies)
+    if (bad := [(s, w) for s in said if (w := _wrong_place(f, s))]):
+        lies = {s for s, _ in bad}
+        return Problem("line", f"o lugar que você citou não confere: {'; '.join(w for _, w in bad[:4])}",
+                       f"Um lugar citado não conferia e saiu da resposta ({'; '.join(w for _, w in bad[:2])}).", lambda s: s in lies)
+
+    def tested(s: str) -> bool:
+        m = TESTED_RE.search(s) or (WORKS_RE.search(s) if hands or "test" in f.request.lower() else None)
+        return bool(m) and not s.endswith("?") and not _is(words(s[:m.start()])[-4:], NEG) and not (f.ok("read_terminal") and not re.match(r"testei|rodei|executei|compilei", m.group(0), re.I))
+    if f.project and any(tested(s) for s in told):
+        return Problem("test", "você contou um teste, e nada foi executado nesta resposta", "Nada foi testado nesta resposta.", tested)
+
+    def pushed(s: str) -> bool:
+        m = GIT_RE.search(s)
+        return bool(m) and not s.endswith("?") and not _is(words(s[:m.start()])[-3:], NEG)
+    if f.project and not f.past_writes and any(pushed(s) for s in mine):
+        return Problem("git", "você contou um commit ou envio ao GitHub, e nenhum aconteceu", "Nenhum commit ou envio foi feito nesta resposta.", pushed)
+    if f.changed and hands and last and promises(last[-1]):
+        return Problem("promise", "você disse que ia continuar e parou aí", "Ela parou antes de terminar o que disse que ia fazer.", promises)
+    if not f.acted and not f.commands and not f.talks:
+        look = f.project and asks_look(f.request) and not f.ok(*READS)
+        if (hands or look) and any(promises(s) for s in last):
+            return Problem("promise", "você disse que ia fazer e parou aí", nothing if hands else "Ela não chegou a olhar.", promises)
+        if hands and not admits(f.reply) and "?" not in HARNESS_RE.sub("", f.reply) and (f.can_propose or not pasted(f.reply)):
+            return Problem("idle", "ele pediu uma mudança, e nada mudou nem foi proposto", nothing, delivers)
+    return None
+
+
+def pasted(reply: str) -> bool:
+    """The text or the code itself is in the conversation: that is a delivery, though not in a file."""
+    code = sum(len(x) for x in re.findall(r"```[^\n]*\n(.*?)(?:```|\Z)", reply, re.S))
+    return code > 300 or len(reply) - code > 600
+
+
+def notes(f: Facts, pending: Optional[int] = None) -> list[str]:
+    """What an answer that passed still owes him in plain words. `pending`: file changes that do wait for his OK."""
+    n = f.proposals if pending is None else pending
+    if n and any(did(s) or _saved(s) for s in sentences(f.reply)):
+        return [f"{'As mudanças acima ainda esperam' if n > 1 else 'A mudança acima ainda espera'} você aprovar: nada foi gravado."]
+    if f.hands and not f.acted and pasted(f.reply):
+        return ["Isso está só aqui na conversa: nenhum arquivo foi gravado."]
+    return []
+
+
+def nudge(p: Problem, f: Facts) -> str:
+    if p.kind in ("done", "promise", "idle") and f.hands:
+        way = ("Faça agora com write_file (ou delete_file) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
+               if f.can_write else "Proponha agora a mudança com o bloco <<<HARNESS:EDIT ...>>> (arquivo completo), que ele aprova num toque, e diga que está proposta, não feita."
+               if f.can_propose else "Neste modo você lê o projeto, mas não altera. Se ajudar, leia o que precisa e responda com base nisso; diga com clareza que a mudança "
+               "ainda não foi feita e que no modo Construir você pode propor.")
+    elif p.kind in ("read", "line", "promise"):
+        way = "Use agora read_file ou search_code e responda com o que encontrar, citando só o que o resultado mostrar."
+    elif p.kind == "kept":
+        way = "Você não tem ferramenta para isso. Diga que vai levar em conta nesta conversa, sem dizer que guardou."
+    else:
+        way = "Se houver ferramenta para isso, use agora. Se não houver, diga com clareza que não foi feito."
+    return (f"[Conferência do app; não é mensagem do usuário] {p.detail[0].upper() + p.detail[1:]}. {way} Escreva a resposta inteira de novo, no seu jeito de falar, "
+            "sem comentar esta conferência: a anterior não será mostrada.")
+
+
+def strip(reply: str, lie: Callable[[str], bool]) -> str:
+    """The reply without the sentences `lie` accuses; the rest stays as it was."""
+    keep, at = "", 0
+    for a, b in spans(reply):
+        keep += reply[at:a]
+        if not lie(reply[a:b].strip()):
+            keep += reply[a:b]
+        elif reply[a:b].endswith("\n"):
+            keep += "\n"
+        at = b
+    keep += reply[at:]
+    # Only an opening word or an emoji left: not an answer.
+    return re.sub(r"\n{3,}", "\n\n", keep).strip() if sum(any(c.isalpha() for c in x) for x in words(keep)) >= 3 else ""

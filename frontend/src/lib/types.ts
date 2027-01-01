@@ -123,6 +123,7 @@ export interface Message {
   error?: string;
   tools?: ToolUse[];
   tools_offered?: string[];
+  check?: string[]; // what the app itself says under the answer (backend/truth.py)
 }
 
 /** A tool the Lumna used while answering (Modo Full). "confirm" waits for the user's OK. */

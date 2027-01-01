@@ -60,7 +60,7 @@ PROFILES = {
     "safe": {
         "enabled": True,
         "label": "Safe",
-        "description": "Somente leitura. Sem rede, sem escrita, sem instalação.",
+        "description": "Comandos só de leitura, sem rede nem instalação. A Emma lê e escreve os arquivos do projeto pela conversa; apagar pede confirmação.",
         "network": False,
         "timeout": 15,
         "commands": SAFE_COMMANDS,

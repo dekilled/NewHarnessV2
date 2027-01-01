@@ -5,7 +5,9 @@ import { ChevronRight } from "lucide-react";
 import type { Action, Message, ToolUse } from "@/lib/types";
 import { ConfirmCard, ToolRow, running } from "./ToolTrail";
 
-const FILE_TOOLS = new Set(["list_files", "read_file", "write_file", "delete_file"]);
+const WRITE_TOOLS = new Set(["write_file", "delete_file"]);
+// What she looked at in the project: the receipts behind "li", "procurei".
+const READ_TOOLS = new Set(["list_files", "read_file", "search_code", "git_status", "git_diff", "read_terminal"]);
 
 /** Lines added and removed, counted by content (good enough for a one-line summary). */
 export const lineDiff = (before = "", after = "") => {
@@ -151,7 +153,9 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
   const b = msg.build;
   const files = actions.filter((a) => (a.type === "edit" || a.type === "delete") && (a.status === "executed" || a.status === "reverted")
     && (!b || b.applied.includes(a.path) || a.auto === "plan"));
-  const others: ToolUse[] = (msg.tools ?? []).filter((t) => !FILE_TOOLS.has(t.name) && t.status !== "confirm");
+  const others: ToolUse[] = (msg.tools ?? []).filter((t) => t.status !== "confirm" && (!WRITE_TOOLS.has(t.name) || t.status === "error" || t.status === "denied"));
+  const looks = others.filter((t) => READ_TOOLS.has(t.name)).length;
+  const acts = others.length - looks;
   if (!files.length && !others.length) return null;
   const undone = files.length > 0 && files.every((a) => a.status === "reverted");
   const diffs = files.map((a) => (a.type === "delete" ? { add: 0, del: (a.old_content || "").split("\n").length } : lineDiff(a.old_content || "", a.new_content || "")));
@@ -170,7 +174,9 @@ export const WorkBlock = ({ msg, actions }: { msg: Message; actions: Action[] })
           {files.length > 0 && <b className="font-semibold text-fg-soft">{plural(files.length, "arquivo", "arquivos")}</b>}
           {files.length > 0 && parts.length > 0 && <span> · {parts.join(", ")}</span>}
           {files.length > 0 && others.length > 0 && <span> · </span>}
-          {others.length > 0 && <span>{plural(others.length, "outra ação", "outras ações")}</span>}
+          {looks > 0 && <span>{plural(looks, "consulta ao projeto", "consultas ao projeto")}</span>}
+          {looks > 0 && acts > 0 && <span> · </span>}
+          {acts > 0 && <span>{plural(acts, "outra ação", "outras ações")}</span>}
           {undone && <span className="italic"> · desfeito</span>}
         </span>
         {!undone && !!add && <span className="ml-auto font-mono text-[11.5px] text-ok-300 shrink-0">+{add}</span>}

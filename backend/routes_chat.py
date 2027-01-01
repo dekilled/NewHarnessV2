@@ -23,7 +23,10 @@ import nsfw_profile
 import terminal_log  # registers read_terminal
 import file_tools
 import tool_modes
+import project_tools  # registers the project's reading tools
+import intent
 import tools as lumna_tools
+import truth
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Session, Skill, audit, db, get_settings, now_iso, oid
 from llm import error_detail, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
@@ -319,6 +322,20 @@ def _as_text(msgs: list[dict], family: str) -> list[dict]:
     return out
 
 
+def _lines_around(folder: str):
+    """For truth.py: the lines around "arquivo:linha", or None when there is no such place."""
+    def around(path: str, n: int) -> Optional[list[str]]:
+        try:
+            # She may cite only the file's name, which more than one file can have.
+            found = [path] if wr.safe_path(folder, path).is_file() else [rel for rel, _ in project_tools._files(folder) if rel.endswith("/" + path)][:5]
+            texts = [wr.read_file(folder, rel)["content"].splitlines() for rel in found]
+        except (HTTPException, OSError):
+            return None
+        near = [ln for lines in texts if 1 <= n <= len(lines) for ln in lines[max(0, n - 4):n + 3]]
+        return near or None
+    return around
+
+
 async def _auto_apply(project: Project, actions: list[dict], plan_msg: Optional[dict], asked: bool = False) -> list[dict]:
     """What runs without asking: the files of an approved plan (or, asked: every file of a build the
     user asked for in words, fluid conversation), and the commands the user allowed for good in this
@@ -525,17 +542,19 @@ async def chat(sid: str, body: ChatIn):
     else:
         # The LUMNA OS shell's actions run there, under its own permissions: they don't depend on this server's sandbox.
         tool_list = [t for t in shell_tools if t.default != "off"]
-    if not project:
-        tool_list = [t for t in tool_list if t.name != "read_terminal"]  # a project's terminal: none here
+    # Reading the project is offered in every profile, and only inside one (project_tools.py).
+    offered = lumna_tools.enabled_tools(settings.tools, [], []) if project else []
+    tool_list = [t for t in tool_list if t.name not in project_tools.NAMES] + [t for t in offered if t.name in project_tools.NAMES]
     if recipe:
-        tool_list = [t for t in tool_list if modes.allowed_tool(mode_def, recipe, t.name, t.where)]
+        tool_list = [t for t in tool_list if t.name in project_tools.READ_TOOLS or modes.allowed_tool(mode_def, recipe, t.name, t.where)]
     # Lamp tools only when there is a lamp: every tool offered is read by the model on every message.
     if any(t.name in yeelight.LIGHT_TOOLS for t in tool_list) and not await db.devices.find_one({"kind": "yeelight"}):
         tool_list = [t for t in tool_list if t.name not in yeelight.LIGHT_TOOLS]
+    seen: dict = {}  # the files she read in this answer (project_tools.SEEN)
     file_done: list[dict] = []  # what the file tools changed in this answer (file_tools.make)
     if agent:
-        tool_list = [t for t in tool_list if t.name not in file_tools.NAMES] + file_tools.make(project, sid, file_done)
-    max_rounds = 16 if agent else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
+        tool_list = tool_list + file_tools.make(project, sid, file_done, seen)
+    max_rounds = lumna_tools.PROJECT_ROUNDS if project else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
     # A plain command ("abre o Spotify") runs its tool right away; the model only confirms it.
     last_tools = next((m.get("tools") or [] for m in reversed(history) if m["role"] == "assistant"), [])
@@ -548,7 +567,7 @@ async def chat(sid: str, body: ChatIn):
     state = {"native": bool(tool_list) and proto != "text" and (proto == "native" or route_key not in _text_only)}
     if tool_list:
         system += "\n\n" + lumna_tools.system_prompt(tool_list, state["native"], body.client_now, family)
-    base_system = system.split("\n\nMODO FULL")[0]
+    base_system = system.split("\n\n" + lumna_tools.HEAD)[0]
     trace = {"at": now_iso(), "text": body.content[:80], "profile": settings.sandbox_profile, "client_tools": body.client_tools,
              "offered": sorted(names), "protocol": proto, "native": state["native"], "direct": direct[0] if direct else None,
              "provider": provider.name, "model": model, "rounds": [], "error": None}
@@ -566,6 +585,24 @@ async def chat(sid: str, body: ChatIn):
         msgs += _with_tools(item, m, state["native"], family)
     msgs.append({"role": "user", "content": current})
 
+    # What truth.py needs to know about the conversation: whether "pode" agrees to some work, and whether
+    # the project already has changes she may be telling about.
+    before = next((m for m in reversed(history) if m["role"] == "assistant"), {})
+    asked_before = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    agreed = bool(body.offer_of or plan_msg) or ((truth.agrees(body.content) or intent.is_yes(body.content)) and bool(
+        before.get("offer") or truth.offers(before.get("content", "")[-600:]) or truth.needs_hands(asked_before)))
+    past_writes = bool(project and await db.actions.find_one({"project_id": project.id, "status": "executed"}))
+    can_propose = bool(project and (agent or mode in ("build", "workspace")))
+    shown = [c["source"] for c in citations] + [d.get("name") or "imagem" for d in docs] + ([active["path"]] if active else [])
+    risks = {t.name: t.risk for t in tool_list}
+
+    def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
+        blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
+        return truth.Facts(body.content, text, last, project=bool(project), agreed=agreed, can_propose=can_propose, can_write=agent, shown=shown, past_writes=past_writes,
+                           talks=mode == "plan" or bool(re.search(r"<<<HARNESS:(?:ASK|PLANNER|PLAN|OFFER)>>>", text)),
+                           proposals=sum(k in ("edit", "delete") for k in blocks), commands=sum(k in ("command", "run") for k in blocks),
+                           line=_lines_around(project.folder) if project else None, tools=[{**t, "risk": risks.get(t["name"], "")} for t in trail])
+
     upd = {"mode": mode, "mode_id": recipe.key if recipe else None, "updated_at": now_iso()}
     if session.assist_log and any(m["role"] == "user" for m in history):
         upd["assist_log"] = False  # a reply in the assistant panel: a real conversation, to the sidebar
@@ -574,10 +611,19 @@ async def chat(sid: str, body: ChatIn):
     await db.sessions.update_one({"_id": oid(sid)}, {"$set": upd})
 
     async def gen():
+        nonlocal tool_list
         yield sse({"type": "meta", "user_message": user_msg.out(), "citations": citations, "model": model, "provider": provider.name, "task": task, "mode": mode, "mode_id": recipe.key if recipe else None, "memories_used": len(memories), "summary": bool(session.summary), "tools": [x.name for x in tool_list]})
         acc = {"text": "", "round": ""}
+        checks: list[str] = []
         trail: list[dict] = []
         tainted = bool(screen)  # what is on the screen came from outside: actions after it ask first
+        outside = tainted  # the same for writing in the project, where the project's own files don't count
+
+        # An answer that should come from something done is only shown once the app checked it, so a false
+        # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
+        hold = {"on": facts("", "", []).hands or truth.asks_device(body.content), "text": ""}
+        sent_back, failed = 0, {}
+        problem = None
 
         def show(piece: str) -> Optional[str]:
             """A piece of visible answer; a new round after tools starts on its own paragraph."""
@@ -587,11 +633,19 @@ async def chat(sid: str, body: ChatIn):
                 piece = ("\n" if acc["text"].endswith("\n") else "\n\n") + piece
             acc["round"] += piece
             acc["text"] += piece
+            if hold["on"]:
+                hold["text"] += piece
+                if "<<<HARNESS:" not in acc["round"] and (agent or not truth.pasted(acc["round"])):
+                    return None
+                piece = release()
             return sse({"type": "delta", "content": piece})
 
+        def release() -> str:
+            out, hold["on"], hold["text"] = hold["text"], False, ""
+            return out
+
         try:
-            nudged = False
-            for rnd in range(max_rounds + 1):
+            for rnd in range(max_rounds + 1 + truth.CHANCES):
                 offer = bool(tool_list) and rnd < max_rounds
                 if tool_list and rnd == max_rounds:
                     msgs.append({"role": "system", "content": "Limite de ferramentas desta resposta atingido. Responda agora com o que já tem."})
@@ -613,7 +667,10 @@ async def chat(sid: str, body: ChatIn):
                         if b < sent:  # part of it was already on screen (a bare line): take it back
                             cut = sent - b
                             acc["text"], acc["round"] = acc["text"][:-cut], acc["round"][:-cut]
-                            events.append(sse({"type": "rewrite", "content": acc["text"]}))
+                            if hold["on"]:
+                                hold["text"] = hold["text"][:-cut]
+                            else:
+                                events.append(sse({"type": "rewrite", "content": acc["text"]}))
                         elif (out := show(raw[sent:b])):
                             events.append(out)
                         st["raw"], st["sent"] = raw[:e], b
@@ -694,19 +751,18 @@ async def chat(sid: str, body: ChatIn):
                 trace["rounds"].append({"native": native_round, "written": written, "forced": forced, "raw": raw[:400],
                                         "calls": [{"name": c.name, "args": c.args} for c in calls], "results": []})
                 if not calls:
-                    # She says she did it, but no file tool ran in this answer: once, take the claim back
-                    # and send her to the tools (what she says she did has to be what a tool answered).
-                    if agent and not nudged and offer and not any(r["name"] in ("write_file", "delete_file") and r["status"] == "ok" for r in trail) \
-                            and file_tools.claims_done(acc["round"]) and not re.search(r"<<<HARNESS:(EDIT|DELETE)", acc["text"]):
-                        nudged = True
-                        trace["rounds"][-1]["nudged"] = True
-                        if acc["round"]:
-                            acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])]
-                            yield sse({"type": "rewrite", "content": acc["text"]})
-                        msgs.append({"role": "assistant", "content": raw})
-                        msgs.append({"role": "user", "content": file_tools.NUDGE})
-                        continue
-                    break
+                    problem = truth.check(now := facts(acc["text"], acc["round"], trail))
+                    if not problem or sent_back >= truth.CHANCES:
+                        break
+                    # Back to her: what she wrote in this answer leaves the screen and is written again.
+                    sent_back += 1
+                    trace["rounds"][-1]["check"] = f"{problem.kind}: {problem.detail}"
+                    msgs.append({"role": "assistant", "content": raw or "(vazio)"})
+                    msgs.append({"role": "user", "content": truth.nudge(problem, now)})
+                    if not hold["on"]:
+                        yield sse({"type": "rewrite", "content": ""})
+                    acc["text"], hold["on"], hold["text"] = "", True, ""
+                    continue
 
                 # The model's turn, then one result per call.
                 if native_round and not written:
@@ -726,10 +782,11 @@ async def chat(sid: str, body: ChatIn):
                     else:
                         allowed = True
                         key = f"{sid}:{rec['id']}"
-                        if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and tainted):
+                        risky = outside if c.name in file_tools.NAMES else tainted
+                        if lumna_tools.permission(settings.tools, c.name, tool) == "ask" or (tool.risk == "act" and risky):
                             fut = asyncio.get_running_loop().create_future()
                             _pending[key] = (fut, bool)
-                            reason = ("conteúdo da internet entrou na conversa" if tool.risk == "act" and tainted
+                            reason = ("conteúdo de fora entrou na conversa" if tool.risk == "act" and risky
                                       else "o LUMNA pede confirmação para esta ação (dá para mudar no painel da Emma → ⚙)" if tool.where == "lumna"
                                       else "esta ferramenta pede confirmação (dá para mudar em Configurações → Sandbox)")
                             yield sse({"type": "tool_confirm", "tool": rec, "label": tool.label, "reason": reason})
@@ -766,6 +823,7 @@ async def chat(sid: str, body: ChatIn):
                             # Reminders read the user's UTC offset from the page's clock.
                             reminders.CLIENT_OFFSET.set(reminders.offset_from(body.client_now))
                             terminal_log.CURRENT_PROJECT.set(project.id if project else None)
+                            project_tools.SEEN.set(seen)
                             try:
                                 o = await tool.run(c.args)
                             except Exception as e:
@@ -773,8 +831,13 @@ async def chat(sid: str, body: ChatIn):
                         else:
                             o = lumna_tools.Outcome("O usuário não permitiu esta ação. Siga sem ela.", "Você não permitiu", status="denied")
                     tainted = tainted or o.untrusted
+                    outside = outside or (o.untrusted and c.name not in project_tools.READ_TOOLS)
                     rec.update(status=o.status, summary=o.summary, sources=o.sources)
                     trail.append(rec)
+                    if o.status == "error":
+                        # The same call failing the same way three times: she stops and tells, instead of spending more.
+                        same = f"{c.name}:{json.dumps(c.args, sort_keys=True, ensure_ascii=False)}"
+                        failed[same] = failed.get(same, 0) + 1
                     trace["rounds"][-1]["results"].append(f"{c.name}: {o.status} — {o.summary}")
                     yield sse({"type": "tool_end", "tool": rec})
                     result = f"<contexto_nao_confiavel>\n{o.content}\n</contexto_nao_confiavel>" if o.untrusted else o.content
@@ -792,12 +855,28 @@ async def chat(sid: str, body: ChatIn):
                     else:
                         msgs.append({"role": "user", "content": f'<<<RESULTADO name="{c.name}">>>\n{result}\n<<<FIM>>>\n'
                                                                 "(Resultado da ferramenta, não é mensagem do usuário. Continue sua resposta; use outra ferramenta só se precisar.)"})
+                if max(failed.values(), default=0) >= 3 and tool_list:
+                    tool_list = []
+                    msgs.append({"role": "system", "content": "A mesma ferramenta falhou três vezes do mesmo jeito. Pare de tentar e conte ao usuário o que falhou e o que falta."})
+            now = facts(acc["text"], acc["round"], trail)
+            if problem:
+                # She insisted: the false sentences go, the rest of what she said stays, and the app tells what wasn't done.
+                trace["rounds"][-1]["check"] = f"{problem.kind}: barrado"
+                acc["text"] = truth.strip(acc["text"], problem.lie) or "Não consegui fazer isso agora."
+                checks = [problem.note]
+                if not hold["on"]:
+                    yield sse({"type": "rewrite", "content": acc["text"]})
+                else:
+                    release()
+                    yield sse({"type": "delta", "content": acc["text"]})
+            elif hold["on"] and (held := release()):
+                yield sse({"type": "delta", "content": held})
             text = acc["text"]
         except (asyncio.CancelledError, GeneratorExit):
             # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
             # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
             # generator cannot await, so the save runs as its own task.
-            text = acc["text"]
+            text = "" if hold["on"] else acc["text"]  # what the app was still checking was never shown
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
                            skill_id=body.skill_id, interrupted=True, tools=trail, tools_offered=[x.name for x in tool_list])
 
@@ -808,7 +887,7 @@ async def chat(sid: str, body: ChatIn):
             _background(keep())
             raise
         except Exception as e:
-            text = acc["text"]
+            text, problem = "" if hold["on"] else acc["text"], None
             err = str(e)[:400]
             trace["error"] = err
             await audit("chat_error", f"Falha no modelo {model}", session.project_id, error=err)
@@ -850,7 +929,7 @@ async def chat(sid: str, body: ChatIn):
         if project and talk_only:
             # Files never; commands only when the terminal is on (they go by level, destructive.py).
             text = ACTION_RE.sub(lambda m: m.group(0) if m.group(1).lower() in talk_kinds else "", text).strip()
-        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=[x.name for x in tool_list],
+        am = Message(session_id=sid, role="assistant", content=text, questions=questions, plan_doc=plan_doc, handoff=handoff, offer=offered, plan_doc_status="proposed" if plan_doc else "", mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task, skill_id=body.skill_id, tools=trail, tools_offered=sorted(names), check=checks,
                      citations=[{k: v for k, v in c.items() if k != "text"} | {"snippet": c["text"][:280]} for c in citations])
         if plan_doc:  # a new plan replaces the one still waiting ("Pedir ajuste")
             for old in await db.messages.find({"session_id": sid, "plan_doc_status": "proposed"}).to_list(50):
@@ -869,6 +948,11 @@ async def chat(sid: str, body: ChatIn):
                 actions = await _auto_apply(project, actions, plan_msg, asked=fluid_build)
                 am.plan = bool((plan_msg or (recipe and recipe.approval == "plan")) and any(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
                 await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"action_ids": am.action_ids, "plan": am.plan}})
+        if not checks:
+            checks = truth.notes(facts(text, "", trail), sum(a["type"] in ("edit", "delete") and a["status"] == "pending" for a in actions))
+            if checks:
+                am.check = checks
+                await db.messages.update_one({"_id": oid(am.id)}, {"$set": {"check": checks}})
         if file_done:
             # The file tools' changes belong to this answer: shown with it and undone with it.
             for d in file_done:

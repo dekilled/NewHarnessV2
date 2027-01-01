@@ -11,7 +11,7 @@ import pytest
 import requests
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from file_tools import claims_done  # noqa: E402
+import truth  # noqa: E402
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://127.0.0.1:8001").rstrip("/")
 API = f"{BASE_URL}/api"
@@ -23,7 +23,7 @@ FICHA = "historia/personagens/aiko.md"
     ("Pronto, criei a ficha da Aiko!", True), ("Salvei as batidas do capítulo 1.", True), ("Ficou registrado na bíblia.", True),
     ("Quer que eu crie a ficha?", False), ("Posso registrar isso nas fichas. Faço?", False), ("A Aiko teria medo do escuro?", False)])
 def test_claims(text, claim):
-    assert claims_done(text) is claim
+    assert bool(truth.check(truth.Facts(text and "fala da Aiko", text, project=True, can_write=True))) is claim
 
 
 @pytest.fixture(scope="module")

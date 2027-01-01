@@ -233,7 +233,8 @@ class Message(BaseDocument):
     skill_id: Optional[str] = None
     interrupted: bool = False  # the user stopped the generation; content is what had arrived
     tools: list[dict] = []  # tools used while answering: {id, name, args, status, summary, sources}
-    tools_offered: list[str] = []  # tools the model had for this answer (Modo Full)
+    tools_offered: list[str] = []  # tools the model had for this answer
+    check: list[str] = []  # what the app itself says under the answer (truth.py)
     mode_id: Optional[str] = None  # the recipe (modes.py) of this turn
     plan: bool = False  # its file changes are approved together (modes.py: /plans/{id}/approve)
     plan_status: str = ""  # executed | rejected | undone

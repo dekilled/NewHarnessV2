@@ -80,8 +80,9 @@ jobs:
         working-directory: android
         env:
           HARNESS_VERSION_CODE: ${{ github.run_number }}
-          HARNESS_VERSION_NAME: 0.1.${{ github.run_number }}${{ github.ref_name == 'beta' && '-beta' || '' }}
+          HARNESS_VERSION_NAME: 0.1.${{ github.run_number }}${{ github.ref_name == 'beta' && '-beta' || startsWith(github.ref_name, 'claude/') && '-dupla' || '' }}
           HARNESS_BETA: ${{ github.ref_name == 'beta' && '1' || '0' }}
+          HARNESS_DUPLA: ${{ startsWith(github.ref_name, 'claude/') && '1' || '0' }}
         run: |
           ./gradlew --no-daemon testDebugUnitTest assembleRelease
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | grep -E "DN|SHA-256"
@@ -97,8 +98,9 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
           # The branch "beta" builds the separate app "LUMNA Beta": releases "beta-<run>", kept apart.
-          KIND: ${{ github.ref_name == 'beta' && 'beta' || 'apk' }}
-          NAME: ${{ github.ref_name == 'beta' && 'LUMNA Beta' || 'LUMNA' }}
+          # A claude/* branch builds "LUMNA Dupla" the same way: releases "dupla-<run>".
+          KIND: ${{ github.ref_name == 'beta' && 'beta' || startsWith(github.ref_name, 'claude/') && 'dupla' || 'apk' }}
+          NAME: ${{ github.ref_name == 'beta' && 'LUMNA Beta' || startsWith(github.ref_name, 'claude/') && 'LUMNA Dupla' || 'LUMNA' }}
         run: |
           cp android/app/build/outputs/apk/release/*.apk "lumna-$KIND-$RUN.apk"
           gh release create "$KIND-$RUN" "lumna-$KIND-$RUN.apk" --repo "${{ github.repository }}" --target "$SHA" \

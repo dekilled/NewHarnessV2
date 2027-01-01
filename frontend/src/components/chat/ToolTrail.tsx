@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, Flashlight, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -12,6 +12,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   light_list: Lightbulb, light_power: Lightbulb, light_set: Palette, light_schedule: CalendarClock, light_cancel: CalendarX,
   read_terminal: SquareTerminal,
   list_files: FolderTree, read_file: FileText, write_file: FilePen, delete_file: Trash2,
+  search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
 };
 const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
 const host = (url: string) => {
@@ -33,6 +34,8 @@ export const running = (t: ToolUse) => {
   if (t.name === "read_file") return `Lendo ${pathOf(t)}…`;
   if (t.name === "write_file") return `Escrevendo ${pathOf(t)}…`;
   if (t.name === "delete_file") return `Apagando ${pathOf(t)}…`;
+  if (t.name === "search_code") return `Procurando "${t.args.texto ?? ""}"…`;
+  if (t.name.startsWith("git_")) return "Olhando o Git…";
   return "No celular…";
 };
 const minutes = (m: unknown) => (Number(m) > 0 ? `em ${Number(m) >= 60 && Number(m) % 60 === 0 ? `${Number(m) / 60} h` : `${m} min`}` : "agora");

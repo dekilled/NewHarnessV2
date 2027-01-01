@@ -104,10 +104,10 @@ async def check():
 
 
 async def _latest_release(c: httpx.AsyncClient, repo: str, branch: str, token: str) -> Optional[dict]:
-    """The newest APK release ("apk-<run>", or "beta-<run>" for the Beta) built from this branch, with its .apk asset."""
+    """The newest APK release ("apk-<run>", "beta-<run>" for the Beta, "dupla-<run>" for the Dupla) built from this branch, with its .apk asset."""
     best = None
     for rel in await _gh(c, f"/repos/{repo}/releases", token, per_page=30):
-        m = re.fullmatch(r"(?:apk|beta)-(\d+)", rel.get("tag_name") or "")
+        m = re.fullmatch(r"(?:apk|beta|dupla)-(\d+)", rel.get("tag_name") or "")
         body = rel.get("body") or ""
         b = re.search(r"^branch:\s*(\S+)", body, re.M)
         sha = re.search(r"^sha:\s*([0-9a-f]{7,40})", body, re.M)

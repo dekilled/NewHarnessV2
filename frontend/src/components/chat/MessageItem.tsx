@@ -293,7 +293,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
         <span style={{ color: look.hex }}>Lumna</span>
         {msg.model && <span className="font-mono normal-case tracking-normal text-fg-subtle">{msg.task} · {msg.model}</span>}
         {!!msg.tools_offered?.length && (
-          // Modo Full: how many tools the model had for this answer (names on hover).
+          // How many tools the model had for this answer (names on hover).
           <span className="inline-flex items-center gap-0.5 normal-case tracking-normal text-fg-subtle" title={`Ferramentas disponíveis: ${msg.tools_offered.join(", ")}`} data-testid={`message-tools-offered-${msg.id}`}>
             <Wrench className="w-3 h-3" />{msg.tools_offered.length}
           </span>
@@ -346,6 +346,12 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
               Fazer
             </button>
           )}
+        </div>
+      )}
+      {!!msg.check?.length && !msg.streaming && (
+        // Said by the app, not by her: what the record doesn't confirm (backend/truth.py).
+        <div className="mt-2 flex items-start gap-2 text-[12.5px] text-warn-200" data-testid={`check-${msg.id}`}>
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> <span className="min-w-0">{msg.check.join(" ")}</span>
         </div>
       )}
       {plan?.quiet && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}

@@ -16,10 +16,16 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         // The Beta (branch "beta", HARNESS_BETA=1 in CI) is a separate app: its own id, name and
         // local server port, so it installs and runs beside the stable one without touching its data.
-        val beta = System.getenv("HARNESS_BETA") == "1"
-        if (beta) applicationIdSuffix = ".beta"
-        resValue("string", "app_name", if (beta) "LUMNA Beta" else "LUMNA")
-        buildConfigField("int", "HARNESS_PORT", if (beta) "8002" else "8001")
+        // "LUMNA Dupla" (branches claude/*, HARNESS_DUPLA=1) is the same idea for the autonomy work,
+        // beside both.
+        val (suffix, label, port) = when {
+            System.getenv("HARNESS_BETA") == "1" -> Triple(".beta", "LUMNA Beta", "8002")
+            System.getenv("HARNESS_DUPLA") == "1" -> Triple(".dupla", "LUMNA Dupla", "8003")
+            else -> Triple(null, "LUMNA", "8001")
+        }
+        applicationIdSuffix = suffix
+        resValue("string", "app_name", label)
+        buildConfigField("int", "HARNESS_PORT", port)
     }
 
     buildFeatures { buildConfig = true }

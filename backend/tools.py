@@ -24,6 +24,7 @@ from fastapi import HTTPException
 
 from netguard import assert_public_url
 
+PROJECT_ROUNDS = 30  # inside a project: look, read, write, look again
 MAX_ROUNDS = 6
 PERMISSIONS = ("auto", "ask", "off")
 # An honest agent name: sites that fingerprint connections block clients posing as a browser.
@@ -376,12 +377,13 @@ def describe() -> list[dict]:
 # ---------- prompts and the text protocol ----------
 TOOL_RE = re.compile(r'<<<HARNESS:TOOL\s+name="([A-Za-z_][\w-]*)"\s*>>>\s*(.*?)\s*<<<END>>>', re.S)
 TOOL_TAG = "<<<HARNESS:TOOL"
+HEAD = "FERRAMENTAS ATIVAS NESTA CONVERSA"
 
 
 def system_prompt(tools: list[Tool], native: bool, now: str = "", family: str = "code") -> str:
     names = ", ".join(t.name for t in tools)
     lines = [
-        f"MODO FULL — FERRAMENTAS ATIVAS NESTA CONVERSA: {names}.",
+        f"{HEAD}: {names}.",
         "Elas funcionam de verdade e você pode usá-las sozinha quando ajudarem. Quando o usuário pedir algo que uma delas faz, "
         "CHAME a ferramenta em vez de dizer que não consegue. Se antes nesta conversa você disse que não podia fazer algo "
         "que agora uma ferramenta faz, isso mudou: use a ferramenta.",
@@ -405,6 +407,9 @@ def system_prompt(tools: list[Tool], native: bool, now: str = "", family: str = 
                      "mídia, arquivos, rede, macros e automações). \"Abre o X\" é um programa do aparelho: use lumna_apps_open. "
                      "Para listas (apps, macros, janelas) chame a ferramenta de listar antes de chutar nomes. "
                      "Faça direto o que pedirem e confirme em uma frase curta; o LUMNA pede confirmação sozinho quando precisa.")
+    if any(t.name == "search_code" for t in tools):
+        lines.append("- Sobre o projeto, olhe antes de responder: search_code acha onde algo está, read_file lê o trecho. Cite arquivo:linha "
+                     "como o resultado mostrou. Isso só lê, então não peça licença nem proponha comando para olhar.")
     if any(t.name == "read_terminal" for t in tools):
         lines.append("- Quando o usuário falar de um erro, do build, de um comando que falhou ou do que apareceu no terminal, "
                      "chame read_terminal ANTES de responder e baseie a explicação no que está lá (cite a linha do erro). "

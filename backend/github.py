@@ -51,7 +51,7 @@ async def _gh(method: str, path: str, token: str, **kw):
     return r.json()
 
 
-async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout: int = 180) -> tuple[int, str]:
+async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout: int = 180, limit: int = 6000) -> tuple[int, str]:
     home = tempfile.mkdtemp(prefix="git-home-")
     wr.own(Path(home))
     env = {"PATH": "/usr/bin:/bin", "HOME": home, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "LANG": "C.UTF-8"}
@@ -87,7 +87,7 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
             text = text.replace(token, "***")
         if p.returncode != 0:
             log.warning("git %s falhou (código %s): %s", args[0], p.returncode, text[-1500:].strip())
-        return p.returncode, text[-6000:]
+        return p.returncode, text[-limit:]
     finally:
         for fd in fds:
             try:

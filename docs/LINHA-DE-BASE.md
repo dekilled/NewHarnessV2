@@ -1,5 +1,7 @@
 # Linha de base (31/12/2026)
 
+> A base mudou em 01/01/2027 para a `beta` (`ab66e83`). O que segue até "Fase 1" descreve a `main-antes-lumna`.
+
 Parte técnica do `CONTRATO-EMMA.md`: de onde se parte e o que foi conferido no código.
 
 ## Ponto de partida
@@ -39,3 +41,24 @@ Falhas: `iteration3_auth_test` (sandbox_runs_as_nobody, env_file_mode_600, inges
 - **`beta`:** `file_tools.py` (listar, ler, escrever, apagar, com desfazer), app Android separado (`960a0a2`), `tool_modes.py` (ferramentas conforme o modelo) e `destructive.py`. Refazer: a escrita troca o arquivo inteiro, não há busca nem comando, e a trava é uma lista de frases (`CLAIM_RE`), abordagem que no Lumna barrou 1 de 32 mentiras.
 - **Lumna (`dekilled/Emma`):** as regras e os 104 casos, decidindo pelo pedido e pelo conteúdo que mudou.
 - **Hermes (pacote 0.19.0):** guarda cada verificação com comando e código de saída, invalida quando há edição depois, e devolve o trabalho até 2 vezes. Limite dele: `verification_stop.py` só cobra se algum arquivo de código mudou. "Fiz" sem ter feito nada não é pego por ele, e é a regra 1 do contrato.
+
+## Fase 1, sobre a `beta` (01/01/2027)
+
+O que a beta já tinha: uma conversa só, com escrever e apagar arquivo por ferramenta, desfazer, e app separado. O que faltava e entrou:
+
+- **Ler:** `project_tools.py` com `search_code`, `git_status` e `git_diff`, leitura numerada por partes, em todos os perfis, só dentro de um projeto. Arquivos de chaves (`.env`, `*.pem`…) nunca vão para o modelo.
+- **Verdade:** `truth.py` no lugar da lista de frases (`CLAIM_RE`). Decide pelo pedido e pelos recibos das ferramentas, devolve até 2 vezes, depois tira a frase falsa e o app avisa embaixo da resposta. Enquanto confere, a resposta não aparece nem é falada.
+- **Escrita sem perda:** arquivo que já existe só é trocado se ela o leu inteiro naquela resposta e ele não mudou depois. Trocar um arquivo de chaves que já existe é recusado.
+- **Freio:** limite de 30 passos dentro de projeto; a mesma chamada falhando 3 vezes encerra as tentativas. O limite ainda não é ajustável na tela.
+- **App separado:** ramos `claude/*` geram "LUMNA Dupla" (`.dupla`, porta 8003, releases `dupla-N`).
+
+Conferido:
+
+- `truth_test.py`: os 72 casos do Lumna em que ela só fala, mais casos escritos à parte. `reading_test.py`: servidor de verdade com modelo simulado.
+- Suíte inteira contra a beta, nas mesmas condições: nenhuma falha nova. As falhas que ficam (30, e 4 erros) também acontecem na beta sem mudança, por ambiente e testes velhos.
+- Os testes de modos, planos, perguntas e confirmação de apagar passam iguais nas duas bases (89), com um modelo simulado que repete o pedido.
+- Tipos e build do frontend, sem os dois pacotes `@emergentbase` (endereço bloqueado aqui; só servem ao desenvolvimento).
+
+Não testado: modelo real, aparelho, build do Android, voz, "Oi Emma". As duas opções que impedem o Git de rodar programas do repositório foram postas, mas o teste delas não prova nada neste ambiente, que já bloqueia isso.
+
+Na beta, o perfil Safe dizia "Somente leitura", mas na conversa fluida ela já escrevia arquivos nele. O texto foi corrigido; os perfis Observar, Dupla e Full são da Fase 4.

@@ -14,6 +14,7 @@ os.environ.setdefault("WORKSPACE_ROOT", "/tmp/lumna-update-ws")
 
 APK = b"PK-fake-apk-bytes" * 1000
 RELEASES = [
+    {"tag_name": "dupla-90", "body": "branch: claude/x\nsha: cccccccc", "created_at": "x", "assets": [{"id": 12, "name": "lumna-dupla-90.apk", "size": 10}]},
     {"tag_name": "beta-81", "body": "branch: beta\nsha: bbbbbbbb", "created_at": "x", "assets": [{"id": 11, "name": "lumna-beta-81.apk", "size": 10}]},
     {"tag_name": "apk-80", "body": "branch: outra\nsha: ffffffff", "created_at": "x", "assets": [{"id": 9, "name": "lumna-80.apk", "size": 10}]},
     {"tag_name": "apk-79", "body": "branch: main\nsha: abcdef1234", "created_at": "x", "assets": [{"id": 7, "name": "lumna-79.apk", "size": len(APK)}]},
@@ -92,7 +93,8 @@ def test_finds_the_newest_release_of_its_branch_and_downloads_the_apk(upd):
     assert blob_req[1] is None  # the token never goes to the storage host
 
 
-def test_the_beta_app_follows_its_own_releases(upd, monkeypatch):
-    monkeypatch.setattr(upd, "current", lambda: {"run": 77, "sha": "dc7ad90", "build": "77-dc7ad90", "repo": "o/r", "branch": "beta", "android": True, "desktop": None})
+@pytest.mark.parametrize("branch,latest,asset", [("beta", 81, 11), ("claude/x", 90, 12)])
+def test_the_separate_apps_follow_their_own_releases(upd, monkeypatch, branch, latest, asset):
+    monkeypatch.setattr(upd, "current", lambda: {"run": 77, "sha": "dc7ad90", "build": "77-dc7ad90", "repo": "o/r", "branch": branch, "android": True, "desktop": None})
     info = run(upd.check())
-    assert info["available"] and info["latest"]["run"] == 81 and info["latest"]["asset_id"] == 11
+    assert info["available"] and info["latest"]["run"] == latest and info["latest"]["asset_id"] == asset

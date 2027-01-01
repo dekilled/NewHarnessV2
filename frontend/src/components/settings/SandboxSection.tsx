@@ -124,9 +124,9 @@ const ToolsPanel = ({ full }: { full: boolean }) => {
         <div className="flex items-center gap-2">
           <Wrench className="w-4 h-4 text-brand-300" />
           <span className="font-display font-bold text-fg-strong">Ferramentas da Lumna</span>
-          <span className={`text-[10px] uppercase tracking-wider ${full ? "text-ok-300" : "text-fg-subtle"}`}>{full ? "ativas" : "ativas só no perfil Full"}</span>
+          <span className={`text-[10px] uppercase tracking-wider ${full ? "text-ok-300" : "text-fg-subtle"}`}>{full ? "ativas" : "só as de ler o projeto"}</span>
         </div>
-        <p className="text-xs text-fg-muted mt-1.5">No perfil Full a Lumna decide sozinha quando usar cada ferramenta. Tudo que vem da internet chega a ela como conteúdo não confiável.</p>
+        <p className="text-xs text-fg-muted mt-1.5">Ler e procurar no projeto funciona em todos os perfis; as outras, no Full. A Lumna decide sozinha quando usar cada ferramenta. Tudo que vem da internet chega a ela como conteúdo não confiável.</p>
       </div>
       {GROUPS.map((g) => {
         const list = tools.filter((t) => (g.where as readonly string[]).includes(t.where));

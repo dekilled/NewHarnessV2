@@ -1,6 +1,6 @@
 # Contrato da Emma
 
-O que a Emma vai fazer sozinha, o que ela pede antes e como o app garante que ela não minta. Nenhum código começa antes de o Eric dizer "é isso".
+O que a Emma vai fazer sozinha, o que ela pede antes e como o app garante que ela não minta. Aprovado pelo Eric em 31/12/2026. Em 01/01/2027 ele trocou a base: o trabalho parte da `beta`, num ramo separado, para não estragar o que já funciona.
 
 ## O que tem de funcionar
 
@@ -57,3 +57,7 @@ No celular, o teste de um projeto roda com o mesmo acesso do app: ele consegue a
 6. **Aprender** o que deu certo.
 
 Cada fase só fecha quando funcionar na sua mão, no seu aparelho.
+
+## Depois da autonomia
+
+**Um chat só, e o projeto é uma pasta.** Acabam os tipos chat, plan e build. Quando um chat vira projeto, ele vira uma pasta, e ali dentro ela faz história, plano ou código. De fora do projeto ela consegue olhar e saber o que tem nele; o que ela modificar fica sempre dentro da pasta do projeto. (Pedido do Eric, 01/01/2027.) A Beta já tem um começo disso, a "conversa fluida".
