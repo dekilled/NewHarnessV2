@@ -616,8 +616,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         if (extra_story := story.prompt(project, tpl)):
             system += "\n\n" + extra_story
     last_said = next((m["content"] for m in reversed(history) if m["role"] == "assistant" and m.get("content")), "")
-    tells = not body.voice and not ctl and not duo and scene.asked(body.content, last_said)
-    if tells and (how := scene.brief(body.content, last_said, bool(project) and story.is_story(tpl))):
+    how = "" if body.voice else scene.brief(body.content, last_said, bool(project) and story.is_story(tpl), truth.agrees(body.content) or intent.is_yes(body.content))
+    tells = bool(how)
+    if how:
         system += "\n\n" + how
     if agent:
         system += "\n\n" + (modes.AGENT_CHAT + "\n\n" if not ctl else "") + (await agents.state(sid) if team else file_tools.OBSERVE_RULES if observe else file_tools.RULES)
@@ -992,7 +993,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     acc["text"], hold["on"], hold["text"] = was
                     yield sse({"type": "rewrite", "content": acc["text"]})
                     continue
-                if not calls and redo and (scene.prose(acc["round"]) < 0.8 * scene.prose(redo["round"]) or refusals.in_words(acc["round"])):
+                if not calls and redo and (scene.prose(acc["round"]) < 0.8 * scene.prose(redo["round"]) or scene.worse(acc["round"], redo["round"]) or refusals.in_words(acc["round"])):
                     acc["text"], acc["round"], hold["on"], hold["text"] = redo["text"], redo["round"], False, ""  # the first one was better: it stays
                     redo.clear()
                 if not calls:

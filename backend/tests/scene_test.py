@@ -93,3 +93,33 @@ def test_only_the_dialogue_is_sent_back():
     # Each line with what happens around it is a scene; so are two or three dry ones in a tense moment.
     assert scene.owes_here("\n\n".join([NARR, "— Vai?", NARR, "— Vou — disse ele, e guardou a chave no bolso sem olhar para ninguém.", "— Já?", NARR] * 3), "continua a história", "") == ""
     assert scene.rushed(scene.EXAMPLE) == []
+
+
+QUIPS = """Saíram abaixadas, com os xingamentos atrás, e só pararam três bancas adiante, sem ar. A manga de Aiko fedia.
+
+— Devia ter passado na tua cara — resmungou ela. — Pro mau gênio.
+
+— Eu não tenho.
+
+— Você mordeu o filho do ferreiro.
+
+Kharah pensou um pouco, com toda a honestidade.
+
+— Ele puxou o teu cabelo.
+
+Para aquilo Aiko não tinha resposta. Esfregou a manga numa parede e, quando voltaram a andar, deixou a prima ir do lado das bancas, onde se via melhor."""  # what he pasted (2027-01-02): a good scene, the dialogue he can't stand
+
+
+def test_quip_after_quip_in_a_good_scene():
+    chapter = "\n\n".join([NARR * 8, QUIPS, NARR * 8])
+    assert len(scene.rushed(chapter)) == 1 and len(scene.rushed(chapter)[0]) == 4
+    assert "Você mordeu" not in scene.owes_here(chapter, "continua a história", "") and "pingue-pongue" in scene.owes_here(chapter, "continua a história", "")
+    assert "só rebatendo" in owes(chapter, said="escreve o prólogo")[0]
+    assert scene.worse(chapter, NARR) and not scene.worse(NARR, chapter)
+
+
+def test_when_the_rhythm_goes_along():
+    for said, last, yes in (("escreve o prólogo", "", False), ("bora", "Já dá pra eu escrever o prólogo. Faço?", True), ("continua", NARR * 10 + "\n\n— Vai?", False)):
+        assert "pingue-pongue" in scene.brief(said, last, True, yes)
+    for said, last, yes in (("bora", "Já dá pra eu mudar o botão. Faço?", True), ("oi", "", False)):
+        assert scene.brief(said, last, True, yes) == ""
