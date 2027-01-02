@@ -7,6 +7,9 @@ import { ArtifactTile, ArtifactViewer, keyOf } from "@/components/common/Artifac
 import { BUSY, EMMA_LABEL, EmmaAvatar, type EmmaState } from "@/components/common/EmmaAvatar";
 import { Folha } from "@/components/common/Folha";
 import { Reading, isProse } from "@/components/common/Reading";
+import { PrivateSwitch } from "@/components/shell/ProfileButton";
+import { VoiceSection } from "@/components/settings/VoiceSection";
+import "@/components/settings/phone.css";
 import { AskAction, AskTool, SeeChange } from "@/components/chat/AskCard";
 import { askedFor } from "@/components/chat/ToolTrail";
 import { api, errMsg, startDownload } from "@/lib/api";
@@ -158,13 +161,15 @@ const ROOM: Record<string, [string, string]> = {
   build: ["Dupla", "Ela escreve e testa no projeto. Apagar, enviar e sair do projeto pedem o seu sim."],
   full: ["Full", "Ela toca o projeto inteiro. Apagar e enviar continuam pedindo."],
 };
-const Self = () => {
+const Self = ({ onPhoto, onVoice }: { onPhoto: () => void; onVoice: () => void }) => {
   const { settings, refreshConfig } = useApp();
   const nsfw = useNsfw();
   const ready = !!settings && settings.profile_nsfw === nsfw;  // (the other profile's text never shows here)
   const mine = ready ? (nsfw ? settings.personality : settings.personality_sfw) : "";
+  const rules = ready ? (nsfw ? settings.system_prompt : settings.system_prompt_sfw) : "";
   const [sheet, setSheet] = useState<"" | "way" | "mem">("");
   const [text, setText] = useState("");
+  const [law, setLaw] = useState("");
   const [mem] = usePanel<{ id: string; content: string; project: string }[]>("memories", {}, nsfw);
   const put = async (body: object) => {
     try {
@@ -181,17 +186,23 @@ const Self = () => {
     <>
       <p style={{ marginTop: 8, color: "var(--lm-soft)" }} className="line-clamp-6 whitespace-pre-line">{mine.trim() || "Carinhosa e bem-humorada, do jeito original. Toque em “Jeito dela” para mudar."}</p>
       <div className="lm-big">
-        <button style={{ background: "var(--lm-big)" }} disabled={!ready} onClick={() => { setText(mine); setSheet("way"); }} data-testid="self-way"><b>Jeito dela</b><span>Como ela fala com você</span><small>Toque para editar</small></button>
+        <button style={{ background: "var(--lm-big)" }} disabled={!ready} onClick={() => { setText(mine); setLaw(rules); setSheet("way"); }} data-testid="self-way"><b>Jeito dela</b><span>Como ela fala com você</span><small>Toque para editar</small></button>
         <button style={{ background: "var(--lm-big2)" }} onClick={() => setSheet("mem")} data-testid="self-mem"><b>O que ela lembra</b><span>Coisas suas que ela guardou</span><small>{mem ? `${mem.length} ${mem.length === 1 ? "memória" : "memórias"}` : " "}</small></button>
       </div>
+      <button className="lm-rw" onClick={onVoice} data-testid="self-voice"><Ic n="voz" /><span className="m"><b>Voz dela</b><small>Como ela soa, microfone e Oi Emma</small></span><Ic n="vai" className="e" /></button>
+      <button className="lm-rw" onClick={onPhoto} data-testid="self-photo"><Ic n="eu" /><span className="m"><b>Foto dela</b><small>{settings?.emma_photo ? "Trocar ou voltar à original" : "Trocar por uma sua"}</small></span><Ic n="vai" className="e" /></button>
+      <PrivateSwitch phone />
       <p className="lm-sec">O que ela faz sozinha</p>
       <div className="lm-trio" role="radiogroup">
         {Object.entries(ROOM).map(([k, [name]]) => <button key={k} role="radio" aria-checked={now === k} className={now === k ? "on" : ""} onClick={() => now !== k && put({ sandbox_profile: k })} data-testid={`room-${k}`}>{name}</button>)}
       </div>
       <p className="lm-hint">{ROOM[now]?.[1]}</p>
       <Folha open={sheet === "way"} onClose={() => setSheet("")} title="Jeito dela" testId="way-sheet">
+        <p className="lm-sec">Personalidade</p>
         <textarea className="lm-ta" value={text} onChange={(e) => setText(e.target.value)} aria-label="Jeito dela" placeholder="Carinhosa e bem-humorada, do jeito original." />
-        <button className="lm-bt p w-full" data-testid="way-save" onClick={async () => { if (await put(nsfw ? { personality: text } : { personality_sfw: text })) { toast.success("Salvo"); setSheet(""); } }}>Salvar</button>
+        <p className="lm-sec">Diretrizes</p>
+        <textarea className="lm-ta" value={law} onChange={(e) => setLaw(e.target.value)} aria-label="Diretrizes" placeholder="O que ela sempre segue, em qualquer conversa." data-testid="way-rules" />
+        <button className="lm-bt p w-full" data-testid="way-save" onClick={async () => { if (await put(nsfw ? { personality: text, system_prompt: law } : { personality_sfw: text, system_prompt_sfw: law })) { toast.success("Salvo"); setSheet(""); } }}>Salvar</button>
       </Folha>
       <Folha open={sheet === "mem"} onClose={() => setSheet("")} title="O que ela lembra" testId="mem-sheet">
         {mem?.map((m) => <div key={m.id} className="lm-rw"><span className="m"><b>{m.content}</b><small>{m.project}</small></span></div>)}
@@ -201,11 +212,25 @@ const Self = () => {
   );
 };
 
+/** Her voice, over the panel: the same section the computer shows, in the chat's drawing. */
+const HerVoice = ({ onClose }: { onClose: () => void }) => {
+  useBackCloses(true, onClose);
+  return (
+    <div className="lm-ov" role="dialog" aria-label="Voz dela" data-testid="emma-voice">
+      <header className="lm-head !items-center !justify-start !gap-3">
+        <button className="lm-ib" onClick={onClose} aria-label="Voltar" data-testid="emma-voice-back"><Ic n="volta" /></button>
+        <h1 className="lm-tt">Voz dela</h1>
+      </header>
+      <main className="lm-body lm-cfg"><VoiceSection /></main>
+    </div>
+  );
+};
+
 type Props = {
-  project: Project | null; state: EmmaState; tab: PanelTab; setTab: (t: PanelTab) => void; waiting: number; again: unknown;
+  project: Project | null; state: EmmaState; tab: PanelTab; setTab: (t: PanelTab) => void; voice: boolean; setVoice: (v: boolean) => void; waiting: number; again: unknown;
   onClose: () => void; goTo: Ctx["goTo"]; onEdit: (pid: string, path: string) => void;
 };
-export const EmmaPanel = ({ project, state, tab, setTab, waiting, again, onClose, goTo, onEdit }: Props) => {
+export const EmmaPanel = ({ project, state, tab, setTab, voice, setVoice, waiting, again, onClose, goTo, onEdit }: Props) => {
   const { sessions, settings, refreshConfig } = useApp();
   const [filter, setFilter] = useState("");
   const [photo, setPhoto] = useState(false);
@@ -229,13 +254,14 @@ export const EmmaPanel = ({ project, state, tab, setTab, waiting, again, onClose
     const data = await squarePhoto(file).catch(() => "");
     data ? savePhoto(data) : toast.error("Não consegui abrir essa imagem");
   };
+  const changePhoto = () => (settings?.emma_photo ? setPhoto(true) : pick.current?.click());
   const ctx: Ctx = { project, again, filter, goTo, where: (x) => (project || !x.project ? "" : ` · ${x.project}`) };
   return (
     <div className="lm-ov" role="dialog" aria-label="Painel da Emma" data-testid="emma-panel">
       <header className="lm-head">
         <button className="lm-ib" onClick={onClose} aria-label="Fechar" data-testid="panel-close"><Ic n="x" /></button>
         <div className="lm-who"><EmmaAvatar size={112} state={state} /><b style={{ fontSize: 20, marginTop: 5 }}>Emma</b><span className="lm-st" data-busy={BUSY.has(state)}>{EMMA_LABEL[state]}</span></div>
-        <button className="lm-ib" onClick={() => (settings?.emma_photo ? setPhoto(true) : pick.current?.click())} aria-label="Trocar foto" data-testid="panel-photo"><Ic n="lapis" /></button>
+        <button className="lm-ib" onClick={changePhoto} aria-label="Trocar foto" data-testid="panel-photo"><Ic n="lapis" /></button>
         <input ref={pick} type="file" accept="image/*" onChange={picked} className="hidden" />
       </header>
       <div className="lm-seg" role="tablist">
@@ -258,8 +284,9 @@ export const EmmaPanel = ({ project, state, tab, setTab, waiting, again, onClose
         {tab === "approvals" && <Approvals {...ctx} />}
         {tab === "files" && <Files {...ctx} onEdit={onEdit} />}
         {tab === "artifacts" && <Artifacts {...ctx} />}
-        {tab === "self" && <Self />}
+        {tab === "self" && <Self onPhoto={changePhoto} onVoice={() => setVoice(true)} />}
       </section>
+      {voice && <HerVoice onClose={() => setVoice(false)} />}
       <Folha open={photo} onClose={() => setPhoto(false)} title="Foto da Emma">
         <div className="lm-two mt-3"><button className="lm-bt p" onClick={() => pick.current?.click()}>Trocar foto</button><button className="lm-bt g" onClick={() => savePhoto("")}>Voltar à original</button></div>
       </Folha>

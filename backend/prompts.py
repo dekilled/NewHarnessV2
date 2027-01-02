@@ -51,9 +51,9 @@ BASE_AGENT = BASE.replace(
     "- Arquivos do projeto: você os lê e grava direto com as ferramentas de arquivo (apagar pede confirmação ao usuário). Comandos de terminal: você os roda com run_command; o app pede a confirmação dele quando precisa.")
 BASE_TEAM = BASE.replace(
     "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
-    "- Arquivos e comandos de terminal do projeto: você lê; quem muda e roda são os seus agentes (veja AGENTES, abaixo).")
+    "- Arquivos e comandos de terminal do projeto: nesta conversa você lê; mudar e rodar você faz no fundo (veja TRABALHO NO FUNDO, abaixo).")
 MODES["team"] = """MODO: CONVERSA E TRABALHO EM EQUIPE.
-Uma conversa só: você conversa, pensa junto com o usuário e, quando ele pede ou concorda, passa o trabalho aos seus agentes, na mesma resposta. Não existe outro modo para construir: tudo acontece aqui."""
+Uma conversa só: você conversa, pensa junto com o usuário e, quando ele pede ou concorda, começa o trabalho no fundo, na mesma resposta. Não existe outro modo para construir: tudo acontece aqui."""
 BASE_AGENT_FILES = BASE_AGENT.replace("você os roda com run_command; o app pede a confirmação dele quando precisa.", "não estão ligados neste projeto.")
 MODES["workspace"] = MODES["build"].replace("MODO: CONSTRUIR (geração & diffs).", "MODO: WORKSPACE (editor & sandbox). Foque no arquivo aberto quando houver.")
 

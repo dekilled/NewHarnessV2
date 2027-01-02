@@ -212,11 +212,11 @@ A lista fica em Configurações → Lembretes.
   sozinha. Tocar na foto ou no microfone **interrompe** (ela para de falar e de escrever e volta a ouvir).
   Dois silêncios seguidos pausam. É uma conversa normal da barra lateral.
 - **O AIO** usa a foto da Emma com a moldura dela (`EmmaAvatar`).
-- **Foto da Emma**: `frontend/public/emma.webp`, ou a escolhida em Ajustes → Personalidade (`emma_photo`, guardada nas
+- **Foto da Emma**: `frontend/public/emma.webp`, ou a escolhida em foto da Emma → Personalidade (`emma_photo`, guardada nas
   configurações). A foto fica parada; a moldura (`EmmaAvatar.tsx`, `index.css`) mostra pronta, pensando, trabalhando,
   escrevendo, ouvindo, falando, esperando permissão, concluiu (só com todas as provas) e erro, a partir do que o servidor
   informou, nunca do texto dela. Com a tela apagada ou o app em segundo plano, a animação para.
-- **Leitura automática no chat escrito** (Configurações → Voz → "Ler as respostas automaticamente"): também
+- **Leitura automática no chat escrito** (foto da Emma → Voz → "Ler as respostas automaticamente"): também
   começa na primeira frase, enquanto a resposta ainda está sendo escrita. Cada frase vai para a voz assim
   que termina; se a resposta pausa, o que já está completo é lido (sem buracos na fala). "Parar" silencia.
 - **Tamanho da fala:** nesse modo (e no AIO) a mensagem vai com `voice: true` e o backend acrescenta regras
@@ -241,10 +241,10 @@ sem isso o Android não entrega nada e o painel avisa.
 
 ## A voz da Emma
 
-- **Fish Audio (nuvem):** a voz configurada em Configurações → Voz. Precisa de internet.
+- **Fish Audio (nuvem):** a voz configurada em foto da Emma → Voz. Precisa de internet.
 - **Motor de voz do celular:** qualquer motor instalado no Android, por exemplo o
   [PocketTTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine), que clona uma voz e
-  gera o áudio no próprio aparelho, sem internet. É escolhido em Configurações → Voz → "Voz da Lumna
+  gera o áudio no próprio aparelho, sem internet. É escolhido em foto da Emma → Voz → "Voz da Lumna
   neste aparelho"; cada aparelho guarda a sua escolha. O botão "Testar e medir" mostra quanto tempo a
   voz leva até começar a soar.
 - No AIO a fala começa **na primeira frase**, enquanto o resto da resposta ainda está chegando.
@@ -352,7 +352,7 @@ A LUMNA no PC como programa: janela própria, ícone na bandeja (fechar a janela
   `lumna-desktop-win-*`; no Linux o AppImage novo toma o lugar do atual e o app reabre; no Windows o
   instalador roda em silêncio e reabre.
 - **Assistente flutuante:** a página `/assistant` (o painel do celular) numa janela transparente sempre por cima,
-  no canto/borda escolhido em Configurações → Voz (`desktop.json`); abre pelo atalho global (padrão
+  no canto/borda escolhido em foto da Emma → Voz (`desktop.json`); abre pelo atalho global (padrão
   Ctrl+Alt+Space), pela bandeja ou com "Oi Emma".
 - **Windows:** o terminal da sandbox roda sem os limites POSIX (CPU/memória) e sem troca de usuário.
 - **Rodar sem empacotar:** `cd frontend && yarn build`, `desktop/scripts/prepare.sh linux`,

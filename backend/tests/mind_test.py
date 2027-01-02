@@ -119,7 +119,7 @@ def test_orders_do_not_clash(client, project):
         client.patch(f"{API}/projects/{p['id']}", json={"mode": "padrao"})
         client.put(f"{API}/settings", json={"agents": True})
         talk(client, p, "oi", ["Oi!"], fluid=True, keep=True)
-        assert "seus agentes" in system() and "lê e grava direto" not in system() and "DEPENDÊNCIAS" not in system() and "não estão ligados" not in system()
+        assert "TRABALHO NO FUNDO" in system() and "start_work" in system() and "lê e grava direto" not in system() and "DEPENDÊNCIAS" not in system() and "não estão ligados" not in system()
     finally:
         client.put(f"{API}/settings", json={"agents": False})
         client.patch(f"{API}/projects/{p['id']}", json={"mode": "padrao"})

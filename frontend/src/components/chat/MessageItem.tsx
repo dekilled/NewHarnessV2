@@ -27,6 +27,7 @@ import { AuthImage } from "@/components/common/AuthImage";
 import { ImageLightbox } from "@/components/common/ImageLightbox";
 import { FileChip, FileViewer } from "@/components/common/FileViewer";
 import { attachmentMeta, type AttachmentMeta } from "@/lib/api";
+import { askEmma } from "@/lib/emmaAsk";
 import { toast } from "@/components/ui/sonner";
 import { useApp } from "@/context/AppContext";
 import { speak, stopSpeaking, useSpeaking } from "@/lib/voice";
@@ -215,7 +216,9 @@ const DOING: Partial<Record<string, string>> = { plan: "planejando", build: "con
 const lastOf = (list: Action[]) => [...new Map(list.map((a) => [`${a.project_id}/${a.path}`, a])).values()];
 
 /** Her photo by each message; the frame says what this answer is doing. */
-const AnswerAvatar = ({ msg }: { msg: Message }) => <EmmaAvatar state={useAnswerState(msg)} size={36} className="mt-0.5" />;
+const AnswerAvatar = ({ msg }: { msg: Message }) => (
+  <button type="button" className="shrink-0 self-start rounded-full mt-0.5" onClick={() => askEmma("self")} aria-label="Perfil da Emma" title="Personalidade, voz e foto"><EmmaAvatar state={useAnswerState(msg)} size={36} /></button>
+);
 
 const REFUSER = { emma: (n: string) => `Emma (${n})`, provider: (n: string) => n, image: (n: string) => `a ferramenta de imagem (${n})`, app: () => "o LUMNA" };
 /** Who said no, in one line: her, the provider's filter, the image tool or the app itself. */

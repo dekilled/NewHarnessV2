@@ -323,10 +323,11 @@ def _with_tools(item: dict, m: dict, native: bool, family: str, read: Optional[d
     the app's result (`read`: what the last ones returned, readings.py). Never a loose "→ Leu X" line: a model reads that as "writing it is acting"."""
     if (a := m.get("agent")):  # an agent's report: known, and not hers to imitate
         files = list(dict.fromkeys(str((t.get("args") or {}).get("caminho") or "") for t in m.get("tools") or [] if t["name"] in file_tools.NAMES and t["status"] == "ok"))
-        return [{"role": "user", "content": f"(Aviso do app: o agente {a['n']}, \"{a['title']}\", {'terminou' if a['status'] == 'done' else 'parou com erro'}" + (f"; gravou {', '.join(files[:20])}" if files else "") + f". O que o usuário leu dele: {item['content']})"}]
+        return [{"role": "user", "content": f"(Aviso do app: a parte {a['n']} do seu trabalho no fundo, \"{a['title']}\", {'terminou' if a['status'] == 'done' else 'parou com erro'}" + (f"; gravou {', '.join(files[:20])}" if files else "") + f". O que você contou ao usuário no fim: {item['content']})"}]
     done = [t for t in m.get("tools") or [] if t.get("status") in ("ok", "error", "denied")]
     if m["role"] != "assistant" or not done:
         return [item]
+    done = [{**t, "name": agents.WERE[t["name"]]} if t["name"] in agents.WERE else t for t in done]
     out: list[dict] = []
 
     def result(t: dict) -> str:
@@ -631,7 +632,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     elif body.fluid and project and mode == "chat" and recipe:
         system += "\n\n" + modes.FLUID_CHAT
     if pen and not observe:
-        system += "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Faça o trabalho nos arquivos nesta resposta." if not team else "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Passe o trabalho com start_agents nesta resposta."
+        system += "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Faça o trabalho nos arquivos nesta resposta." if not team else "\n\nEle armou a caneta: esta mensagem é um pedido para construir agora, mesmo que soe como ideia ou conversa. Comece o trabalho com start_work nesta resposta."
     if body.offer_of and project and mode in ("build", "workspace"):
         # "vai" to her offer (intent.py): what she offered is what she builds now.
         d = await db.messages.find_one({"_id": oid(body.offer_of)})
@@ -748,6 +749,10 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
 
     ended_before = [a["title"] for a in await agents.view(sid) if a["status"] == "done"] if team else []
 
+    # What he talks about: a project about agents may name them.
+    about = "\n".join([body.content, *(m["content"] for m in history[-8:] if m["role"] == "user"), project.name if project else ""]) if team or ctl else ""
+    as_others = lambda text: bool(team or ctl) and truth.names_helpers(text, about)  # noqa: E731
+
     def facts(text: str, last: str, trail: list[dict]) -> truth.Facts:
         blocks = [k.lower() for k, _, _ in ACTION_RE.findall(text)] if can_propose else []
         # (Joining the parts: what fits and what doesn't is the answer, there may be nothing to run or change.)
@@ -795,6 +800,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         polished = False  # she was sent back to a screen that came out crude
         redo: dict = {}  # a scene told in a hurry, being told again: the first stays on his screen until the new one is whole
         retold = False
+        herself = False  # she was told once to tell her work as hers
         opened_late = 0  # times she was told to open the app before delivering
 
         async def gap() -> str:
@@ -831,7 +837,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         def say_first() -> Optional[str]:
             """What she said before doing anything, when it claims nothing done: it shows now, and stays."""
             nonlocal lead
-            if not hold["on"] or trail or not hold["text"].strip() or not truth.only_plans(hold["text"]):
+            if not hold["on"] or trail or not hold["text"].strip() or not truth.only_plans(hold["text"]) or as_others(hold["text"]):
                 return None
             lead, piece, hold["text"] = acc["text"], hold["text"], ""
             return sse({"type": "delta", "content": piece})
@@ -1035,6 +1041,14 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     if filled and re.fullmatch(r"\W*ok\W*", acc["round"], re.I):
                         acc["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])].rstrip()
                         yield sse({"type": "rewrite", "content": acc["text"]})
+                    if not problem and not herself and rnd < max_rounds and as_others(acc["text"]):
+                        herself = True
+                        trace["rounds"][-1]["check"] = "falou em agentes"
+                        msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": truth.AS_HERSELF}])
+                        if not hold["on"]:
+                            yield sse({"type": "rewrite", "content": lead})
+                        acc["text"], hold["on"], hold["text"] = lead, True, ""
+                        continue
                     if not problem or sent_back >= truth.CHANCES:
                         break
                     # Back to her: what she wrote in this answer leaves the screen and is written again.
@@ -1202,6 +1216,15 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 if duo and duo.barred:
                     break
                 if team and len(acc["text"].strip()) > 20 and all(c.name in agents.NAMES for c in calls) and all(t["status"] == "ok" for t in trail[-len(calls):]) and not truth.check(facts(acc["text"], "", trail)):
+                    if not herself and as_others(acc["text"]):
+                        herself = True
+                        trace["rounds"][-1]["check"] = "falou em agentes"
+                        msgs.append({"role": "user", "content": truth.AS_HERSELF})
+                        if not hold["on"]:
+                            yield sse({"type": "rewrite", "content": lead})
+                        acc["text"], hold["on"], hold["text"] = lead, True, ""
+                        continue
+                    problem = None  # (what she was sent back for before is settled)
                     break  # she already said it and handed it out: nothing else to wait for
                 if settings.tools.max_cost and meter.usd >= settings.tools.max_cost and tool_list and (agent or desk):
                     tool_list = []
@@ -1601,7 +1624,7 @@ async def chat(sid: str, body: ChatIn):
     session = await _session(sid)
     settings = await get_settings()
     if session.parent:
-        raise HTTPException(409, "Esta é a conversa de um agente: fale com ele pelo cartão dele.")
+        raise HTTPException(409, "Esta é uma parte do trabalho: fale comigo sobre ela pelo cartão.")
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "Mensagem vazia")
     if _working(sid):

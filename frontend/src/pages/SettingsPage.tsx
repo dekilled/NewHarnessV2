@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, AudioLines, Bell, CloudDownload, FlaskConical, Github, ImagePlus, KeyRound, type LucideIcon, Palette, Route, ScanSearch, ShieldCheck, Smile, SlidersHorizontal, TabletSmartphone, UserRound } from "lucide-react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { ArrowLeft, Bell, CloudDownload, FlaskConical, Github, ImagePlus, KeyRound, type LucideIcon, Palette, Route, ScanSearch, ShieldCheck, SlidersHorizontal, TabletSmartphone, UserRound } from "lucide-react";
 import { Ic } from "@/components/mobile/Ic";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { askEmma } from "@/lib/emmaAsk";
 import { useBackCloses } from "@/lib/backCloses";
 import "@/components/mobile/lm.css";
 import "@/components/settings/phone.css";
@@ -10,10 +11,8 @@ import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { EmbeddingSection } from "@/components/settings/EmbeddingSection";
 import { ImageGenSection } from "@/components/settings/ImageGenSection";
-import { VoiceSection } from "@/components/settings/VoiceSection";
 import { AccountSection } from "@/components/settings/AccountSection";
 import { BackupSection } from "@/components/settings/BackupSection";
-import { PersonaSection } from "@/components/settings/PersonaSection";
 import { SandboxSection } from "@/components/settings/SandboxSection";
 import { GitHubSection } from "@/components/settings/GitHubSection";
 import { AppearanceSection } from "@/components/settings/AppearanceSection";
@@ -28,8 +27,6 @@ const TABS = [
   { key: "routing", label: "Roteamento", el: <RoutingSection /> },
   { key: "embeddings", label: "Embeddings", el: <EmbeddingSection /> },
   { key: "images", label: "Imagens", el: <ImageGenSection /> },
-  { key: "voice", label: "Voz", el: <VoiceSection /> },
-  { key: "persona", label: "Personalidade", el: <PersonaSection /> },
   { key: "sandbox", label: "Sandbox", el: <SandboxSection /> },
   { key: "reminders", label: "Lembretes", el: <RemindersSection /> },
   { key: "devices", label: "Dispositivos", el: <DevicesSection /> },
@@ -44,8 +41,6 @@ const TABS = [
 const GROUPS: { title: string; items: [key: string, icon: LucideIcon, about: string][] }[] = [
   { title: "Seu jeito", items: [
     ["appearance", Palette, "Cores, papel de parede, fonte e barras"],
-    ["persona", Smile, "Quem a Emma é e a foto dela"],
-    ["voice", AudioLines, "Voz dela, microfone e Oi Emma"],
     ["reminders", Bell, "O que está marcado"],
   ] },
   { title: "Cérebro", items: [
@@ -117,6 +112,9 @@ const PhoneSettings = ({ tab, setTab }: { tab: string; setTab: (k: string) => vo
 export default function SettingsPage() {
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get("tab") || "");
   const phone = useIsMobile();
+  const hers = tab === "voice" ? "voice" : tab === "persona" ? "self" : null;  // her personality and voice live behind her photo now
+  useEffect(() => { if (hers) askEmma(hers); }, [hers]);
+  if (hers) return <Navigate to="/" replace />;
   if (phone) return <PhoneSettings tab={tab} setTab={setTab} />;
   const shown = tab || "appearance";
   return (

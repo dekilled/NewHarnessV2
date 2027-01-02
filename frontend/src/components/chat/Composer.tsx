@@ -1,6 +1,5 @@
 import { useRef, useState, useEffect } from "react";
 import { ArrowUp, AudioLines, Camera, Database, FileText, ImagePlus, Loader2, Mic, Paperclip, PenLine, Plus, Sparkles, Square, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { AddSheet } from "@/components/mobile/AddSheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,6 +13,7 @@ import { NavGrip } from "@/components/mobile/NavGrip";
 import { SkillIcon } from "@/components/skills/SkillIcon";
 import { SkillRunDialog } from "@/components/skills/SkillRunDialog";
 import type { Skill } from "@/lib/types";
+import { askEmma } from "@/lib/emmaAsk";
 import { toast } from "@/components/ui/sonner";
 import { errMsg, uploadAttachment } from "@/lib/api";
 import { transcribe } from "@/lib/voice";
@@ -140,11 +140,10 @@ export const Composer = ({ onSend, onStop, onVoice, busy, free = false, useRag, 
   const photos = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
-  const navigate = useNavigate();
   // An audio file goes along as what was said in it, so something has to be able to hear it.
   const pickAudio = () =>
     settings?.voice.server_stt ? audio.current?.click()
-      : toast.message("Para eu ouvir arquivos de áudio, falta a transcrição", { description: "É a chave do Fish Audio, em Configurações → Voz.", action: { label: "Abrir", onClick: () => navigate("/config?tab=voice") } });
+      : toast.message("Para eu ouvir arquivos de áudio, falta a transcrição", { description: "É a chave do Fish Audio, na foto da Emma, em Voz dela.", action: { label: "Abrir", onClick: () => askEmma("voice") } });
   const [images, setImages] = useState<Pending[]>([]);
   const uploading = images.some((i) => !i.id && !i.failed);
 

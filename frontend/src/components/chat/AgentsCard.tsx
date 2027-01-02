@@ -60,8 +60,9 @@ const Row = ({ a, reload }: { a: Agent; reload: () => void }) => {
   );
 };
 
-/** Shown while the newest job has something to follow or to take up again; finished, its reports are in the talk. */
-export const AgentsCard = ({ agents, reload }: { agents: Agent[]; reload: () => void }) => {
+/** `quiet` (on test, Developer): a small sign in its place; a tap opens the block, and a question that waits for him shows anyway.
+ *  Shown while the newest job has something to follow or to take up again; finished, its reports are in the talk. */
+export const AgentsCard = ({ agents, reload, quiet }: { agents: Agent[]; reload: () => void; quiet?: boolean }) => {
   const [open, setOpen] = useState(false);  // closed until he opens it; a question of theirs shows anyway
   const [hidden, setHidden] = useState("");
   const live = agents.filter((a) => OPEN.has(a.status));
@@ -75,6 +76,16 @@ export const AgentsCard = ({ agents, reload }: { agents: Agent[]; reload: () => 
     await Promise.all(live.filter((a) => a.status === (what === "pause" ? "running" : "paused")).map((a) => api.post(`/agents/${a.id}/${what}`).catch(() => {})));
     reload();
   };
+  if (quiet && !open && !asks.length) {
+    const sad = shown.some((a) => a.status === "failed");
+    return (
+      <div className="ag-sign">
+        <button type="button" onClick={() => setOpen(true)} aria-expanded={false} aria-label={`${title}. Ver detalhes`} data-testid="agents-sign">
+          <span>{shown.map((a) => <i key={a.id} data-status={a.status} />)}</span>{running ? "No fundo" : sad ? "Parou com erro" : live.length ? "Em pausa" : "Parado"} <small>{shown.filter((a) => a.status === "done").length}/{shown.length}</small>
+        </button>
+      </div>
+    );
+  }
   return (
     <section className="ag" aria-label="Agentes" data-testid="agents-card">
       <header>

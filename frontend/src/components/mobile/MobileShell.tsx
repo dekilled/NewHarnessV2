@@ -21,6 +21,7 @@ import { useBackCloses } from "@/lib/backCloses";
 import { useEmmaNow } from "@/lib/emmaNow";
 import { onMoved } from "@/lib/moved";
 import { ago, usePanel, usePulse, type Home } from "@/lib/panel";
+import { useEmmaAsked } from "@/lib/emmaAsk";
 import { useNsfw } from "@/lib/profile";
 import { onSeedChat } from "@/lib/seed";
 import { useFluid } from "@/lib/fluid";
@@ -115,7 +116,9 @@ export const MobileShell = () => {
   const [talks, setTalks] = useState(false);
   const [panel, setPanel] = useState(false);
   const [tab, setTab] = useState<PanelTab>("activity");
+  const [herVoice, setHerVoice] = useState(false);
   const [slide, setSlide] = useState(false);
+  useEmmaAsked((p) => { setTab("self"); setHerVoice(p === "voice"); setPanel(true); });
   const pid = activeProject?.id ?? null;
   const talking = area === "chat" || (area === "projects" && inside);
   kept = { area, inside };
@@ -251,8 +254,8 @@ export const MobileShell = () => {
             </button>
           ))}
         </nav>
-        {panel && <EmmaPanel project={talking ? activeProject : null} state={state} tab={tab} setTab={setTab} waiting={pulse.waiting.filter((w) => !talking || !pid || w.project_id === pid).length} again={`${actionsVersion}|${state}|${pulse.waiting.length}`}
-          onClose={() => setPanel(false)} goTo={(p, m) => openTalk(p.project_id && projects.some((x) => x.id === p.project_id) ? p.project_id : null, p.session_id, m)}
+        {panel && <EmmaPanel project={talking ? activeProject : null} state={state} tab={tab} setTab={setTab} voice={herVoice} setVoice={setHerVoice} waiting={pulse.waiting.filter((w) => !talking || !pid || w.project_id === pid).length} again={`${actionsVersion}|${state}|${pulse.waiting.length}`}
+          onClose={() => { setPanel(false); setHerVoice(false); }} goTo={(p, m) => openTalk(p.project_id && projects.some((x) => x.id === p.project_id) ? p.project_id : null, p.session_id, m)}
           onEdit={(id, path) => {
             setPanel(false);
             if (id !== pid) pickFor(id);

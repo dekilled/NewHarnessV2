@@ -48,3 +48,16 @@
 .kept[data-gone="true"] { opacity: .6; padding: 10px 14px; }
 .kept[data-gone="true"] span { text-decoration: line-through; }
 .kept[data-gone="true"] small { text-decoration: none; display: inline-block; width: 100%; }
+
+/* The quiet sign in the block's place: one dot for each part. */
+.ag-sign { display: flex; justify-content: center; margin-bottom: 2px; }
+.ag-sign button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; font-size: 13px; color: var(--lm-mut); }
+.ag-sign span { display: flex; gap: 5px; }
+.ag-sign i { width: 7px; height: 7px; border-radius: 50%; background: var(--lm-dim); }
+.ag-sign i[data-status="running"] { background: var(--lm-two); animation: ag-beat 1.6s ease-in-out infinite; }
+.ag-sign i[data-status="done"] { background: #34d399; }
+.ag-sign i[data-status="failed"] { background: #f87171; }
+.ag-sign i[data-status="paused"] { background: #fbbf24; }
+.ag-sign small { color: var(--lm-faint); }
+@keyframes ag-beat { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ag-sign i { animation: none !important; } }

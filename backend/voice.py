@@ -33,7 +33,7 @@ def clean_for_speech(text: str) -> str:
 async def _cfg() -> VoiceConfig:
     cfg = (await get_settings()).voice
     if not cfg.api_key:
-        raise HTTPException(400, "Configure a chave do Fish Audio em Configurações → Voz")
+        raise HTTPException(400, "Configure a chave do Fish Audio na foto da Emma, em Voz")
     return cfg
 
 
@@ -88,7 +88,7 @@ async def tts(body: TtsIn):
 
 
 async def transcribe(data: bytes, filename: str, mime: str) -> str:
-    """What was said in an audio, by the engine he chose in Configurações → Voz."""
+    """What was said in an audio, by the engine he chose behind her photo, in Voz."""
     voice = (await get_settings()).voice
     if local_voice.engine_ready(voice.stt_engine, "stt"):
         return await local_voice.transcribe(data, filename, voice.whisper_model, voice.language)

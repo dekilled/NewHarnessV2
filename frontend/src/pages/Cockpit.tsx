@@ -7,6 +7,7 @@ import { TopBar } from "@/components/shell/TopBar";
 import { LeftSidebar } from "@/components/shell/LeftSidebar";
 import { IconRail } from "@/components/shell/IconRail";
 import { RightPanel } from "@/components/shell/RightPanel";
+import { EmmaProfile } from "@/components/shell/EmmaProfile";
 import { BottomPanel } from "@/components/shell/BottomPanel";
 import { StatusBar } from "@/components/shell/StatusBar";
 import { CommandPalette } from "@/components/shell/CommandPalette";
@@ -51,6 +52,7 @@ const DesktopShell = () => {
         </ResizablePanelGroup>
       </div>
       <StatusBar />
+      <EmmaProfile />
     </div>
   );
 };

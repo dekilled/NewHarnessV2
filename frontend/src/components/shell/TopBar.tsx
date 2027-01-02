@@ -5,6 +5,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useApp } from "@/context/AppContext";
 import { useLook } from "@/lib/modeLook";
 import { Crystal, Wordmark } from "@/components/common/Brand";
+import { EmmaAvatar } from "@/components/common/EmmaAvatar";
+import { askEmma } from "@/lib/emmaAsk";
 import { ModeSwitcher } from "./ModeSwitcher";
 import { ProfileButton } from "./ProfileButton";
 import { projectColor } from "@/components/sidebar/ProjectsTab";
@@ -59,6 +61,10 @@ export const TopBar = () => {
             </span>
           </TooltipTrigger>
           <TooltipContent>{r.task} → {r.model} @ {r.provider}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild><button onClick={() => askEmma("self")} aria-label="Perfil da Emma" data-testid="open-emma" className="rounded-full"><EmmaAvatar size={30} /></button></TooltipTrigger>
+          <TooltipContent>Emma: personalidade, voz e foto</TooltipContent>
         </Tooltip>
         <PanelToggle k="right" icon={PanelRight} label="Contexto do projeto" />
         {canInstall && (

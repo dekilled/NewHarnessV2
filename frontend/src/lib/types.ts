@@ -303,6 +303,8 @@ export interface Settings {
   duo?: boolean;
   /** On test (Developer): agents work at the same time inside a project (backend agents.py). */
   agents?: boolean;
+  /** On test: a small sign in the place of their block. */
+  agents_quiet?: boolean;
   tools: { protocol: "auto" | "native" | "text"; max_steps: number; max_cost?: number; app_hours?: number; permissions: Record<string, "auto" | "ask" | "off"> };
 }
 

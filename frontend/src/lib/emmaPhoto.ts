@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Emma's photo. Default: public/emma.webp. One picked in Ajustes → Personalidade is kept in the
+// Emma's photo. Default: public/emma.webp. One picked behind her photo is kept in the
 // settings (small data URL) and mirrored here, so the overlay and the voice page have it at once.
 const KEY = "lumna-emma-photo";
 const DEFAULT = `${process.env.PUBLIC_URL || ""}/emma.webp`;

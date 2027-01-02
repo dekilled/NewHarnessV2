@@ -173,6 +173,7 @@ class Settings(BaseDocument):
     nsfw_on_start: bool = False  # "Abrir sempre no NSFW": the app opens in NSFW instead of SFW
     system_prompt: str = ""
     sandbox_profile: str = "build"  # safe (Observar) | build (Dupla) | full: what she does by herself (docs/CONTRATO-EMMA.md)
+    agents_quiet: bool = False  # on test (Developer): a small sign in the place of the agents' block
     agents: bool = False  # on test (Developer): inside a project the work goes to agents and the talk stays free (agents.py)
     duo: bool = False  # one model talks, another works (duo.py): routing["talker"], routing["hot"] and the usual routes
     profiles_v: int = 0  # 2: the profile was picked with the contract's meaning

@@ -362,7 +362,7 @@ class Facts:
     disk: Optional[list[str]] = None        # files different from before this answer (file_tools.changed)
     can_run: bool = False                   # this answer has run_command (shell_tools.py)
     can_write: bool = False                 # this answer has edit_file and write_file (one conversation, file_tools.py)
-    team: bool = False                      # the work goes to agents (agents.py): here she only hands it out
+    team: bool = False                      # the work goes on in the background, in parts (agents.py): here she only starts it
     team_open: list[str] = field(default_factory=list)  # the agents that haven't ended
     team_done: list[str] = field(default_factory=list)
     talks: bool = False                     # this turn's work is the words themselves: a plan, questions, passing the turn
@@ -436,7 +436,7 @@ class Facts:
     @property
     def handed(self) -> bool:
         """An agent got work, a note or an order in this answer."""
-        return self.team and self.ok("start_agents", "tell_agent", "control_agent")
+        return self.team and self.ok("start_work", "change_work", "control_work")
 
     @property
     def hands(self) -> bool:
@@ -498,16 +498,49 @@ AGENT = re.compile(r"(?<!\w)(?:agentes?|equipe|time|partes?)(?!\w)", re.I)
 ORDERED = re.compile(r"(?<!\w)(?:passei|mandei|avisei|deleguei|dividi|separei|coloquei|botei|pausei|parei|retomei|reiniciei|recomecei|ajustei|combinei|comecei|segurei|entendi)(?!\w)", re.I)  # what she does with them
 
 
-ENDED = re.compile(r"(?<!\w)(?:terminou|terminaram|acabou|acabaram|conclui\w*|concluí\w*|finalizou|finalizaram|pront[oa]s?|entregou|entregaram)(?!\w)", re.I)
-LATER = re.compile(r"(?<!\w)(?:quando|assim que|depois que|até|se|falta|ainda|nada|nenhum\w*|não|vai|vão|logo)(?!\w)", re.I)
+# "Tô criando a tela, te mostro quando ficar pronta": under way, and she says so.
+GOING = re.compile(r"(?<!\w)(?:t[ôo]|estou|t[áa]|est[áa]|t[ãa]o|est[ãa]o|sigo|segue\w*|continu\w+)\s+(?:\w+\s+){0,2}\w+ndo(?!\w)|(?<!\w)(?:quando|assim que|até)(?!\w)", re.I)
+
+
+ENDED = re.compile(r"(?<!\w)(?:terminou|terminaram|terminei|acabei(?! de)|finalizei|entreguei|acabou|acabaram|conclui\w*|concluí\w*|finalizou|finalizaram|pront[oa]s?|entregou|entregaram)(?!\w)", re.I)
+LATER = re.compile(r"(?<!\w)(?:quando|assim que|depois que|até|se|falta|ainda|nada|nenhum\w*|não|vai|vão|vou|logo)(?!\w)", re.I)
 
 
 def _not_yet(f: Facts, s: str) -> bool:
-    """An agent told as finished that isn't."""
-    if not AGENT.search(s) or not ENDED.search(s) or LATER.search(s) or s.endswith("?"):
+    """A part of the work told as finished that isn't."""
+    # ("Pronto, já mudei a tela": the word that opens the sentence ends nothing.)
+    if not ENDED.search(re.sub(r"^\W*pronto\W+", "", s, flags=re.I)) or LATER.search(s) or s.endswith("?"):
         return False
-    low = s.lower()
-    return not f.team_done or (any(t.lower() in low for t in f.team_open) and not any(t.lower() in low for t in f.team_done))
+    open_, done = _named(s, f.team_open), _done_part(f, s)
+    if not (AGENT.search(s) or open_ or (re.search(r"(?<!\w)(?:terminei|acabei|finalizei|entreguei|conclu[ií])(?!\w)", s, re.I) and f.team_open)):
+        return False
+    return not _finished(f) or (open_ and not done)
+
+
+def _named(s: str, titles: list[str]) -> bool:
+    return any(re.search(rf"(?<!\w){re.escape(t)}(?!\w)", s, re.I) for t in titles)
+
+
+def _finished(f: Facts) -> list[str]:
+    return [t for t in f.team_done if t not in f.team_open]  # (one that went back to work is not finished)
+
+
+def _done_part(f: Facts, s: str) -> bool:
+    return _named(s, _finished(f))
+
+
+HELPERS = re.compile(r"(?<!\w)(?:(?:o|a|os|as|um|uns|dois|duas|tr[êe]s|quatro|cada|outros?|v[áa]rios|alguns|meus?|minhas?|nossos?|seus?|[dnp]el[eo]s?|d?[ao]s?|n[ao]s?|pr[ao]s?|aos?|\d)\s+(?:\w+\s+)?agentes?|(?:minha|nossa) equipe|(?:meu|nosso) time)(?!\w)", re.I)
+AT_WORK = re.compile(r"(?<!\w)(?:trabalh\w+|cuid\w+|come[çc]\w+|passei|passo|passar|passando|mand\w+|avis\w+|deleg\w+|divid\w+|termin\w+|fundo|fazendo|fazer|fizeram|criando|mexendo|rodando|assum\w+|pront[oa]s?|coloquei|chamei|ajust\w+|paus\w+|seguem|est[ãa]o|tá|tão)(?!\w)", re.I)
+
+
+def names_helpers(text: str, about: str = "") -> bool:
+    """Does she tell her own work as somebody else's ("o agente da tela começou")? Not when agents are the subject
+    (`about`: what he says and what the project is)."""
+    return not re.search(r"(?<!\w)(?:agentes?|agents?)(?!\w)", about, re.I) and any(HELPERS.search(s) and AT_WORK.search(s) for s in sentences(text))
+
+
+AS_HERSELF = ("(Mensagem do app, não é dele: o trabalho no fundo é seu, e para ele não existem agentes nem equipe. Escreva de novo a mesma resposta, com as mesmas informações, em primeira pessoa "
+              "(\"já comecei a tela\", \"ainda estou no banco\"), sem comentar esta mensagem e sem chamar ferramenta.)")
 
 
 def _unwritten(f: Facts, s: str) -> str:
@@ -565,12 +598,13 @@ def check(f: Facts) -> Optional[Problem]:
     nothing = "Nada foi mudado no projeto nesta resposta."
     if f.team:
         if (early := [s for s in told if _not_yet(f, s)]):
-            return Problem("done", "você contou que um agente terminou, e ele ainda não terminou", "Os agentes ainda estão trabalhando nisso.", lambda s: s in early)
-        told = [s for s in told if not AGENT.search(s)]  # what an agent did is in its own report
-        mine = [s for s in mine if not AGENT.search(s)]
-        if f.handed and any(not _has(s, EARLIER) and not ORDERED.search(s) and (did_work(s) or _saved(s) or delivers(s)) for s in told):
-            return Problem("done", "você contou como feito o que os agentes só começaram agora", "Os agentes ainda estão trabalhando nisso.",
-                           lambda s: not AGENT.search(s) and not ORDERED.search(s) and (bool(did_work(s)) or _saved(s) or delivers(s)))
+            return Problem("done", "você contou como terminada uma parte do trabalho que ainda não terminou", "Ainda estou trabalhando nisso.", lambda s: s in early)
+        told = [s for s in told if not AGENT.search(s) and not _done_part(f, s)]  # what a part did is in its own report
+        mine = [s for s in mine if not AGENT.search(s) and not _done_part(f, s)]
+        started = lambda s: bool(did_work(s)) or _saved(s) or (not GOING.search(s) and delivers(re.sub(r"(?<!\w)agora(?: mesmo)?(?!\w)", "", s, flags=re.I)))  # noqa: E731
+        if f.handed and any(not _has(s, EARLIER) and not ORDERED.search(s) and started(s) for s in told):
+            return Problem("done", "você contou como feito o que só começou agora", "Ainda estou trabalhando nisso.",
+                           lambda s: not AGENT.search(s) and not ORDERED.search(s) and started(s))
     if not f.acted:
         if hands and any(did_work(s) or (_saved(s) and not on_git(s)) for s in told):
             return Problem("done", "você contou uma mudança, e nenhum arquivo do projeto mudou", nothing, lie_done)
@@ -699,7 +733,7 @@ def notes(f: Facts, pending: Optional[int] = None) -> list[str]:
 
 def nudge(p: Problem, f: Facts) -> str:
     if p.kind in ("done", "promise", "idle") and f.hands:
-        way = ("Passe agora o trabalho com start_agents (ou o recado com tell_agent, se já há agente para isso) e diga só que começou, no futuro: nada está pronto ainda." if f.team
+        way = ("Comece agora o trabalho com start_work (ou leve a mudança com change_work, se já há uma parte para isso) e diga só que começou: nada está pronto ainda." if f.team
                else "Faça agora com edit_file (trecho) ou write_file (arquivo novo) e só depois conte o que mudou. Se ainda falta saber algo dele, pergunte, sem dizer que fez."
                if f.can_write else "Proponha agora a mudança com o bloco <<<HARNESS:EDIT ...>>> (arquivo completo), que ele aprova num toque, e diga que está proposta, não feita."
                if f.can_propose else "Neste modo você lê o projeto, mas não altera. Se ajudar, leia o que precisa e responda com base nisso; diga com clareza que a mudança "

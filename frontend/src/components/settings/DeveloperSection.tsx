@@ -8,11 +8,13 @@ import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
-type Feature = { key: "agents" | "duo"; title: string; about: string; note?: (s: Settings) => string | false; at?: { to: string; label: string } };
+type Feature = { key: "agents" | "agents_quiet" | "duo"; title: string; about: string; note?: (s: Settings) => string | false; at?: { to: string; label: string } };
 const AREAS: { title: string; about: string; items: Feature[] }[] = [
   { title: "Projetos", about: "Como ela trabalha dentro de um projeto", items: [
     { key: "agents", title: "Vários agentes ao mesmo tempo", about: "Dentro de um projeto, a Emma divide o trabalho entre agentes e a conversa continua livre: o que você escrever no meio ajusta o que eles estão fazendo, e dá para pausar, retomar, parar ou refazer cada um.",
       note: (s) => s.duo ? "Com “modelos separados” ligado, os agentes não entram: os dois ainda não andam juntos." : s.sandbox_profile === "safe" && "No perfil Observar ela não mexe em nada, então os agentes também não entram." },
+    { key: "agents_quiet", title: "Sinal discreto no lugar do bloco", about: "Em vez do bloco dos agentes, uma linha pequena com um pontinho para cada parte. Um toque abre o bloco, e um pedido de permissão aparece sempre.",
+      note: (s) => !s.agents && "Só aparece com “Vários agentes ao mesmo tempo” ligado." },
   ] },
   { title: "Modelos", about: "Quem conversa e quem trabalha", items: [
     { key: "duo", title: "Conversa e trabalho em modelos separados", about: "Um modelo conversa com você e outro faz o trabalho. Os modelos e a chave continuam em Roteamento.", at: { to: "/config?tab=routing", label: "Escolher em Roteamento" } },

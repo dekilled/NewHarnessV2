@@ -138,7 +138,7 @@ def make(project: Project, sid: str, done: list[dict], seen: dict, editing: list
     def blocked(path: str, old: dict | None) -> Outcome | None:
         """Why this file can't be touched now, if it can't."""
         if (who := agents.owner(project.id, path, sid)):
-            return Outcome(f"Erro: {path} é parte do agente \"{who}\", que está trabalhando nele agora. Não mexa: siga com a sua parte e diga no fim o que precisa mudar lá.",
+            return Outcome(f"Erro: {path} está em outra parte do trabalho (\"{who}\"), que anda agora. Não mexa: siga com esta e diga no fim o que precisa mudar lá.",
                            f"Não mexeu em {path}: está com {who}", status="error")
         if path in editing:
             return Outcome(f"Erro: o usuário está com {path} aberto, com mudanças que ainda não salvou. Não mexa nele: avise e peça para salvar ou descartar.",

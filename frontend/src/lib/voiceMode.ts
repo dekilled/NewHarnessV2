@@ -8,7 +8,7 @@ import { fishAudio, speak as fishSpeak, stopSpeaking as fishStop, transcribe, un
 //  - fish:    recording until silence, then Fish Audio speech-to-text (needs the voice key).
 // Speaking uses Fish Audio when it has a key, otherwise the phone's or the browser's own voice; on the
 // phone the voice can also be a speech engine installed there (e.g. PocketTTS with a cloned voice),
-// chosen in Configurações → Voz and kept per device (voicePref).
+// chosen in her profile → Voz and kept per device (voicePref).
 export type Engine = "native" | "browser" | "fish";
 export type Heard = { text: string; cancelled?: boolean };
 export type Listening = { done: Promise<Heard>; finish: () => void; cancel: () => void };

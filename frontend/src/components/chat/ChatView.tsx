@@ -645,12 +645,12 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
   const answerState = useAnswerState(newest?.role === "assistant" ? newest : NOTHING);
   const working = agents.filter((a) => a.status === "running");
   const state = !busy && (waiting.length || agents.some((a) => a.ask)) ? "waiting" : !busy && working.length ? "working" : answerState;
-  const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : state === "working" && working.length ? `${working.length} agente${working.length > 1 ? "s" : ""} trabalhando` : "";
+  const label = busy ? doing(newest?.role === "assistant" ? newest : NOTHING) : state === "working" && working.length ? working.length > 1 ? `trabalhando em ${working.length} partes` : "trabalhando" : "";
   const more = busy && newest?.role === "assistant" ? detail(newest) : {};
   useEffect(() => { if (slim) setEmmaNow({ state, label }); }, [slim, state, label]);
   useEffect(() => () => { if (slim) setEmmaNow(null); }, [slim]);
   const team = !!settings?.agents && !settings.duo && settings.sandbox_profile !== "safe" && !!activeProject && fluid;
-  const agentsCard = <AgentsCard agents={agents} reload={reloadAgents} />;
+  const agentsCard = <AgentsCard agents={agents} reload={reloadAgents} quiet={!!settings?.agents_quiet} />;
   const composer = <Composer free={team} onStop={stop} onSend={(t, attachments) => fluidSend(t, attachments)} pen={fluid && penPref ? { armed: penArmed, onToggle: () => setPenArmed((v) => !v) } : undefined} file={chipFile} onDropFile={compact ? undefined : () => setDropped(activeFile)} seed={seed} compact={compact} slim={slim} onVoice={voiceEngine ? () => navigate(`/conversa${activeSessionId ? `?session=${activeSessionId}` : ""}`) : undefined} busy={busy} useRag={useRag} setUseRag={setUseRag} />;
   const list = messages.map((msg, i) => (
     <div key={msg.id} data-message-id={msg.id} className="rounded-lg">
