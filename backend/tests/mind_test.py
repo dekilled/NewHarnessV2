@@ -21,7 +21,7 @@ system = lambda n=0: "\n".join(m["content"] for m in Model.seen[n]["messages"] i
 def test_a_scene_told_in_the_chat_is_told_again(client):
     m, screens, _ = chat(client, "me conta uma história da Aiko na feira", [RUSH, GOOD])
     assert m["content"] == GOOD and RUSH in screens  # the first stayed on the screen until the second was whole
-    assert "O RITMO" in system() and "só rebatendo a anterior" in Model.seen[1]["messages"][-1]["content"]
+    assert "O RITMO" in system() and "sem nada contado entre elas" in Model.seen[1]["messages"][-1]["content"]
     # It goes on, and nothing is asked when it came well; a second poor version doesn't take its place.
     sid = m["session_id"]
     m, _, _ = chat(client, "continua", [GOOD], sid=sid)

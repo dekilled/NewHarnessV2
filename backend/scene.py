@@ -9,6 +9,7 @@ BEAT = 8  # words of narration that make a line part of a scene
 PARAGRAPH = 12
 TALKY, THIN, RALLY = 5, 16, 9  # so many lines of dialogue without a paragraph between them, each with a small gesture hung on it (average words): a list too; RALLY bare lines, when they are most of the page, too
 HEARD, DEVELOPED = 15, 14  # words that tell what a line did to who heard it; words of a line that says something, and not only answers
+ROOM = 35  # words between two lines from which there is a small story there, and not only a gesture (what he approved has 42 to 54; what he found short, 23)
 PER_BEAT, LEAST, ENOUGH = 90, 250, 800  # words a told event deserves; below LEAST events don't count; ENOUGH is never short
 
 SHORT_ASK = re.compile(r"\b(?:curt[ao]s?|curtinh[ao]s?|breves?|resum\w+|r[áa]pid[ao]|rascunh\w+|esbo[çc]o\w*|sinopse|roteiro|s[óo] (?:as )?falas|\d+ (?:palavras|linhas|par[áa]grafos))\b", re.I)
@@ -66,7 +67,30 @@ def rushed(text: str) -> list[list[str]]:
     close()
     mine = _volleys(text)
     taken = {x for run in mine for x in run}
-    return mine + [run for run in found or _talky(text) if not taken & set(run)]
+    return (mine + [run for run in found or _talky(text) if not taken & set(run)]) or _cramped(text)
+
+
+def _cramped(text: str) -> list[list[str]]:
+    """The conversations where nothing is told between the lines, when that is how most of the text goes: a tense
+    moment here and there is a choice, all of them is haste."""
+    said, gaps = [], []
+    for line, ok in _lines(text):
+        n = _narration(line) if ok else None
+        if n is not None:
+            said.append(line)
+            gaps.append(n)
+        elif gaps:
+            gaps[-1] += words(line) if ok else ROOM
+    tight = [max(gaps[i:i + 3]) < ROOM for i in range(len(said) - 3)]
+    if not tight or sum(tight) * 2 < len(tight):
+        return []
+    runs, end = [], -1
+    for i in (i for i, x in enumerate(tight) if x):
+        if i > end:
+            runs.append([])
+        runs[-1] += said[max(i, end + 1):i + 4]
+        end = i + 3
+    return runs
 
 
 def _volleys(text: str) -> list[list[str]]:
@@ -128,7 +152,7 @@ def owes_here(text: str, said: str, last: str) -> str:
     """What a scene told in the conversation still asks for, said to her once, or ""."""
     if ONLY_LINES.search(said) or not (asked(said, last) or is_scene(text)) or "```" in text:
         return ""
-    owed = [f"{len(run)} falas curtas em sequência, cada uma só rebatendo a anterior, de \"{run[0][:80]}\" até \"{run[-1][:80]}\"." for run in rushed(text)]
+    owed = [f"{len(run)} falas em sequência, uma respondendo a outra sem nada contado entre elas, de \"{run[0][:80]}\" até \"{run[-1][:80]}\"." for run in rushed(text)]
     size, events, short = prose(text), _told(said), False
     if not SHORT_ASK.search(said) and asked(said, last) and (is_scene(text) or (size >= 120 and events >= 3 and "?" not in text[-120:])) and size < max(LEAST, min(ENOUGH, events * PER_BEAT)):
         short = True
@@ -152,17 +176,23 @@ def brief(said: str, last: str, has_rules: bool, yes: bool = False) -> str:
 
 CRAFT = ("CONTAR HISTÓRIA: cena é vivida, não resumida. Cada acontecimento é um momento com lugar, corpo e consequência, no tamanho que a cena pede. Entre uma fala e outra a pessoa mexe em algo, "
          "repara, quer dizer outra coisa e não diz. Os acontecimentos que ele deu são dele, na ordem dele; não passe de onde ele parou.")
-EXAMPLE = """O DIÁLOGO é onde a sua história sai apressada, e é o que ele detesta: pingue-pongue de tiradas, em que cada fala é uma frase curta que só rebate a anterior e o narrador fecha com outra graça. Uma gracinha por cena basta. Quem fala desenvolve: conta, explica mal, desvia, volta atrás, em duas ou três frases quando tem o que dizer. Quem ouve é mexido por aquilo antes de responder, e isso tem parágrafo próprio. No fim da conversa alguma coisa entre os dois mudou. Cada um fala do seu jeito, não todos com a mesma esperteza.
+EXAMPLE = """O DIÁLOGO é onde a sua história sai apressada, e é o que ele detesta: pingue-pongue de tiradas, cada fala só rebatendo a anterior. O que ele quer são falas espaçadas, com uma microhistória entre elas onde couber: de onde vem aquele gesto, um fato antigo que a fala acordou, uma comparação que explica a pessoa, o que o ato custou e por quê. É ali que a cena se explica e a personagem ganha fundo. Nem toda fala pede isso: escolha as que mexem com alguém e abra espaço nelas; entre as outras, pouco basta. Quem fala também desenvolve, do seu jeito, em duas ou três frases quando tem o que dizer, e no fim alguma coisa entre os dois mudou. Não é enfeite: cada microhistória conta algo que o leitor ainda não sabia.
 O RITMO (exemplo de outra história; aproveite só o ritmo, nunca as pessoas, o lugar nem as frases):
 A chave não girou. Nina tirou, soprou o metal como o avô fazia e tentou outra vez, agora devagar, com a testa quase na madeira.
 
-— Trocaram a fechadura. Eu falei com ele no domingo, Davi, no domingo, e ele me contou do joelho, da novela, perguntou se eu estava comendo direito. Disso aqui ele não disse nada.
+— Trocaram a fechadura. Eu falei com ele no domingo, Davi, e ele me contou do joelho, da novela, perguntou se eu estava comendo direito. Disso aqui ele não disse nada.
 
-Do outro lado do corredor, Davi largou a mala. Tinha passado a viagem inteira ensaiando como contar, e em nenhuma das versões ela descobria sozinha, de pé, com a chave velha na mão. Olhou o risco novo em volta do metal, claro demais numa porta tão antiga, e sentiu o papel do cartório dobrado no bolso de dentro.
+Davi largou a mala no corredor. Era o irmão que dava as notícias ruins desde os onze anos, quando o cachorro fugiu e os pais acharam que dele ela aceitaria melhor. Pegou o costume, como quem pega um sotaque. Sabia escolher a hora, sentar perto, começar pelo lado. Tinha passado a viagem inteira ensaiando aquela, e em nenhuma das versões ela descobria sozinha, de pé, com a chave velha na mão.
 
-— Ele me pediu para não te falar por telefone. Disse que você ia largar a prova e vir correndo, e que ele não queria ser o motivo de mais uma coisa que você largou. Eu achei que dava tempo de chegar antes.
+— Ele me pediu para não te falar por telefone. Disse que você ia largar a prova e vir correndo.
 
-Nina não respondeu. Guardou a chave no bolso, a que não abria mais nada, e sentou no degrau. Depois de um tempo, puxou a mala dele para perto, para ele ter onde sentar também."""
+Ia mesmo. Nina tinha largado o balé quando a avó caiu e um emprego quando a mãe operou, e de cada vez voltou dizendo que nem gostava tanto assim. A família contava isso nas festas como prova de bom coração. Só o avô não ria. Uma vez, lavando a louça ao lado dela, ele disse que gente que corre para todo incêndio acaba sem casa, e ela achou que fosse conversa de velho.
+
+— E você trouxe a mala grande — disse ela.
+
+Davi olhou para a mala como se outra pessoa a tivesse posto ali.
+
+Ela guardou no bolso a chave que não abria mais nada e sentou no degrau. Depois puxou a mala para perto, para ele ter onde sentar também."""
 
 
 def _told(said: str) -> int:
@@ -185,7 +215,7 @@ def owes(files: list[tuple[str, str, str]], said: str, sized: bool) -> list[str]
             continue
         for run in rushed(now):
             if sum(line not in before for line in run) * 2 >= len(run) or re.search(r"fala atr[áa]s de fala|corrid|apressad|rush", said, re.I):
-                out.append(f"{path}: {len(run)} falas curtas em sequência, cada uma só rebatendo a anterior, de \"{run[0][:80]}\" até \"{run[-1][:80]}\".")
+                out.append(f"{path}: {len(run)} falas em sequência, uma respondendo a outra sem nada contado entre elas, de \"{run[0][:80]}\" até \"{run[-1][:80]}\".")
         added = prose(now) - prose(before)
         events = _beats(now) or _told(said)
         if sized or SHORT_ASK.search(said) or not CHAPTER.search(path) or added < 80 or events < 2 or not (WRITE_ASK.search(said) or _told(said) >= 4):
@@ -195,9 +225,10 @@ def owes(files: list[tuple[str, str, str]], said: str, sized: bool) -> list[str]
     return out
 
 
-TALK = ("Mexa só nos diálogos, com as ferramentas, no próprio arquivo. A narração e as cenas em volta estão boas: ficam como estão, palavra por palavra. Não é pendurar um gesto em cada fala nem trocar uma tirada "
-        "por outra. Corte as falas que só rebatem a anterior e desenvolva as que ficam: a pessoa conta, explica, desvia, volta atrás, em duas ou três frases, com o jeito dela. Entre uma e outra, um parágrafo do que "
-        "aquilo fez com quem ouviu. A resposta pode ser um silêncio. A conversa precisa mudar alguma coisa entre eles, e o narrador não fecha com piada. Veja TODOS os diálogos, não só os apontados. Mantenha os acontecimentos, a ordem e a voz de cada um, e não avance além de onde ele parou.")
+TALK = ("Mexa só nos diálogos, com as ferramentas, no próprio arquivo. A narração e as cenas em volta estão boas: ficam como estão, palavra por palavra. Corte as falas que só rebatem a anterior e espace as que "
+        "ficam. Onde couber, e não em toda fala, conte entre uma e outra uma microhistória, de um ou dois parágrafos: um fato antigo que aquela fala acordou, de onde vem o gesto, uma comparação que explica a pessoa, "
+        "o que o ato custou e por quê. Cada uma conta algo que o leitor ainda não sabia, sem contradizer o que já está escrito, e sem mudar o rumo da trama. Não é pendurar um gesto em cada fala nem encher de adjetivo. "
+        "Quem fala também desenvolve, com o jeito dele, e a conversa muda alguma coisa entre os dois. Veja TODOS os diálogos, não só os apontados. Mantenha os acontecimentos e a ordem, e não avance além de onde ele parou.")
 HOW = ("Desenvolva agora, com as ferramentas, no próprio arquivo. Não é encher de adjetivo nem pendurar um gesto em cada fala: é mostrar o que foi só contado. Onde o texto diz que eles "
        "pararam em várias bancas, pare numa delas: quem está ali, o que se vê e se cheira, o que a personagem faz com as mãos, o que ela quer e não diz, como a fala muda o outro. Junte ou "
        "corte falas que repetem a mesma ideia. Mantenha os acontecimentos, a ordem e a voz de cada um, e não avance além de onde ele parou.")

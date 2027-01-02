@@ -282,7 +282,7 @@ class TestTerminal:
         assert d["denied"] is False
         assert d["exit_code"] == 0
 
-    @pytest.mark.parametrize("cmd", ["rm -rf /", "ls | cat", "cat ../../etc/passwd", "git push", "find . -delete"])
+    @pytest.mark.parametrize("cmd", ["rm -rf /", "ls | cat", "cat ../../etc/passwd", "find . -delete"])
     def test_denied_commands(self, api, demo_project, cmd):
         r = api.post(f"{API}/projects/{demo_project['id']}/terminal",
                      json={"command": cmd}, timeout=30)

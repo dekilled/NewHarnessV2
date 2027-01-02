@@ -35,7 +35,7 @@ def test_line_after_line():
     run = "“Vai?”\n\n“Vou.”\n\n“Agora?”\n\n“Agora”, disse ela."
     assert len(scene.rushed(run)) == 1 and len(scene.rushed(run.replace("“", "— ").replace("”", ""))) == 1
     assert scene.rushed("— Vai?\n\n— Vou.\n\n— Agora?") == [] and scene.rushed("- item\n- item\n- item\n- item") == []
-    assert scene.rushed("— Vai?\n\n— Vou.\n\nO vento bateu a janela com força, e os dois ficaram olhando para o escuro lá fora.\n\n— Agora?\n\n— Já.") == []
+    assert scene.rushed(f"— Vai?\n\n— Vou.\n\n{NARR} {NARR}\n\n— Agora?\n\n— Já.") == []
 
 
 def write(path, text, *first):
@@ -91,7 +91,7 @@ def test_only_the_dialogue_is_sent_back():
         back = scene.owes_here(text, "continua a história", "")
         assert "O diálogo saiu apressado" in back and "palavra por palavra" in back and "contada por alto" not in back
     # Each line with what happens around it is a scene; so are two or three dry ones in a tense moment.
-    assert scene.owes_here("\n\n".join([NARR, "— Vai?", NARR, "— Vou — disse ele, e guardou a chave no bolso sem olhar para ninguém.", "— Já?", NARR] * 3), "continua a história", "") == ""
+    assert scene.owes_here("\n\n".join([NARR, "— Vai?", NARR + " " + NARR, "— Vou — disse ele, e guardou a chave no bolso sem olhar para ninguém.", "— Já?", NARR] * 3), "continua a história", "") == ""
     assert scene.rushed(scene.EXAMPLE) == []
 
 
@@ -114,7 +114,7 @@ def test_quip_after_quip_in_a_good_scene():
     chapter = "\n\n".join([NARR * 8, QUIPS, NARR * 8])
     assert len(scene.rushed(chapter)) == 1 and len(scene.rushed(chapter)[0]) == 4
     assert "Você mordeu" not in scene.owes_here(chapter, "continua a história", "") and "pingue-pongue" in scene.owes_here(chapter, "continua a história", "")
-    assert "só rebatendo" in owes(chapter, said="escreve o prólogo")[0]
+    assert "sem nada contado" in owes(chapter, said="escreve o prólogo")[0]
     assert scene.worse(chapter, NARR) and not scene.worse(NARR, chapter)
 
 
@@ -123,3 +123,49 @@ def test_when_the_rhythm_goes_along():
         assert "pingue-pongue" in scene.brief(said, last, True, yes)
     for said, last, yes in (("bora", "Já dá pra eu mudar o botão. Faço?", True), ("oi", "", False)):
         assert scene.brief(said, last, True, yes) == ""
+
+
+SHORT = """A manga de Aiko fedia. Ela cheirou o pano, se arrependeu na hora e esticou o braço para longe, como se fosse de outra pessoa.
+
+— Eu devia ter passado isso na tua cara — resmungou, ainda sem ar. — Dizem que é bom pra mau gênio, e com o teu eu já tentei de tudo.
+
+Kharah franziu a testa. Procurou o tal mau gênio em si mesma, com toda a honestidade, e não achou.
+
+— Mas eu não tenho isso.
+
+Aiko ia rir, só que a prima falava sério. Esperou os gritos do vendedor se perderem no barulho da feira.
+
+— Você mordeu o filho do ferreiro, Kharah. Ele foi pra casa chorando, e quem pediu desculpa pra mãe dele fui eu.
+
+O silêncio durou meia banca. Kharah olhava para o chão, e a voz saiu menor do que ela.
+
+— Ele puxou o teu cabelo. Você disse que não doeu, mas eu vi a tua cara.
+
+Aiko abriu a boca e não achou nada lá dentro. Esfregou a manga na parede, devagar, e deixou a prima ir do lado das bancas, onde se via melhor."""  # the same scene with a gesture between the lines: "já melhorou", and still not it (2027-01-02)
+
+
+def test_a_gesture_between_the_lines_is_not_a_story():
+    assert len(scene.rushed(SHORT)) == 1 and len(scene.rushed(SHORT)[0]) == 4
+    assert "microhistória" in scene.owes_here("\n\n".join([NARR * 8, SHORT, NARR * 4]), "continua a história", "")
+    # Opened where it fits, the rest may stay short: not every line asks for it.
+    opened = SHORT.replace("O silêncio durou meia banca.", "O silêncio durou meia banca. " + NARR * 2)
+    assert scene.rushed(opened) == [] and scene.rushed(scene.EXAMPLE) == []
+
+
+STORIES = """— Devia ter passado na tua cara — resmungou Aiko. — Pro mau gênio.
+
+Dizia aquilo desde que as duas eram pequenas, do jeito que os velhos reclamam da chuva: sem esperança de que ela parasse. O gênio de Kharah era como o cachorro do moinho, que dormia o dia inteiro no sol e deixava as crianças puxarem suas orelhas, até o dia em que alguém levantava a mão para o dono. Kharah, claro, nunca tinha reparado no cachorro.
+
+— Eu não tenho mau gênio.
+
+— Você mordeu o filho do ferreiro.
+
+Tinha sido no começo do verão, perto do poço. O menino era dois palmos mais alto e achou engraçado enrolar a trança de Aiko na mão, como quem puxa a corda de um balde. Não viu a pequena chegar. Foram precisos dois adultos para soltá-la do braço dele, e Kharah voltou para casa de castigo, sem jantar e sem explicar nada a ninguém. Aiko passara semanas achando que tinha sido só birra.
+
+— Ele puxou o teu cabelo — disse Kharah.
+
+Falou como quem explica que a água molha. Aiko procurou uma resposta e só encontrou o poço, o castigo, o prato vazio na mesa. Esfregou a manga numa parede e, quando voltaram a andar, deixou a prima ir do lado das bancas, onde se via melhor."""  # "dá mais gosto de ler assim!" (2027-01-02)
+
+
+def test_the_version_he_approved_passes_with_two_lines_together():
+    assert scene.rushed(STORIES) == [] and scene.rushed("\n\n".join([NARR * 8, STORIES, NARR * 4])) == []
