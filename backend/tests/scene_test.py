@@ -79,3 +79,17 @@ def test_the_whole_project_as_a_zip(client, tale):
     import zipfile
     names = zipfile.ZipFile(io.BytesIO(client.get(API[:-4] + url).content)).namelist()
     assert any(n.endswith(CAP) for n in names)
+
+
+NARR = "A chuva tinha parado, e a rua inteira cheirava a terra e a pão, com as portas se abrindo devagar uma depois da outra."
+
+
+def test_only_the_dialogue_is_sent_back():
+    tagged = "\n\n".join([NARR * 8, *["— A gente devia ir embora daqui — disse ela, olhando para a porta com medo."] * 5, NARR * 3])
+    threes = "\n\n".join([NARR * 8] + ["\n\n".join([NARR, "— Vai?", "— Vou.", "— Já?"])] * 4 + [NARR] * 1)
+    for text in (tagged, threes):
+        back = scene.owes_here(text, "continua a história", "")
+        assert "O diálogo saiu apressado" in back and "palavra por palavra" in back and "contada por alto" not in back
+    # Each line with what happens around it is a scene; so are two or three dry ones in a tense moment.
+    assert scene.owes_here("\n\n".join([NARR, "— Vai?", NARR, "— Vou — disse ele, e guardou a chave no bolso sem olhar para ninguém.", "— Já?", NARR] * 3), "continua a história", "") == ""
+    assert scene.rushed(scene.EXAMPLE) == []

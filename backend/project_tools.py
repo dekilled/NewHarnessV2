@@ -156,7 +156,7 @@ async def read_file(args: dict) -> Outcome:
     rest = f"\n(tem mais: o arquivo vai até a linha {len(lines)}; continue com inicio={end + 1})" if end < len(lines) else ""
     part = "" if start == 1 and end == len(lines) else f" {start} a {end}"
     return Outcome(f"{rel}, linhas {start} a {end} de {len(lines)}:\n" + "\n".join(out) + rest,
-                   f"Leu {rel} · {'linhas' + part if part else str(len(lines)) + ' linhas'}", untrusted=True)
+                   f"Leu {rel} · {'linhas' + part if part else str(len(lines)) + ' linhas'}", untrusted=True, file=(folder, rel, f["hash"]))
 
 
 def _search(folder: str, sub: str, text: str, whole: bool) -> tuple[list[str], int, bool]:

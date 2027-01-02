@@ -218,6 +218,7 @@ class Project(BaseDocument):
     git_repo: str = ""
     mode: Optional[str] = None  # the project's mode (modes.py; none: Projeto)
     rein: str = ""  # who leads (story.py): "autor", "parceria", "livre"; empty: the type's default
+    keep_here: bool = False  # "não sai daqui": its memories don't go to other conversations (memories.py)
     allowed_commands: list[str] = []  # "Permitir sempre": these run without asking (exact command)
     checked_commands: dict[str, str] = {}  # tests, lint and build he allowed once: command -> what its script was then (shell_tools.py)
     created_at: str = Field(default_factory=now_iso)
@@ -285,7 +286,8 @@ class Message(BaseDocument):
 
 
 class Memory(BaseDocument):
-    project_id: str
+    project_id: str = ""  # none: it goes with every conversation (memories.py)
+    session_id: str = ""  # where Emma kept it
     nsfw: bool = False  # the profile it was made in (nsfw_profile.py)
     kind: str = "fact"
     content: str

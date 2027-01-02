@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, Copy, GitCommitHorizontal, Github, Hammer, KeyRound, UploadCloud, DownloadCloud, AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, Play, Square, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
+import { ArrowRight, Brain, Copy, GitCommitHorizontal, Github, Hammer, KeyRound, UploadCloud, DownloadCloud, AlarmClock, AlertTriangle, AppWindow, Ban, FilePen, FileText, FolderPlus, FolderTree, Trash2, Bell, BellOff, BellRing, CalendarClock, CalendarX, Lightbulb, ListChecks, Palette, SquareTerminal, Lock, MonitorUp, Power, Volume1, CalendarPlus, ChevronRight, FileDiff, Flashlight, GitBranch, Play, Square, SearchCode, Globe, Link2, Loader2, Search, Settings, ShieldQuestion, Sun, Timer, Volume2, Wrench } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { toast } from "@/components/ui/sonner";
 import type { ToolUse } from "@/lib/types";
@@ -15,7 +15,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   list_projects: FolderTree, create_project: FolderPlus,
   git_clone: DownloadCloud, search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
   copy_file: Copy, move_file: ArrowRight, git_commit: GitCommitHorizontal, git_branch: GitBranch, git_pull: DownloadCloud, git_push: UploadCloud,
-  github_repo: Github, github_secret: KeyRound, github_build: Hammer,
+  remember: Brain, forget_memory: Brain, github_repo: Github, github_secret: KeyRound, github_build: Hammer,
 };
 const pathOf = (t: ToolUse) => String(t.args.caminho ?? t.args.path ?? "");
 const host = (url: string) => {
@@ -26,12 +26,13 @@ const host = (url: string) => {
   }
 };
 const DOING: Record<string, string> = {
-  git_clone: "Clonando o repositório…", git_commit: "Fazendo o commit…", git_branch: "Trocando de ramo…", git_pull: "Trazendo do GitHub…", git_push: "Enviando ao GitHub…",
+  remember: "Guardando na memória…", forget_memory: "Procurando na memória…", git_clone: "Clonando o repositório…", git_commit: "Fazendo o commit…", git_branch: "Trocando de ramo…", git_pull: "Trazendo do GitHub…", git_push: "Enviando ao GitHub…",
   github_repo: "Criando o repositório…", github_secret: "Criando o segredo…", github_build: "Acompanhando o build no GitHub…",
 };
 // What she asks for before doing, with the exact thing shown below it.
 const ASKS: Record<string, string> = {
   run_command: "A Emma quer rodar:", run_app: "A Emma quer abrir o app:", git_commit: "A Emma quer fazer um commit:", git_branch: "A Emma quer trocar de ramo:",
+  remember: "A Emma quer guardar na memória:", forget_memory: "A Emma quer apagar da memória:",
   git_clone: "A Emma quer clonar:", git_pull: "A Emma quer trazer do GitHub:", git_push: "A Emma quer enviar ao GitHub:", github_repo: "A Emma quer um repositório no GitHub:",
   delete_file: "A Emma quer apagar um arquivo:", create_project: "A Emma quer criar um projeto:", open_app: "A Emma quer abrir um aplicativo:", open_link: "A Emma quer abrir um link:",
   github_secret: "A Emma quer criar um segredo no GitHub:", github_build: "A Emma quer iniciar um build no GitHub:",

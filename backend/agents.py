@@ -16,6 +16,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+import readings
 from core import Message, Project, Session, db, now_iso, oid
 from tools import Outcome, Tool
 
@@ -201,7 +202,7 @@ O pedido dele:
 As partes:
 {parts}
 
-Leia os arquivos que eles fizeram e veja se as partes encaixam (nomes, importações, caminhos, formatos, visual). Conserte o que não encaixar. Se for um programa, rode o que o projeto tem de teste ou build e abra o app para ver funcionando. Se for texto, confira só a coerência entre os arquivos. Depois conte a ele, numa resposta curta, o que o projeto faz agora e o que ficou em aberto."""
+Leia os arquivos que eles fizeram e veja se as partes encaixam (nomes, importações, caminhos, formatos, visual). Conserte o que não encaixar. Se for um programa e você tiver run_command, rode o que o projeto tem de teste ou build e abra o app para ver funcionando. Se for texto, confira só a coerência entre os arquivos. Depois conte a ele, numa resposta curta, o que o projeto faz agora e o que ficou em aberto."""
 
 
 CLOSING_END = CLOSING[-40:]
@@ -218,11 +219,22 @@ async def state(parent: str) -> str:
     return RULES + "\n\nOS AGENTES DESTA CONVERSA AGORA:\n" + ("\n".join(rows) or "(nenhum)")
 
 
+TALK, TALK_CHARS = 20, 14_000  # of the conversation, what goes to each agent
+
+
 async def _talk(parent: str) -> str:
-    """The end of the conversation, for who wasn't there."""
-    found = await db.messages.find({"session_id": parent}).sort("created_at", -1).to_list(8)
-    lines = [f"{'Ele' if m['role'] == 'user' else 'Você'}: {m['content'][:900]}" for m in reversed(found) if (m.get("content") or "").strip()]
-    return "\n".join(lines)[-5000:]
+    """The conversation, for who wasn't there: the summary of its beginning and its end, his words longer than hers."""
+    found = [m for m in await db.messages.find({"session_id": parent}).sort("created_at", -1).to_list(TALK) if (m.get("content") or "").strip()]
+    lines, left = [], TALK_CHARS
+    for m in found:  # the newest first, while they fit: cut between messages, never in the middle of one
+        size = 3000 if m["role"] == "user" else 1200
+        line = f"{'Ele' if m['role'] == 'user' else 'Você'}: {m['content'][:size]}{'…' if len(m['content']) > size else ''}"
+        if len(line) > left:
+            break
+        left -= len(line)
+        lines.append(line)
+    about = (await db.sessions.find_one({"_id": oid(parent)}) or {}).get("summary") or ""
+    return (f"(O começo, em resumo)\n{about[:4000]}\n\n" if about else "") + "\n".join(reversed(lines))
 
 
 def _busy() -> int:
@@ -424,6 +436,7 @@ async def control(d: dict, action: str) -> str:
         a = a or _wake(d)
         a.notes, a.poked, a.meter = [], False, None
         await db.messages.delete_many({"session_id": a.sid})
+        await readings.forget(a.sid)
         again = a.info["task"] + ("\n\nMudanças que ele já pediu:\n" + "\n".join(f"- {t}" for t in a.info["told"]) if a.info["told"] else "")
         if a.info["changed"]:
             again += f"\n\n(Você está recomeçando do zero. Da outra vez ficou no disco: {', '.join(a.info['changed'][:30])}. Leia antes de refazer.)"
@@ -440,6 +453,7 @@ async def forget(parent: str):
         open_.pop(sid, None)
         await chat.stop(sid)
         await db.messages.delete_many({"session_id": sid})
+        await readings.forget(sid)
         await db.sessions.delete_one({"_id": d["_id"]})
 
 

@@ -195,7 +195,7 @@ const Self = () => {
       </Folha>
       <Folha open={sheet === "mem"} onClose={() => setSheet("")} title="O que ela lembra" testId="mem-sheet">
         {mem?.map((m) => <div key={m.id} className="lm-rw"><span className="m"><b>{m.content}</b><small>{m.project}</small></span></div>)}
-        {mem && !mem.length && <p className="lm-hint">Nada guardado ainda. Ela guarda o que você pedir para lembrar num projeto.</p>}
+        {mem && !mem.length && <p className="lm-hint">Nada guardado ainda. Ela guarda sozinha o que vale para depois, e avisa na conversa.</p>}
       </Folha>
     </>
   );

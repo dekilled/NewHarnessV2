@@ -20,6 +20,7 @@ import pc_actions  # noqa: F401  registers the PC tools (when the backend runs o
 import reminders  # registers the reminder tools
 import yeelight  # registers the lamp tools
 import isolated_shell
+import memories as keeps
 import modes
 import nsfw_profile
 import terminal_log  # registers read_terminal
@@ -33,12 +34,14 @@ import intent
 import tools as lumna_tools
 import truth
 import duo as duo_mod
+import readings
 import refusals
 from duo import Duo
 import workspace_runtime as wr
 from core import Action, Memory, cut_session, Message, Project, Provider, Session, Skill, audit, db, get_project, get_settings, now_iso, oid
 from llm import error_detail, native_claude, refused, why_failed, MODE_TASK, complete, resolve, stream_chat, stream_turn
 from media import ATTACH_DIR, attachment_text, load_attachment
+import scene
 import story
 from destructive import command_level
 import app_tools
@@ -118,6 +121,7 @@ async def delete_session(sid: str):
     await agents.forget(sid)
     await db.sessions.delete_one({"_id": oid(sid)})
     await db.messages.delete_many({"session_id": sid})
+    await readings.forget(sid)
     return {"ok": True}
 
 
@@ -313,10 +317,10 @@ async def _wait(fut: asyncio.Future, timeout: int):
             yield ": aguardando\n\n"
 
 
-def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
+def _with_tools(item: dict, m: dict, native: bool, family: str, read: Optional[dict] = None) -> list[dict]:
     """An earlier answer with its tool use, the way the model itself works: natively, the calls and
     their results as real tool messages; in text, each call written in the model's language followed by
-    the app's result. Never a loose "→ Leu X" line: a model reads that as "writing it is acting"."""
+    the app's result (`read`: what the last ones returned, readings.py). Never a loose "→ Leu X" line: a model reads that as "writing it is acting"."""
     if (a := m.get("agent")):  # an agent's report: known, and not hers to imitate
         files = list(dict.fromkeys(str((t.get("args") or {}).get("caminho") or "") for t in m.get("tools") or [] if t["name"] in file_tools.NAMES and t["status"] == "ok"))
         return [{"role": "user", "content": f"(Aviso do app: o agente {a['n']}, \"{a['title']}\", {'terminou' if a['status'] == 'done' else 'parou com erro'}" + (f"; gravou {', '.join(files[:20])}" if files else "") + f". O que o usuário leu dele: {item['content']})"}]
@@ -324,16 +328,19 @@ def _with_tools(item: dict, m: dict, native: bool, family: str) -> list[dict]:
     if m["role"] != "assistant" or not done:
         return [item]
     out: list[dict] = []
+
+    def result(t: dict) -> str:
+        return f"{t['status']}: {t.get('summary') or ''}" + (f"\n{(read or {})[t['id']]}" if t["id"] in (read or {}) else "")
     if native:
         calls = [{"id": f"h{t['id']}", "type": "function", "function": {"name": t["name"], "arguments": json.dumps(_short_args(t.get("args") or {}), ensure_ascii=False)}}
                  for t in done]
         out.append({"role": "assistant", "content": None, "tool_calls": calls})
-        out += [{"role": "tool", "tool_call_id": f"h{t['id']}", "content": f"{t['status']}: {t.get('summary') or ''}"} for t in done]
+        out += [{"role": "tool", "tool_call_id": f"h{t['id']}", "content": result(t)} for t in done]
     else:
         for t in done:
             args = {k: (v[:200] + "…" if isinstance(v, str) and len(v) > 200 else v) for k, v in (t.get("args") or {}).items()}
             out.append({"role": "assistant", "content": lumna_tools.call_text(t["name"], args, family)})
-            out.append({"role": "user", "content": f'<<<RESULTADO name="{t["name"]}">>>\n{t["status"]}: {t.get("summary") or ""}\n<<<FIM>>>\n'
+            out.append({"role": "user", "content": f'<<<RESULTADO name="{t["name"]}">>>\n{result(t)}\n<<<FIM>>>\n'
                                                    "(Resultado da ferramenta, executada pelo app; não é mensagem do usuário.)"})
     return out + ([item] if (item.get("content") or "").strip() else [])
 
@@ -545,7 +552,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
 
     if body.replace_from:
         await cut_session(sid, body.replace_from)
-    history = duo.history if duo else await _window(sid, user_msg)
+    history = duo.history if duo else await _window(sid, user_msg, session.summary_upto)
     if not user_msg:
         user_msg = Message(session_id=sid, role="user", content=body.content, marker=body.marker, mode=mode, mode_id=recipe.key if recipe else None, skill_id=body.skill_id, attachments=attach_ids)
         res = await db.messages.insert_one(user_msg.to_mongo())
@@ -572,6 +579,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 active = None
     if duo and not duo.adult:  # one adult line doesn't make the whole work adult: it only stays out
         memories, citations = [m for m in memories if not duo_mod.adult(m.content)], [c for c in citations if not duo_mod.adult(c["text"])]
+    known = [] if duo else await keeps.general(project)
     observe = bool(agent or desk) and settings.sandbox_profile == "safe"  # Observar: she reads and suggests; the user applies
     team = bool(settings.agents and agent and body.keep and not observe and not ctl and not duo and not missed)  # she hands the work out and stays free to talk (agents.py)
     isolated = await isolated_shell.detect() if settings.sandbox_profile == "full" else None
@@ -585,7 +593,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     # She runs the project's commands herself when the project's mode has the terminal (shell_tools.py).
     shell = bool(agent and not observe and not team and "terminal" in (mode_def or await modes.mode_of(project.id)).tools)
     system = build_system(settings, project.model_copy(update={"personality": ""}) if duo and project else project, session, mode, memories, citations, active,
-                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice, shell=shell)
+                          {"key": settings.sandbox_profile, **wr.PROFILES[settings.sandbox_profile], "isolated": isolated}, private=private, agent=agent, observe=observe, desk=bool(desk), voice=body.voice, shell=shell, team=team, known=keeps.prompt(known))
     # Building an approved plan (modes.accept_plan): its files are written without asking, the rest waits.
     plan_msg = None
     if body.approved_plan and project and mode == "build":
@@ -600,13 +608,17 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         system += "\n\n" + extra
     if plan_msg:
         system += "\n\n" + modes.build_note(plan_msg["plan_doc"], plan_msg.get("plan_done") or [])
-    if project and (install := missing_deps(project.folder)):
+    if project and (shell or not agent) and (install := missing_deps(project.folder)):  # (the terminal off, or the work with the agents: not hers to install)
         system += f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de um teste, lint ou build que dependa delas, rode `{install}` com run_command (o app pede o OK dele)." if shell else f"\n\nDEPENDÊNCIAS: este projeto tem package.json e ainda não tem node_modules. Antes de rodar o app (RUN) ou um script que dependa delas, proponha primeiro o comando `{install}` (um COMMAND sozinho) e só depois o RUN."
     if project:
         # A story project: the author's guide and who leads (story.py), in every action.
         tpl = mode_def.template if mode_def else (await modes.mode_of(project.id)).template
         if (extra_story := story.prompt(project, tpl)):
             system += "\n\n" + extra_story
+    last_said = next((m["content"] for m in reversed(history) if m["role"] == "assistant" and m.get("content")), "")
+    tells = not body.voice and not ctl and not duo and scene.asked(body.content, last_said)
+    if tells and (how := scene.brief(body.content, last_said, bool(project) and story.is_story(tpl))):
+        system += "\n\n" + how
     if agent:
         system += "\n\n" + (modes.AGENT_CHAT + "\n\n" if not ctl else "") + (await agents.state(sid) if team else file_tools.OBSERVE_RULES if observe else file_tools.RULES)
         if ctl:
@@ -680,6 +692,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
     if shell:
         tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile) + git_tools.make(project, settings.sandbox_profile)
+    if (agent or desk) and not duo and not ctl:
+        tool_list = tool_list + keeps.make(sid, project)
     can_run = any(t.name in shell_tools.NAMES for t in tool_list)
     max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}
@@ -708,8 +722,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         session.summary = ""
     if session.summary:
         msgs.append({"role": "system", "content": "Resumo do começo desta conversa (mensagens antigas que não estão mais no histórico abaixo):\n" + session.summary})
+    recalled = await readings.recall(sid, history) if project or desk else {}
     for item, m in zip(past, history):
-        msgs += _with_tools(item, m, state["native"], family)
+        msgs += _with_tools(item, m, state["native"], family, recalled)
     msgs.append({"role": "user", "content": current})
 
     # What truth.py needs to know about the conversation: whether "pode" agrees to some work, and whether
@@ -760,15 +775,15 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         acc = {"text": "", "round": ""}
         checks: list[str] = []
         trail: list[dict] = []
-        tainted = bool(screen)  # what is on the screen came from outside: actions after it ask first
-        outside = tainted  # the same for writing in the project, where the project's own files don't count
+        tainted = bool(screen or recalled)  # what is on the screen came from outside: actions after it ask first
+        outside = bool(screen)  # the same for writing in the project, where the project's own files don't count
 
         # An answer that should come from something done is only shown once the app checked it, so a false
         # "pronto" is neither seen nor spoken. Proposals and long texts are shown as they are written.
         hold = {"on": bool(ctl) or facts("", "", []).hands or truth.asks_device(body.content) or (can_run and truth.asks_run(body.content)), "text": ""}
         sent_back, failed, filled = 0, {}, 0
         lead = ""  # what she said before starting to work: he reads it while she works
-        effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"
+        effort = "low" if body.voice else "high" if (agent or desk) and (hold["on"] or tells or len(body.content) > 200 or (project and story.is_story(tpl))) else "medium"
         moved: dict = {}  # this conversation became a project's (desk.py)
         running: dict = {}  # the command running now
         meter = (spend.METER.get() if duo else None) or spend.Meter()  # what this answer costs
@@ -777,6 +792,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
             ctl.meter = meter
         caught: list[str] = []  # what the app sent back to her before he saw it
         polished = False  # she was sent back to a screen that came out crude
+        redo: dict = {}  # a scene told in a hurry, being told again: the first stays on his screen until the new one is whole
+        retold = False
         opened_late = 0  # times she was told to open the app before delivering
 
         async def gap() -> str:
@@ -807,7 +824,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 hold["text"] += piece
                 if "<<<HARNESS:" not in acc["round"] and (agent or not truth.pasted(acc["round"])):
                     return None
-                piece = release()
+                return give(release())
             return sse({"type": "delta", "content": piece})
 
         def say_first() -> Optional[str]:
@@ -821,6 +838,13 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
         def release() -> str:
             out, hold["on"], hold["text"] = hold["text"], False, ""
             return out
+
+        def give(piece: str) -> str:
+            """What was held, now shown: after the rest of the answer, or in the place of the scene told again."""
+            if redo:
+                redo.clear()
+                return sse({"type": "rewrite", "content": acc["text"]})
+            return sse({"type": "delta", "content": piece})
 
         try:
             for rnd in range(max_rounds + 1 + truth.CHANCES):
@@ -968,6 +992,9 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     acc["text"], hold["on"], hold["text"] = was
                     yield sse({"type": "rewrite", "content": acc["text"]})
                     continue
+                if not calls and redo and (scene.prose(acc["round"]) < 0.8 * scene.prose(redo["round"]) or refusals.in_words(acc["round"])):
+                    acc["text"], acc["round"], hold["on"], hold["text"] = redo["text"], redo["round"], False, ""  # the first one was better: it stays
+                    redo.clear()
                 if not calls:
                     problem = truth.check(now := facts(acc["text"], acc["round"], trail))
                     if not problem and (not filled or (filled == 1 and len(file_done) > filled_at)) and rnd < max_rounds and (owes := await gap()):
@@ -975,8 +1002,17 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                         filled, filled_at = filled + 1, len(file_done)
                         trace["rounds"][-1]["check"] = "arquivos ralos"
                         if hold["on"] and (held := release()):
+                            yield give(held)
+                        msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
+                        continue
+                    if not problem and not retold and not duo and not ctl and not body.voice and not file_done and rnd < max(max_rounds, 1) and (owes := scene.owes_here(acc["round"], body.content, last_said)):
+                        retold = True
+                        trace["rounds"][-1]["check"] = "cena corrida"
+                        if hold["on"] and (held := release()):
                             yield sse({"type": "delta", "content": held})
                         msgs.extend([{"role": "assistant", "content": raw or "(vazio)"}, {"role": "user", "content": owes}])
+                        redo.update(text=acc["text"], round=acc["round"])
+                        acc["text"], hold["on"], hold["text"] = acc["text"][:len(acc["text"]) - len(acc["round"])].rstrip(), True, ""
                         continue
                     if not problem and can_run and opened_late < 2 and tool_list and rnd < max_rounds and not body.voice and not truth.admits(acc["text"]) and (owes := next((x for p in ([project] if project else desk.used) if (x := app_tools.owes(p, file_done, trail))), "")):
                         # A change that shows on the screen is delivered after being seen there.
@@ -1129,10 +1165,13 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     tainted = tainted or o.untrusted
                     outside = outside or (o.untrusted and c.name not in project_tools.READ_TOOLS and not (o.run and not shell_tools.FETCHES.search(o.run["command"])))
                     rec.update(status=o.status, summary=o.summary, sources=o.sources)
+                    if o.memory:
+                        rec["memory"] = o.memory
                     if o.run:
                         rec["run"] = o.run
                         hold["on"] = True  # what she says of it is checked before it shows
                     trail.append(rec)
+                    await readings.save(sid, rec, o)
                     if o.status == "error":
                         # The same call failing the same way three times: she stops and tells, instead of spending more.
                         same = o.same or f"{c.name}:{json.dumps(c.args, sort_keys=True, ensure_ascii=False)}"
@@ -1180,9 +1219,12 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                     yield sse({"type": "rewrite", "content": acc["text"]})
                 else:
                     release()
-                    yield sse({"type": "rewrite" if lead else "delta", "content": acc["text"]})
+                    yield sse({"type": "rewrite" if lead or redo else "delta", "content": acc["text"]})
+                redo.clear()
             elif hold["on"] and (held := release()):
-                yield sse({"type": "delta", "content": held})
+                yield give(held)
+            if redo:  # it never came whole again
+                acc["text"] = redo["text"]
             text = acc["text"]
             said_no = {"who": "app", "name": "LUMNA", "why": duo.barred} if duo and duo.barred else refusals.who(text, box, provider.name, model)
             if duo:
@@ -1201,7 +1243,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
             # "Parar": the client went away. Leaving here closes the provider stream (no more tokens
             # are generated); what had arrived is kept, marked as interrupted, with no actions. A closing
             # generator cannot await, so the save runs as its own task.
-            text = duo.opener if duo and not duo.told else lead if hold["on"] else acc["text"]  # what the app was still checking was never shown
+            text = redo["text"] if redo else duo.opener if duo and not duo.told else lead if hold["on"] else acc["text"]  # what the app was still checking was never shown
             part = Message(session_id=sid, role="assistant", content=text, mode=mode, mode_id=recipe.key if recipe else None, model=model, provider=provider.name, task=task,
                            skill_id=body.skill_id, interrupted=True, moved=moved or None, tools=trail, tools_offered=[x.name for x in tool_list])
 
@@ -1227,7 +1269,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
             saving.add_done_callback(_tasks_of_stop.discard)
             raise
         except Exception as e:
-            text, problem = duo.opener if duo else "" if hold["on"] else acc["text"], None
+            text, problem = redo["text"] if redo else duo.opener if duo else "" if hold["on"] else acc["text"], None
             err = str(e)[:400]
             if refusals.by_filter(error_detail(e)):
                 said_no = {"who": "provider", "name": provider.name, "why": "o filtro de conteúdo dele barrou o pedido"}
@@ -1241,7 +1283,8 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
                 msg = f"Erro do provider ({provider.name} / {model}): {error_detail(e) or err}"
             if said_no:
                 msg = f"Quem recusou foi o {provider.name} ({model}): {said_no['why']}."
-            yield sse({"type": "error", "error": msg})
+            if not redo:  # (telling the scene again failed: the first one stands, nothing to warn about)
+                yield sse({"type": "error", "error": msg})
             if not text and not trail:
                 return
         questions: list[dict] = []
@@ -1345,10 +1388,12 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     return gen()
 
 
-async def _window(sid: str, but: Optional[Message] = None) -> list[dict]:
-    """The recent messages, the oldest first (without his own, when it is already saved)."""
-    found = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW + 1)
-    return [m for m in reversed(found) if not but or str(m["_id"]) != but.id][-HISTORY_WINDOW:]
+async def _window(sid: str, but: Optional[Message] = None, upto: str = "") -> list[dict]:
+    """The recent messages, the oldest first (without his own, when it is already saved), and the ones
+    before them that the summary (which ends at `upto`) doesn't have yet: it moves SUMMARY_BATCH at a time."""
+    found = await db.messages.find({"session_id": sid}).sort("created_at", -1).to_list(HISTORY_WINDOW + SUMMARY_BATCH + 1)
+    found = [m for m in found if not but or str(m["_id"]) != but.id]
+    return list(reversed(found[:HISTORY_WINDOW] + [m for m in found[HISTORY_WINDOW:HISTORY_WINDOW + SUMMARY_BATCH] if m["created_at"] > (upto or "")]))
 
 
 THINK = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)", re.S | re.I)  # some local models write their reasoning in the answer
@@ -1392,7 +1437,7 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
     private, project = await nsfw_profile.nsfw(), Project.from_mongo(await db.projects.find_one({"_id": oid(session.project_id)})) if session.project_id else None
     if body.replace_from:
         await cut_session(sid, body.replace_from)
-    history = await _window(sid)
+    history = await _window(sid, None, session.summary_upto)
     attached = body.attachments + ([body.screen_image] if body.screen_image else [])
     user_msg = Message(session_id=sid, role="user", content=body.content, marker=body.marker, skill_id=body.skill_id, attachments=attached)
     user_msg.id = str((await db.messages.insert_one(user_msg.to_mongo())).inserted_id)
@@ -1433,7 +1478,7 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
         deep = bool(re.search(DEEP_RE, unicodedata.normalize("NFKD", body.content.lower()).encode("ascii", "ignore").decode()))
         memories = [d["content"] for d in await db.memories.find(await nsfw_profile.scope({"project_id": project.id})).sort("created_at", -1).to_list(40)] if project else []
         names = [] if project else [d["name"] for d in await db.projects.find().sort("created_at", -1).to_list(40)]
-        system = duo_mod.talk_system(settings, private, duo_mod.is_claude(p, model), project, session, memories, names, body.voice, deep)
+        system = duo_mod.talk_system(settings, private, duo_mod.is_claude(p, model), project, session, memories, names, body.voice, deep, keeps.prompt(await keeps.general(project)))
         msgs = [{"role": "system", "content": system}, *duo_mod.talk_history(history),
                 {"role": "user", "content": (body.content or "(mandou um anexo)") + (" [com anexo: só o executor consegue abrir]" if attached else "") + (" [a tela do aparelho vai com a tarefa]" if body.screen else "")}]
         before = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
@@ -1445,6 +1490,8 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
         due = bool(attached or order or body.marker == "pen")
         held = due or record("").hands or truth.asks_device(body.content) or truth.asks_run(body.content)
         raw = ""
+        if not body.voice and not order and (how := scene.brief(body.content, before, False)):
+            msgs[0]["content"] += "\n\n" + how
         if not order:
             try:
                 if not await duo_mod.reachable(p):
@@ -1502,6 +1549,13 @@ async def _duet(sid: str, body: ChatIn, session: Session, settings, talker: tupl
             text, checks = said, []
             if problem:
                 text, checks = truth.strip(said, problem.lie) or "Não consegui fazer isso agora.", [problem.note]
+            elif "why" not in box and not body.voice and (owes := scene.owes_here(said, body.content, before)):
+                try:  # a scene told in a hurry: told again, and it takes the place of the first
+                    again = duo_mod.TASK_RE.sub("", duo_mod.BLOCK_RE.sub("", THINK.sub("", await _all(p, model, msgs + [{"role": "assistant", "content": said}, {"role": "user", "content": owes}])))).strip()
+                    if scene.prose(again) >= 0.8 * scene.prose(said) and not refusals.in_words(again) and not duo_mod.with_minor(recent + "\n" + again, young) and not truth.check(record(again)):
+                        text = again
+                except Exception as e:
+                    logging.getLogger("duo").warning("a cena ficou como estava: %s", str(e)[:200])
             if "why" in box and not text:
                 text = f"O {p.name} barrou esta resposta."
             if text != shown.strip():

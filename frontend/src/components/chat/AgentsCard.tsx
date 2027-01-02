@@ -62,7 +62,7 @@ const Row = ({ a, reload }: { a: Agent; reload: () => void }) => {
 
 /** Shown while the newest job has something to follow or to take up again; finished, its reports are in the talk. */
 export const AgentsCard = ({ agents, reload }: { agents: Agent[]; reload: () => void }) => {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);  // closed until he opens it; a question of theirs shows anyway
   const [hidden, setHidden] = useState("");
   const live = agents.filter((a) => OPEN.has(a.status));
   const last = agents[agents.length - 1];

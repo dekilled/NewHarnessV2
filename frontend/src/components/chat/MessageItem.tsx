@@ -20,6 +20,7 @@ import { Ic } from "@/components/mobile/Ic";
 import { ReadFiles } from "./ReadFiles";
 import { AskTool } from "./AskCard";
 import { Seal } from "./Seal";
+import { KeptLine } from "./KeptLine";
 import { askedFor } from "./ToolTrail";
 import type { Action, BuildInfo, Message, ModeRecipe } from "@/lib/types";
 import { AuthImage } from "@/components/common/AuthImage";
@@ -463,6 +464,7 @@ const MessageItemView = ({ msg, actions, onAction, projectId, turn, onAnswer, se
       {plan?.quiet && !slim && <WorkBlock msg={msg} actions={plan?.fluid ? msgActions : []} />}
       <ArtifactCards msg={msg} name={plan?.nameOf ?? (() => undefined)} />
       {slim && !msg.streaming && <ReadFiles files={lastOf(msgActions)} />}
+      {(msg.tools ?? []).filter((t) => t.memory).map((t) => <KeptLine key={t.id} m={t.memory!} />)}
       {msg.apk && !msg.streaming && <ApkButton apk={msg.apk} />}
       {slim && liveIn && <button type="button" className="lm-bt g my-2" onClick={() => plan!.onGoLive!(liveIn)} data-testid="go-live"><Ic n="pasta" />Continuar no projeto {plan!.nameOf?.(liveIn)}</button>}
       {slim && (msg.tools ?? []).filter((t) => t.asked && t.status !== "confirm").map((t) => (

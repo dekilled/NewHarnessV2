@@ -233,6 +233,8 @@ def gap(folder: str, mode_template: str, said: str, before: list[str], wrote: li
     owed, poor, behind = [], [], []
     if is_story(mode_template):
         owed = scene.owes([(p, (old or {}).get(p, ""), text(p)) for p in wrote if p != GUIDE], said, bool(parse(read_guide(folder))["capitulo"].strip()))
+    elif (scenes := [p for p in wrote if p.lower().endswith((".md", ".txt")) and (scene.CHAPTER.search(p) or scene.asked(said, ""))]):
+        owed = scene.owes([(p, (old or {}).get(p, ""), text(p)) for p in scenes], said, False)  # a story kept in a project of another kind
     if told >= 25 and not again:
         poor = [(p, t) for p in notes if not scene.CHAPTER.search(p) and (t := thin(text(p)))]
         if is_story(mode_template) and wrote:
@@ -241,7 +243,7 @@ def gap(folder: str, mode_template: str, said: str, before: list[str], wrote: li
         # Everything in one go: each time back costs him a whole turn.
         parts = ["[Conferência do app; não é mensagem do usuário]"]
         if owed:
-            parts.append("A cena saiu apressada, e é o que mais incomoda ele nas histórias:\n" + "\n".join(f"- {x}" for x in owed[:6]) + "\n" + scene.HOW)
+            parts.append("A cena saiu apressada, e é o que mais incomoda ele nas histórias:\n" + "\n".join(f"- {x}" for x in owed[:6]) + "\n" + (scene.HOW if any("contada por alto" in x for x in owed) else scene.TALK))
         if poor:
             parts.append("Estes arquivos ficaram ralos, e ele já contou mais do que está neles:\n" + "\n".join(f"- {p}: {', '.join(t[:10])}" for p, t in poor[:5])
                          + "\nDesenvolva tudo o que a conversa já permite: parágrafos concretos em cada seção, com o que ele disse e o que isso implica. Deixe sem preencher só o "

@@ -144,6 +144,12 @@ def tells(w: list[str]) -> bool:
     return any(did(x) or x in FELT or x in TELLS for x in w)
 
 
+def asks_for(request: str) -> bool:
+    """An order, in so many words, and not only something he tells."""
+    w = words(request)
+    return _starts(w, ASK) or _is(w, ASK_WORD) or orders(w)
+
+
 def needs_hands(request: str) -> bool:
     """Can the request only be met by changing something in the project?"""
     w = words(request)
@@ -434,6 +440,8 @@ class Facts:
 
     @property
     def hands(self) -> bool:
+        if self.ok("remember") and not self.agreed and not asks_for(self.request):  # "prefiro tema escuro": he told her something, and she kept it
+            return False
         return self.project and not self.talks and (self.agreed or needs_hands(self.request) or (self.can_run and fixes_and_runs(self.request))) and not self.only_run and not self.device_done
 
     @property
@@ -576,7 +584,7 @@ def check(f: Facts) -> Optional[Problem]:
     if f.changed and not f.proposals and (bad := [(s, w) for s in told if (w := _unwritten(f, s))]):
         lies, names = {s for s, _ in bad}, "; ".join(w for _, w in bad[:3])
         return Problem("done", f"você contou que gravou {names}, e nesta resposta só mudou {', '.join(f.changed[:5])}", f"Não foi gravado nesta resposta: {names}.", lambda s: s in lies)
-    if KEEP_ASK.search(f.request) and not f.acted and not hands and not f.device_done and any(did(s) in KEPT or re.match(r"\W*(?:anotado|guardado|registrado)\b", s, re.I) for s in told):
+    if KEEP_ASK.search(f.request) and not f.acted and not f.ok("remember") and not hands and not f.device_done and any(did(s) in KEPT or re.match(r"\W*(?:anotado|guardado|registrado)\b", s, re.I) for s in told):
         return Problem("kept", "você contou que guardou algo, e nada foi guardado na memória", "Isso ficou só nesta conversa: nada foi guardado na memória.",
                        lambda s: did(s) in KEPT or bool(re.match(r"\W*(?:anotado|guardado|registrado)\b", s, re.I)))
     if asked_device and not hands and not f.device_done and not admits(f.reply) and any(did(s) or re.match(r"\W*(?:pronto|prontinho|feito)\b", s, re.I) for s in told):

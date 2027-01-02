@@ -31,6 +31,7 @@ Essa cobrança nasce junto com as primeiras ferramentas, na Fase 1. A tela bonit
 | Trazer do GitHub e trocar para um ramo que está lá | não faz | pede | sozinha (pedido do Eric, 01/01/2027) |
 | Descartar mudanças ou reescrever o histórico pelo Git | não faz | sempre pede, com aviso | sempre pede, com aviso |
 | Apagar, enviar pelo Git, criar repositório ou segredo, iniciar build, mexer fora do projeto | não faz | sempre pede | sempre pede |
+| Guardar na memória dela | sozinha, e mostra com botão de apagar | igual | igual (pede se entrou conteúdo de fora; nunca senha, chave ou documento) |
 
 O normal será a **Dupla**. Celular, lembretes, luzes e busca na web continuam como hoje.
 

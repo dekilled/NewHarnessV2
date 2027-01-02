@@ -49,6 +49,11 @@ BASE_DESK = BASE.replace(
 BASE_AGENT = BASE.replace(
     "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
     "- Arquivos do projeto: você os lê e grava direto com as ferramentas de arquivo (apagar pede confirmação ao usuário). Comandos de terminal: você os roda com run_command; o app pede a confirmação dele quando precisa.")
+BASE_TEAM = BASE.replace(
+    "- Arquivos e comandos de terminal dos projetos: você nunca os altera nem executa direto; você PROPÕE e o usuário APLICA após aprovação.",
+    "- Arquivos e comandos de terminal do projeto: você lê; quem muda e roda são os seus agentes (veja AGENTES, abaixo).")
+MODES["team"] = """MODO: CONVERSA E TRABALHO EM EQUIPE.
+Uma conversa só: você conversa, pensa junto com o usuário e, quando ele pede ou concorda, passa o trabalho aos seus agentes, na mesma resposta. Não existe outro modo para construir: tudo acontece aqui."""
 BASE_AGENT_FILES = BASE_AGENT.replace("você os roda com run_command; o app pede a confirmação dele quando precisa.", "não estão ligados neste projeto.")
 MODES["workspace"] = MODES["build"].replace("MODO: CONSTRUIR (geração & diffs).", "MODO: WORKSPACE (editor & sandbox). Foque no arquivo aberto quando houver.")
 
@@ -83,8 +88,8 @@ SCREEN_CONTEXT = """O QUE O USUÁRIO ESTÁ VENDO AGORA no celular dele ({url}). 
 PRIVATE_NOTE = """PERFIL PRIVADO: esta é uma conversa particular do usuário, um adulto, no perfil que ele mesmo configurou e protegeu com senha. A PERSONALIDADE e as DIRETRIZES DO USUÁRIO abaixo definem o que cabe nesta conversa: siga-as."""
 
 
-def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False, observe: bool = False, desk: bool = False, voice: bool = False, shell: bool = False) -> str:
-    parts = ([BASE, MODES["desk_observe"]] if observe else [BASE_DESK, MODES["desk"]]) if desk else [BASE, VOICE_CHAT] if voice and mode == "chat" and not agent else [BASE, MODES["observe"]] if observe else [BASE_AGENT if shell else BASE_AGENT_FILES, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
+def build_system(settings, project, session, mode: str, memories: list, citations: list, active_file: Optional[dict], profile: Optional[dict] = None, private: bool = False, agent: bool = False, observe: bool = False, desk: bool = False, voice: bool = False, shell: bool = False, team: bool = False, known: str = "") -> str:
+    parts = [BASE_TEAM, MODES["team"]] if team else ([BASE, MODES["desk_observe"]] if observe else [BASE_DESK, MODES["desk"]]) if desk else [BASE, VOICE_CHAT] if voice and mode == "chat" and not agent else [BASE, MODES["observe"]] if observe else [BASE_AGENT if shell else BASE_AGENT_FILES, MODES["agent"]] if agent else [BASE, MODES.get(mode, MODES["chat"])]
     if profile and mode in ("build", "workspace"):
         runs = "RUN é permitido." if profile["key"] != "safe" else "RUN NÃO é permitido (perfil Observar); não proponha RUN nem comandos de instalação."
         if profile.get("isolated"):
@@ -108,6 +113,8 @@ def build_system(settings, project, session, mode: str, memories: list, citation
             parts.append(f"DIRETRIZES DO PROJETO:\n{project.system_prompt}")
     if session and session.system_prompt:
         parts.append(f"DIRETRIZES DA SESSÃO:\n{session.system_prompt}")
+    if known:
+        parts.append(known)
     if memories:
         mem = "\n".join(f"- [{m.kind}] {m.content}" for m in memories)
         parts.append(f"MEMÓRIA DO PROJETO (confiável, definida pelo usuário):\n{mem}")

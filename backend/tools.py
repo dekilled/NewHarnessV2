@@ -10,10 +10,12 @@ Results go back to the model as untrusted content. A tool's permission is "auto"
 always ask once anything from outside (a web page, search results) entered the conversation.
 """
 import ast
+import asyncio
 import io
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Awaitable, Callable, Optional
@@ -47,6 +49,8 @@ class Outcome:
     untrusted: bool = False     # came from outside: later "act" tools need the user's OK
     status: str = "ok"          # ok | error | denied
     run: Optional[dict] = None  # a command's receipt (shell_tools.py): what it proves, how it ended, its output
+    file: Optional[tuple] = None  # (folder, path, hash) of the file read, to know later whether it changed (readings.py)
+    memory: Optional[dict] = None  # what she kept about him, shown with a button to delete it (memories.py)
     image: str = ""             # a picture for her to look at, as a data URL (only where the model sees it in a tool's result)
     same: str = ""              # how it failed, when the arguments alone don't tell ("the same error three times")
 
@@ -175,7 +179,11 @@ async def web_search(args: dict) -> Outcome:
 
 # ---------- web_fetch ----------
 MAX_BYTES = 2_000_000
+MAX_PDF = 15_000_000
 MAX_TEXT = 20_000
+MAX_PAGES = 400
+PAGE_KEPT = 900  # seconds a page stays at hand, so the next part doesn't download it again
+_pages: dict[str, tuple[float, str, str, str]] = {}  # url -> (when, final url, title, text)
 SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "iframe", "nav", "footer", "form", "button", "select"}
 BLOCK_TAGS = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "main", "header", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "dd", "dt"}
 
@@ -233,12 +241,13 @@ async def _download(url: str) -> tuple[str, str, bytes]:
                     url = urljoin(url, r.headers["location"])
                     continue
                 r.raise_for_status()
-                body = bytearray()
+                body, kind = bytearray(), r.headers.get("content-type", "")
+                limit = MAX_PDF if "pdf" in kind or url.lower().endswith(".pdf") else MAX_BYTES
                 async for chunk in r.aiter_bytes():
                     body += chunk
-                    if len(body) > MAX_BYTES:
+                    if len(body) > limit:
                         break
-                return str(r.url), r.headers.get("content-type", ""), bytes(body[:MAX_BYTES])
+                return str(r.url), kind, bytes(body[:limit])
     raise HTTPException(400, "Redirecionamentos demais")
 
 
@@ -246,14 +255,85 @@ def _page_text(ctype: str, body: bytes) -> tuple[str, str]:
     if "pdf" in ctype or body[:5] == b"%PDF-":
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(body))
-        return "", "\n\n".join((pg.extract_text() or "") for pg in reader.pages[:40])
+        return "", "\n\n".join((pg.extract_text() or "") for pg in reader.pages[:MAX_PAGES])
     charset = re.search(r"charset=([\w-]+)", ctype)
     text = body.decode(charset.group(1) if charset else "utf-8", errors="replace")
     if "html" in ctype or re.match(r"\s*<(!doctype|html)", text[:200], re.I):
         p = _TextParser()
         p.feed(text)
-        return _clean(p.title), p.text()
+        whole, main = p.text(), ""
+        if (m := re.search(r"<main\b.*</main>", text, re.S | re.I)):  # the page itself, without the menus and warnings around it
+            inner = _TextParser()
+            inner.feed(m.group(0))
+            main = inner.text()
+        return _clean(p.title), main if len(main) > 400 or len(main) * 2 > len(whole) else whole
     return "", text
+
+
+# ---------- GitHub: the file itself and the list of a folder, not the site around them ----------
+GITHUB = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)(?:/(blob|raw|tree)/([^?#]+))?/?(?:[?#].*)?$", re.I)
+NOT_REPOS = {"orgs", "settings", "topics", "search", "marketplace", "sponsors", "features", "about", "login", "users"}
+
+
+def _github_tree(page: str) -> tuple[str, list[dict]]:
+    """(branch, files) the page of a repository or folder carries inside it."""
+    for m in re.finditer(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S):
+        if '"items"' not in m[1]:
+            continue
+        try:
+            payload = json.loads(m[1]).get("payload") or {}
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        for route in [payload, *[v for v in payload.values() if isinstance(v, dict)]]:
+            items = (route.get("tree") or {}).get("items") if isinstance(route.get("tree"), dict) else None
+            if items and all(isinstance(x, dict) and "path" in x for x in items):
+                return str((route.get("refInfo") or {}).get("name") or ""), items
+    return "", []
+
+
+async def _github(url: str) -> Optional[tuple[str, str, str]]:
+    """(final url, title, text), or None when it isn't a file or folder there (or the page changed shape)."""
+    m = GITHUB.match(url)
+    if not m or m[1].lower() in NOT_REPOS:
+        return None
+    owner, repo, kind, rest = m.groups()
+    raw = f"https://raw.githubusercontent.com/{owner}/{repo}"
+    if kind in ("blob", "raw"):
+        _, ctype, body = await _download(f"{raw}/{rest}")
+        if b"\0" in body[:4000] and body[:5] != b"%PDF-":
+            return url, rest.rsplit("/", 1)[-1], "(arquivo que não é texto)"
+        return url, rest.rsplit("/", 1)[-1], _page_text("application/pdf" if body[:5] == b"%PDF-" else "text/plain", body)[1]
+    _, _, body = await _download(url)
+    branch, items = _github_tree(body.decode("utf-8", errors="replace"))
+    if not items:
+        return None
+    lines = [f"- {x['path']}{'/' if x.get('contentType') == 'directory' else ''}" for x in items]
+    text = (f"Repositório {owner}/{repo}, ramo {branch}{', pasta ' + rest.split(branch + '/', 1)[-1] if kind and branch + '/' in rest else ''}. Arquivos:\n" + "\n".join(lines)
+            + f"\n\nPara ler um deles: https://github.com/{owner}/{repo}/blob/{branch}/<caminho>; uma pasta: o mesmo com tree no lugar de blob.")
+    if not kind and (readme := next((x["path"] for x in items if x["path"].lower() in ("readme.md", "readme", "readme.txt", "readme.rst")), "")):
+        try:
+            text += f"\n\n{readme}:\n" + (await _download(f"{raw}/{branch}/{readme}"))[2].decode("utf-8", errors="replace")
+        except Exception:  # the list is already worth it
+            pass
+    return url, f"{owner}/{repo}", text
+
+
+async def _page(url: str) -> tuple[str, str, str]:
+    """(final url, title, whole text), read once for all its parts."""
+    now = time.monotonic()
+    for k in [k for k, v in _pages.items() if now - v[0] > PAGE_KEPT]:
+        del _pages[k]
+    if (kept := _pages.get(url)):
+        return kept[1:]
+    got = await _github(url)
+    if not got:
+        final, ctype, body = await _download(url)
+        title, text = await asyncio.to_thread(_page_text, ctype, body)
+        got = final, title, text
+    while len(_pages) >= 6:
+        del _pages[min(_pages, key=lambda k: _pages[k][0])]
+    _pages[url] = (now, *got)
+    return got
 
 
 async def web_fetch(args: dict) -> Outcome:
@@ -261,8 +341,7 @@ async def web_fetch(args: dict) -> Outcome:
     if not re.match(r"https?://", url):
         return Outcome("Erro: informe uma URL http(s) completa em 'url'.", "URL inválida", status="error")
     try:
-        final, ctype, body = await _download(url)
-        title, text = _page_text(ctype, body)
+        final, title, text = await _page(url)
     except HTTPException as e:
         return Outcome(f"Erro: {e.detail}", f"Não abriu {urlparse(url).hostname}: {e.detail}", status="error")
     except httpx.HTTPStatusError as e:
@@ -270,11 +349,18 @@ async def web_fetch(args: dict) -> Outcome:
     except Exception as e:  # network errors, broken PDFs, ...
         return Outcome(f"Erro ao abrir a página: {e.__class__.__name__}.", f"Não abriu {urlparse(url).hostname}", status="error")
     host = urlparse(final).hostname or final
-    cut = text[:MAX_TEXT]
-    note = f"\n\n[... página cortada: {len(text) - len(cut)} caracteres não incluídos]" if len(cut) < len(text) else ""
+    try:
+        start = max(0, int(args.get("inicio") or 0))
+    except (TypeError, ValueError):
+        start = 0
+    if start and start >= len(text):
+        return Outcome(f"Erro: a página tem {len(text)} caracteres; não há nada a partir de {start}.", f"{host}: acabou antes", status="error")
+    end = len(text) if len(text) - start <= MAX_TEXT else max(text.rfind("\n", start + MAX_TEXT // 2, start + MAX_TEXT) + 1, 0) or start + MAX_TEXT  # cut between lines
+    cut = text[start:end]
+    note = f"\n\n[Tem mais: isto vai até {end} de {len(text)} caracteres. Para continuar, chame web_fetch de novo com a mesma url e inicio={end}]" if end < len(text) else ""
     return Outcome(
         f"Página: {title or host}\nURL: {final}\n\n{cut or '(sem texto legível)'}{note}",
-        f"Leu {title or host}",
+        f"Leu {title or host}" + (f" · parte a partir de {start}" if start else ""),
         [{"title": title or host, "url": final}],
         untrusted=True,
     )
@@ -294,7 +380,8 @@ REGISTRY: dict[str, Tool] = {t.name: t for t in [
     Tool(
         "web_fetch", "Abrir e ler sites",
         "Abre uma página (ou PDF) e devolve o texto legível. Use para ler um link que o usuário passou ou um resultado da busca.",
-        {"type": "object", "properties": {"url": {"type": "string", "description": "URL completa (https://...)"}}, "required": ["url"]},
+        {"type": "object", "properties": {"url": {"type": "string", "description": "URL completa (https://...)"},
+                                           "inicio": {"type": "integer", "description": "Para continuar uma página grande: o número que o fim da parte anterior deu"}}, "required": ["url"]},
         web_fetch,
     ),
 ]}

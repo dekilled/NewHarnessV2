@@ -237,7 +237,7 @@ export const MobileShell = () => {
             {area === "reminders" && <RemindersHome />}
             {area === "more" && !sub && <More open={setSub} />}
             {sub === "skills" && <main className="flex-1 min-h-0 overflow-y-auto text-fg p-3 mobile-touch"><SkillsSection /></main>}
-            {sub && sub !== "skills" && !activeProject && <PickProject onPick={pickFor}>{sub === "terminal" && <div className="mb-5"><GitDepsPanel /></div>}</PickProject>}
+            {sub && sub !== "skills" && !activeProject && <PickProject onPick={pickFor}>{sub === "terminal" && <div className="mb-5"><GitDepsPanel /></div>}{sub === "memory" && <div className="mb-5 -mx-3 text-fg mobile-touch"><MemorySection /></div>}</PickProject>}
             {sub && sub !== "skills" && activeProject && (
               <main className="flex-1 min-h-0 overflow-y-auto text-fg">{sub === "terminal" ? <MobileTerminal /> : sub === "code" ? <MobileWorkspace /> : <div className="p-3 mobile-touch"><MemorySection /></div>}</main>
             )}

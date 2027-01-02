@@ -667,7 +667,7 @@ export const ChatView = ({ compact = false, slim = false, empty }: { compact?: b
           {!ask && !busy && waiting.length > 0 && <AskAction key={waiting[0].id} a={waiting[0]} project={activeProject ? undefined : projects.find((p) => p.id === waiting[0].project_id)?.name} onDone={(a) => { onAction(a); bumpActions(); }} />}
           <div ref={endRef} />
         </div>
-        {busy && <div className="lm-pill" data-testid="working-pill"><EmmaAvatar size={34} state={state} /><span className="t"><span data-testid="working-line">{label}</span>{more.files && !more.line && state !== "waiting" && <small>{more.files}</small>}{more.line && <code data-testid="running-line">{more.line}</code>}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
+        {busy && <div className="lm-pill" data-testid="working-pill"><span className="t"><span data-testid="working-line">{label}</span>{more.files && !more.line && state !== "waiting" && <small>{more.files}</small>}{more.line && <code data-testid="running-line">{more.line}</code>}</span><button onClick={stop} data-testid="chat-stop-btn">Parar</button></div>}
         {ask && <FluidAsk text={ask.it.question?.text || "Pra quê?"} options={ask.it.question?.options || []} onPick={answerAsk} onClose={() => setAsk(null)} />}
         {agentsCard}
         {composer}

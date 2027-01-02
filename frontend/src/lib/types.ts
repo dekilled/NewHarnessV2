@@ -19,6 +19,8 @@ export interface Project {
   embedded: boolean;
   mode?: string | null;
   allowed_commands?: string[];
+  /** "Não sai daqui": its memories don't go to other conversations (backend/memories.py). */
+  keep_here?: boolean;
   /** Who leads the story (backend/story.py); empty: the type's default (História: autor). */
   rein?: "" | "autor" | "parceria" | "livre";
 }
@@ -164,6 +166,8 @@ export interface ToolUse {
   line?: string; // a command running now: the last line it printed
   /** A command's receipt (backend shell_tools.py). */
   run?: { command: string; kinds: string[]; ok: boolean; exit: number | null; ms: number; changed: boolean; output: string };
+  /** Something she kept about him (backend memories.py); gone: he deleted it. */
+  memory?: { id: string; text: string; project: string; gone?: boolean };
   check?: boolean; // only confirm it can run now (the page runs it after the answer)
   /** He answered this call himself: what it showed him. */
   asked?: { shown: string; label: string };

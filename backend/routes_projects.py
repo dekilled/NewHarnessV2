@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 import agents
 import app_tools
 import artifacts
+import memories
 import preview_tap
 import processes as pm
 import shell_tools
@@ -38,6 +39,7 @@ class ProjectPatch(BaseModel):
     system_prompt: Optional[str] = None
     personality: Optional[str] = None
     mode: Optional[str] = None
+    keep_here: Optional[bool] = None  # memories.py
     rein: Optional[str] = Field(default=None, pattern=r"^(autor|parceria|livre|)$")  # story.py
 
 
@@ -197,9 +199,11 @@ async def patch_memory(mid: str, body: MemoryIn):
 
 @router.delete("/memories/{mid}")
 async def delete_memory(mid: str):
-    if not await nsfw_profile.visible(await db.memories.find_one({"_id": oid(mid)})):
+    doc = await db.memories.find_one({"_id": oid(mid)})
+    if not await nsfw_profile.visible(doc):
         raise HTTPException(404, "Memória não encontrada")
     await db.memories.delete_one({"_id": oid(mid)})
+    await memories.gone(doc)
     return {"ok": True}
 
 

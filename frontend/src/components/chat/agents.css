@@ -37,3 +37,14 @@
 .ag-by svg { width: 15px; height: 15px; color: #34d399; }
 .ag-by[data-status="failed"] svg { color: #f87171; }
 .ag-by b { font-weight: 600; color: var(--lm-ink); }
+/* What she kept about him (KeptLine). */
+.kept { display: flex; align-items: center; gap: 11px; margin: 10px 0 4px; padding: 7px 4px 7px 14px; border: 1px solid var(--lm-line); border-radius: 20px; background: var(--lm-card); color: var(--lm-ink); font-size: 14px; line-height: 1.35; max-width: 560px; }
+.kept > svg { width: 18px; height: 18px; flex: none; color: var(--lm-vio); }
+.kept span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kept small { display: block; font-size: 12.5px; color: var(--lm-mut); }
+.kept button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--lm-icon); }
+.kept button:hover { background: var(--lm-card2); }
+.kept button svg { width: 18px; height: 18px; }
+.kept[data-gone="true"] { opacity: .6; padding: 10px 14px; }
+.kept[data-gone="true"] span { text-decoration: line-through; }
+.kept[data-gone="true"] small { text-decoration: none; display: inline-block; width: 100%; }

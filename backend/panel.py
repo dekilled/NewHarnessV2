@@ -189,4 +189,4 @@ async def memories(project_id: Optional[str] = None):
     """What she keeps about him, from every project (or one), the newest first."""
     names = await _names()
     docs = await db.memories.find(await nsfw_profile.scope({"project_id": project_id} if project_id else {})).sort("created_at", -1).to_list(300)
-    return [{"id": str(d["_id"]), "content": d["content"], "kind": d.get("kind", "fact"), "project": names[d["project_id"]]["name"]} for d in docs if d.get("project_id") in names]
+    return [{"id": str(d["_id"]), "content": d["content"], "kind": d.get("kind", "fact"), "project": names[d["project_id"]]["name"] if d.get("project_id") else "Em todas as conversas"} for d in docs if not d.get("project_id") or d["project_id"] in names]

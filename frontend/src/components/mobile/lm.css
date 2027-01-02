@@ -83,7 +83,7 @@
 .lm-done span { min-width: 0; overflow-wrap: anywhere; }
 .lm-done svg { width: 18px; height: 18px; color: #34d399; }
 .lm-done.n svg { color: var(--lm-mut); }
-.lm-pill { display: flex; align-items: center; gap: 10px; margin: 0 14px 8px; background: var(--lm-pill); border: 1px solid var(--lm-pill-line); border-radius: 28px; padding: 5px 5px 5px 8px; font-size: 15px; animation: lm-up .25s; }
+.lm-pill { display: flex; align-items: center; gap: 10px; margin: 0 14px 8px; background: var(--lm-pill); border: 1px solid var(--lm-pill-line); border-radius: 28px; padding: 5px 5px 5px 18px; font-size: 15px; animation: lm-up .25s; }
 .lm-pill .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lm-pill button { background: var(--lm-pill-bt); border-radius: 22px; min-height: 44px; padding: 0 17px; font-weight: 600; }
 .lm-cp { margin: 0 12px 10px; background: var(--lm-box); border: 1px solid var(--lm-line2); border-radius: 27px; padding: 4px 5px; }

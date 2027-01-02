@@ -156,7 +156,7 @@ O QUE O EXECUTOR ESCREVEU:
 WORKER = """Você é o executor do trabalho no LUMNA. O pedido abaixo foi escrito por quem conversa com o usuário, e é ela quem vai contar a ele o resultado. Faça o trabalho pedido, completo. No fim, escreva o resultado em frases diretas: o que fez, em quais arquivos, o que viu ao testar, o que falhou ou faltou. Sem saudação. Se você não puder fazer algo, diga o motivo em uma frase."""
 
 
-def talk_system(settings, private: bool, claude: bool, project: Optional[Project], session, memories: list, projects: list[str], voice: bool, deep: bool) -> str:
+def talk_system(settings, private: bool, claude: bool, project: Optional[Project], session, memories: list, projects: list[str], voice: bool, deep: bool, known: str = "") -> str:
     """Who talks gets the Emma of the profile; a Claude gets the common one, as the +18 text is not for it."""
     open_one = private and not claude
     guide = settings.system_prompt if open_one else settings.system_prompt_sfw
@@ -172,6 +172,8 @@ def talk_system(settings, private: bool, claude: bool, project: Optional[Project
         parts.append("PROJETOS QUE ELE TEM: " + ", ".join(projects) + ".")
     if session.system_prompt:
         parts.append(f"DIRETRIZES DA SESSÃO:\n{session.system_prompt}")
+    if known:
+        parts.append(known)
     if memories:
         parts.append("O QUE VOCÊ LEMBRA DO PROJETO:\n" + "\n".join(f"- {m}" for m in memories))
     if session.summary:
