@@ -25,6 +25,7 @@ from typing import Callable, Optional
 
 from fastapi import HTTPException
 
+import git_shell
 import isolated_shell
 import terminal_log
 import workspace_runtime as wr
@@ -43,7 +44,7 @@ MAX_FILES, MAX_BYTES, MAX_CHANGED = 2000, 20_000_000, 50
 RULES = """COMANDOS: run_command roda um comando do projeto e devolve a saída e o código (0 = passou).
 - Quando o pedido é consertar, criar ou mudar código e o projeto tem teste, lint ou build, feche o ciclo na mesma resposta: mude, rode, leia o erro, conserte e rode de novo até passar. Não pare no primeiro erro nem peça licença a cada passo: quando um comando precisa do OK dele, o app pergunta sozinho.
 - Só diga que testou, que passou ou que funciona depois de o comando certo passar, e depois da última mudança. Lint não prova teste. Se não deu para rodar, diga isso e por quê.
-- Um comando por vez, sem | ; > &. Para rodar numa subpasta use "pasta". Servidor (npm run dev, http.server) não termina: para isso use run_app."""
+- Um comando por vez, sem | ; > &. Para rodar numa subpasta use "pasta". Git também roda aqui (fetch, switch, stash, merge, revert…); para commit, ramo, pull e push prefira as ferramentas git_*. Se um comando for recusado, a mensagem diz o caminho: siga por ele. Servidor (npm run dev, http.server) não termina: para isso use run_app."""
 
 # ---------- what a command proves ----------
 KINDS = {  # in the command, in the script's name or in what the script runs
@@ -57,7 +58,7 @@ NOTHING_RAN = re.compile(r"no tests? (?:found|ran|files? found|specified|to run)
 ALWAYS_OK = re.compile(r"\|\|\s*(?:true|:|exit 0|echo)|;\s*(?:true|exit 0)\s*$|--passWithNoTests")
 SERVER = re.compile(r"\bhttp\.server\b|\b(?:flask|django-admin|manage\.py)\s+run|\brunserver\b|\b(?:uvicorn|gunicorn|nodemon|live-server|http-server)\b|--watch\b|\bserve\b"
                     r"|\b(?:next|nuxt|astro|remix|craco|react-scripts)\s+(?:dev|start)\b|\bvite(?:\s+(?:dev|serve|preview)|\s*$|\s+--(?:host|port))|\bwebpack(?:-dev-server|\s+serve)\b")
-FETCHES = re.compile(r"^(?:curl|wget|http|git\s+(?:clone|fetch|pull|ls-remote|submodule))\b")
+FETCHES = re.compile(r"^(?:curl|wget|http|git\s+(?:clone|ls-remote|submodule))\b")  # (fetch and pull print names; what came is read as the project's files)
 MANAGERS = ("npm", "yarn", "pnpm", "bun")
 ERROR_LINE = re.compile(r"error|erro\b|fail|falh|exception|traceback|assert|expected|✕|✖|×|\bE\s{2,}|:\d+:\d+", re.I)
 GENERATED = re.compile(r"(?:^|/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|uv\.lock|Cargo\.lock|\.coverage|[^/]*\.(?:tsbuildinfo|log|pyc|snap\.new)|(?:coverage|out|target|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.turbo)/.*)$")
@@ -277,6 +278,21 @@ def _differences(folder: str, before: dict) -> list[tuple[str, Optional[str], Op
     return out + [(rel, old[2], None) for rel, old in before.items() if rel not in there]
 
 
+async def git_plan(folder: str, command: str, profile: str, sub: str = "") -> Optional[git_shell.Plan]:
+    """What a git command is, when the app's own Git runs it. None: it isn't git, the profile only reads, or the isolated shell takes it."""
+    if profile == "safe" or not git_shell.is_git(command):
+        return None
+    pl = git_shell.plan(command, wr.safe_path(folder, sub))
+    return None if pl.no and profile == "full" and await isolated_shell.detect() else pl
+
+
+async def run_any(p: Project, command: str, profile: str, sub: str = "", live=None) -> dict:
+    """A command of the project, git included."""
+    if (pl := await git_plan(p.folder, command, profile, sub)):
+        return wr.refused(pl.no) if pl.no else await git_shell.run(p, pl, sub)
+    return await wr.run_command(p.folder, command, profile, sub, live)
+
+
 TURN: dict[str, asyncio.Lock] = {}  # the command running in each project
 
 
@@ -297,6 +313,8 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return Outcome(f"Erro: {e.detail}.", str(e.detail), status="error")
         if (secret := _secret_args(cmd)):
             return Outcome(f"Erro: {secret} guarda chaves e senhas; o conteúdo não vai para o modelo.", f"Não rodou {cmd[:80]}: mexe em segredos", status="error")
+        if (pl := await git_plan(folder, cmd, profile, sub)):
+            return Outcome(f"Erro: {pl.no}.", f"Não rodou {cmd[:80]}: {pl.no[:120]}", status="error") if pl.no else (cmd, sub, box or "")
         if SERVER.search(f"{cmd}\n{script_of(here, cmd)[1]}") and not set(kinds_of(here, cmd)) & {"test", "lint", "types"}:
             return Outcome("Erro: isso é um servidor, que fica rodando e não termina. "
                            "Suba com run_app, que também abre a tela e conta o que quebrou; aqui rode teste, lint ou build.",
@@ -305,12 +323,28 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return Outcome(f"Erro: {reason}.", f"Não rodou {cmd[:80]}: {reason[:120]}", status="error")
         return cmd, sub, box or ""
 
+    async def git_gate(pl: git_shell.Plan, cmd: str, shown: str, inside: bool, outside: bool) -> Ask | None:
+        if pl.level == "look":
+            return None
+        if pl.level in ("send", "danger"):
+            return Ask(pl.why or "envia para o GitHub", danger=True, shown=shown)
+        if outside:
+            return Ask("conteúdo de fora entrou na conversa", shown=shown)
+        if pl.sub == "remote":
+            return Ask("muda para onde este projeto envia", shown=shown)
+        if pl.level == "bring" and profile != "full":
+            p = Project.from_mongo(await db.projects.find_one({"_id": oid(project.id)}))
+            return None if cmd in p.allowed_commands and not inside else Ask("traz mudanças do GitHub para o projeto", always=not inside, shown=shown)
+        return None
+
     async def gate(args: dict, outside: bool) -> Outcome | Ask | None:
         got = await prepare(args)
         if isinstance(got, Outcome):
             return got
         cmd, sub, _ = got
         shown = cmd + (f"   (em {sub})" if sub else "")
+        if (pl := await git_plan(folder, cmd, profile, sub)):
+            return await git_gate(pl, cmd, shown, bool(sub), outside)
         level, why = command_level(cmd)
         if level == "danger":
             return Ask(f"{why}", danger=True, shown=shown)
@@ -337,8 +371,10 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return
         cmd, sub, _ = got
         here = wr.safe_path(folder, sub)
+        if (pl := await git_plan(folder, cmd, profile, sub)) and pl.level != "bring":
+            return
         p = Project.from_mongo(await db.projects.find_one({"_id": oid(project.id)}))
-        if command_level(cmd)[0] == "danger" or re.search(r"\bgit\b.*\bpush\b|\bgh\b", cmd):
+        if not pl and (command_level(cmd)[0] == "danger" or re.search(r"\bgit\b.*\bpush\b|\bgh\b", cmd)):
             return
         if set(kinds_of(here, cmd)) & set(KINDS):
             p.checked_commands[check_key(folder, cmd, sub)] = signature(here, cmd)
@@ -362,6 +398,10 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             done.append({**a.out(), "generated": bool(GENERATED.search(rel))})
         return [x[0] for x in diff], True
 
+    async def _now() -> Project:
+        doc = await db.projects.find_one({"_id": oid(project.id)})
+        return Project.from_mongo(doc) if doc else project
+
     async def run_command(args: dict) -> Outcome:
         got = await prepare(args)
         if isinstance(got, Outcome) or command_level(got[0])[0] == "free":
@@ -375,8 +415,10 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             return got
         cmd, sub, _ = got
         here = wr.safe_path(folder, sub)
-        kinds = kinds_of(here, cmd)
-        free = command_level(cmd)[0] == "free"
+        pl = await git_plan(folder, cmd, profile, sub)
+        kinds = ["git"] if pl else kinds_of(here, cmd)
+        # Git takes back what is its own; only files it throws away are kept, for "desfaz isso".
+        free = not (pl.level == "danger" and pl.sub in ("restore", "checkout", "reset", "clean", "rm")) if pl else command_level(cmd)[0] == "free"
         tell = PROGRESS.get()
         last = {"at": 0.0}
 
@@ -388,7 +430,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
         began = time.monotonic()
         before = None if free else await asyncio.to_thread(_photo, folder)
         try:
-            res = await wr.run_command(folder, cmd, profile, sub, live)  # (live goes to his screen only)
+            res = await run_any(await _now(), cmd, profile, sub, live)  # (live goes to his screen only)
         except asyncio.CancelledError:
             if not free:
                 await keep_changes(before, began)
@@ -409,7 +451,7 @@ def make(project: Project, sid: str, done: list[dict], profile: str) -> list[Too
             note += f"\nO comando mudou {len(changed)} arquivo(s): {', '.join(changed[:10])}{'…' if len(changed) > 10 else ''}." + ("" if can_undo else " São muitos: isto não dá para desfazer pelo chat.")
         where = f" (em {sub})" if sub else ""
         shown = condense(text) or "(sem saída)"
-        run = {"command": cmd + where, "kinds": kinds, "ok": ok, "exit": res["exit_code"], "ms": res["duration_ms"], "changed": any(not GENERATED.search(x) for x in changed), "part": partial(cmd), "output": "\n".join(text.splitlines()[-40:])[-3000:]}
+        run = {"command": cmd + where, "kinds": kinds, "ok": ok, "exit": res["exit_code"], "ms": res["duration_ms"], "changed": bool(res.get("moved")) or any(not GENERATED.search(x) for x in changed), "part": partial(cmd), "output": "\n".join(text.splitlines()[-40:])[-3000:]}
         return Outcome(f"$ {cmd}{where}\n{end}, em {took}.{note}\n\n{shown}", f"Rodou {cmd}{where} · {'passou' if ok else 'passou do tempo' if res['reason'] else 'falhou'} · {took}",
                        untrusted=True, status="ok" if ok else "error", run=run, same="" if ok else f"{cmd}{where}:{_same(text)}")
 

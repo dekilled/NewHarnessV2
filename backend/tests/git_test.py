@@ -302,3 +302,163 @@ def test_his_own_push_waits_in_the_panel(client, make):
     after = panel("approvals")
     assert after["waiting"] == [] and after["done"][0]["action"]["id"] == a["id"] and panel("pulse")["waiting"] == []
     assert r["status"] == "executed" and "Primeira nota" in server(p["folder"], "log", "--oneline", "main"), r["result"]
+
+
+@pytest.fixture()
+def remote():
+    """A repository on GitHub with a main branch and another, ahead of it."""
+    name = f"app-{uuid.uuid4().hex[:6]}"
+    bare, src = f"{REPOS}/eric/{name}.git", f"{TMP}/src-{name}"
+    who = "git -c user.name=x -c user.email=x@x commit -q -m"
+    subprocess.run(f"mkdir -p {REPOS}/eric && git init -q --bare -b main {bare} && git -C {bare} config http.receivepack true && git init -q -b main {src} && cd {src} && echo velho > a.txt && git add . && {who} um"
+                   f" && git checkout -q -b claude/novo && echo novo > a.txt && echo b > b.txt && git add . && {who} dois && git push -q {bare} main claude/novo", shell=True, check=True)
+    return name
+
+
+def read(p, path="a.txt"):
+    return open(os.path.join(ROOT, p["folder"], path)).read().strip()
+
+
+def test_clones_the_branch_he_chose(client, remote):
+    b = client.get(f"{API}/github/branches", params={"repo": f"eric/{remote}"}).json()
+    assert b == {"branches": ["claude/novo", "main"], "default": "main"}
+    made = [client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}", "branch": x}).json() for x in ("", "claude/novo")]
+    assert [read(p) for p in made] == ["velho", "novo"] and made[1]["folder"] == f"{remote}-novo"  # side by side
+    assert client.get(f"{API}/projects/{made[1]['id']}/git/status").json()["branch"] == "claude/novo"
+    assert client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}", "branch": "nada"}).status_code == 400
+    assert client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}"}).status_code == 409
+    for p in made:
+        client.delete(f"{API}/projects/{p['id']}")
+
+
+def test_he_changes_branch_and_loses_nothing(client, remote):
+    p = client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}"}).json()
+    at = f"{API}/projects/{p['id']}/git"
+    subprocess.run(f"cd {TMP}/src-{remote} && git checkout -q -b claude/depois && echo depois > a.txt && git -c user.name=x -c user.email=x@x commit -qam tres && git push -q {REPOS}/eric/{remote}.git claude/depois", shell=True, check=True)
+    b = client.get(f"{at}/branches").json()
+    assert b["current"] == "main" and b["here"] == ["main"] and set(b["branches"]) == {"main", "claude/novo", "claude/depois"}
+    with open(os.path.join(ROOT, p["folder"], "a.txt"), "w") as f:
+        f.write("meu\n")
+    r = client.post(f"{at}/branch", json={"name": "claude/depois"})
+    assert r.status_code == 400 and "sem commit" in r.json()["detail"] and read(p) == "meu"
+    assert client.post(f"{at}/branch", json={"name": "claude/depois", "keep": True}).json() == {"branch": "claude/depois", "brought": True, "kept": 1}
+    assert read(p) == "depois"
+    assert client.post(f"{at}/pull").ok  # it follows the one on GitHub
+    assert client.post(f"{at}/branch", json={"name": "main"}).ok and read(p) == "meu"
+    assert client.post(f"{at}/branch", json={"name": "nao-existe"}).status_code == 400
+    client.delete(f"{API}/projects/{p['id']}")
+
+
+def test_she_brings_a_branch_and_a_repository(client, remote):
+    p = client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}"}).json()
+    sid = client.post(f"{API}/sessions", json={"project_id": p["id"], "mode": "chat"}).json()["id"]
+    _, asked, _ = ask(client, p, "lê o ramo novo", [("git_branch", {"ramos": True}), ("git_branch", {"nome": "claude/novo"}), "Deixei como estava."], sid, allow=False)
+    assert len(asked) == 1 and "claude/novo" in asked[0]["shown"] if "shown" in asked[0] else len(asked) == 1
+    assert read(p) == "velho"
+    m, _, _ = ask(client, p, "pode", [("git_branch", {"nome": "origin/claude/novo"}), ("read_file", {"caminho": "b.txt"}), "Estou no ramo claude/novo e li o b.txt."], sid)
+    assert read(p) == "novo" and not m["check"]
+    client.delete(f"{API}/projects/{p['id']}")
+    _, asked, evs, sid = work(client, None, "clona e lê", [("git_clone", {"repositorio": f"https://github.com/eric/{remote}.git", "ramo": "claude/novo"}), ("read_file", {"projeto": f"{remote}-novo", "caminho": "a.txt"}), "Clonei e li."])
+    assert len(asked) == 1 and "novo" in result()
+    made = next(x for x in client.get(f"{API}/projects").json() if x["folder"] == f"{remote}-novo")
+    client.delete(f"{API}/projects/{made['id']}")
+
+
+@pytest.mark.parametrize("cmd, level", [
+    ("git status", "look"), ("git log --oneline -5", "look"), ("git branch -a", "look"), ("git config user.name", "look"), ("git stash list", "look"), ("git clean -n", "look"),
+    ("git switch --track origin/claude/x", "local"), ("git switch -c novo", "local"), ("git checkout -b revisao FETCH_HEAD", "local"), ("git checkout main", "local"), ("git add .", "local"),
+    ("git commit -am 'antes & depois; push (ok) ../x'", "local"), ("git restore --staged a.txt", "local"), ("git reset HEAD a.txt", "local"), ("git stash", "local"), ("git merge --no-edit dev", "local"),
+    ("git config --local user.name Eric", "local"), ("git rm --cached a.txt", "local"),
+    ("git fetch origin claude/x", "bring"), ("git pull", "bring"), ("git fetch --prune", "bring"), ("git push", "send"), ("git push -u origin HEAD", "send"),
+    ("git push --force", "danger"), ("git push -f", "danger"), ("git push --forc", "danger"), ("git push origin +main", "danger"), ("git push origin :velho", "danger"), ("git push -d origin velho", "danger"),
+    ("git reset --hard", "danger"), ("git reset --har", "danger"), ("git reset HEAD~1", "danger"), ("git checkout -- a.txt", "danger"), ("git checkout .", "danger"), ("git checkout main a.txt", "danger"), ("git checkout '*.txt'", "danger"),
+    ("git restore a.txt", "danger"), ("git clean -fd", "danger"), ("git branch -D x", "danger"), ("git stash drop", "danger"), ("git rebase main", "danger"), ("git commit --amend --no-edit", "danger"), ("git pull --rebase", "danger"),
+    ("git -c alias.x=!sh x", ""), ("git -C /tmp status", ""), ("git --git-dir=/x status", ""), ("git fetch --upload-pack=/bin/sh origin", ""), ("git fetch --upl=sh origin", ""), ("git push --exec=sh", ""), ("git rebase -x 'sh a' main", ""),
+    ("git diff --output=/tmp/x", ""), ("git config core.sshCommand sh", ""), ("git config --global user.name x", ""), ("git config branch.main.remote https://mau.example/x", ""), ("git grep -Osh x", ""), ("git bisect run sh", ""),
+    ("git submodule update", ""), ("git clone https://github.com/a/b", ""), ("git add -p", ""), ("git rebase -i main", ""), ("git commit", ""), ("git add . && git push -f", ""), ("git status | sh", ""), ("git commit -m 'x", ""), ("git", ""),
+])
+def test_what_each_git_command_may_do(cmd, level):
+    import git_shell
+    p = git_shell.plan(cmd)
+    assert p.level == level and bool(p.no) is not bool(level), p
+
+
+def profile(s, name):
+    assert s.put(f"{API}/settings", json={"sandbox_profile": name}).ok
+
+
+@pytest.fixture()
+def cloned(client, remote):
+    p = client.post(f"{API}/github/clone", json={"full_name": f"eric/{remote}"}).json()
+    yield p
+    profile(client, "build")
+    client.delete(f"{API}/projects/{p['id']}")
+
+
+def test_his_terminal_has_the_whole_git(client, remote, cloned):
+    def go(cmd, **more):
+        return client.post(f"{API}/projects/{cloned['id']}/terminal", json={"command": cmd, **more}).json()
+    profile(client, "safe")
+    assert "Ajustes → Sandbox" in go("git fetch")["reason"]
+    profile(client, "build")
+    assert go("git fetch origin claude/novo")["ok"] and go("git switch --track origin/claude/novo")["ok"] and read(cloned) == "novo"
+    with open(os.path.join(ROOT, cloned["folder"], "a.txt"), "w") as f:
+        f.write("meu\n")
+    r = go("git switch main")
+    assert not r["ok"] and "O que fazer: Há mudanças sem commit" in r["stderr"] and read(cloned) == "meu"
+    r = go("git checkout a.txt")
+    assert r["confirm"]["danger"] and read(cloned) == "meu"  # nothing ran yet
+    assert go("git commit -am 'antes & depois'")["ok"]
+    assert go("git push") ["confirm"]["danger"] is False and "antes" not in server(remote, "log", "--format=%s", "claude/novo")
+    r = go("git push", ok=True)
+    assert r["ok"] and "antes & depois" in server(remote, "log", "--format=%s", "claude/novo"), r
+    assert go("git log --format=%an -1")["stdout"].strip() == "Eric"
+    with open(os.path.join(ROOT, cloned["folder"], ".env"), "w") as f:
+        f.write("K=1\n")
+    r = go("git add -A")
+    assert r["denied"] and ".gitignore" in r["reason"]
+    assert go("git add ../outro")["denied"] and "um comando por vez" in go("git add a.txt && git push")["reason"]
+    assert go("git fetch", ok=False)["ok"]
+
+
+def test_the_token_only_goes_to_github(client, cloned):
+    base = os.path.join(ROOT, cloned["folder"])
+    go = lambda cmd: client.post(f"{API}/projects/{cloned['id']}/terminal", json={"command": cmd, "ok": True}).json()  # noqa: E731
+    got = []
+
+    class Bad(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            got.append(self.headers.get("Authorization"))
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="x"')
+            self.end_headers()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Bad)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    bad = f"http://127.0.0.1:{srv.server_port}/eric/x.git"
+    assert not go(f"git fetch {bad}")["ok"] and not go(f"git push {bad} HEAD")["ok"]
+    subprocess.run(["git", "config", "branch.main.remote", bad], cwd=base, check=True)
+    assert not go("git pull")["ok"]
+    subprocess.run(["git", "config", "branch.main.remote", "origin"], cwd=base, check=True)
+    assert go(f"git remote add mau {bad}")["ok"] and not go("git fetch mau")["ok"]
+    assert got and not any(got)
+    srv.shutdown()
+
+
+def test_emma_has_the_whole_git(client, remote, cloned):
+    run = lambda c: ("run_command", {"comando": c})  # noqa: E731
+    sid = client.post(f"{API}/sessions", json={"project_id": cloned["id"], "mode": "chat"}).json()["id"]
+    profile(client, "full")
+    m, asked, _ = ask(client, cloned, "vai pro ramo novo", [run("git fetch origin"), run("git switch claude/novo"), "Troquei para o ramo claude/novo."], sid)
+    assert not asked and read(cloned) == "novo" and not m["check"]
+    m, asked, _ = ask(client, cloned, "ajusta e sobe", [("edit_file", {"caminho": "a.txt", "trecho": "novo", "novo": "ajustado"}), run("git commit -am 'antes do push'"), "Fiz o commit. Fiz o push.", "Fiz o commit; não enviei ao GitHub."], sid)
+    assert not asked and m["proofs"]["caught"]  # a message that says "push" proves no push
+    m, asked, _ = ask(client, cloned, "sobe", [run("git push"), "Você não permitiu, então não enviei."], sid, allow=False)
+    assert len(asked) == 1 and "ajust" not in server(remote, "show", "claude/novo:a.txt")
+    m, asked, _ = ask(client, cloned, "descarta", [("edit_file", {"caminho": "a.txt", "trecho": "ajustado", "novo": "solto"}), run("git restore a.txt"), "Descartei a mudança."], sid)
+    assert len(asked) == 1 and read(cloned) == "ajustado"
+    profile(client, "build")
+    _, asked, _ = ask(client, cloned, "atualiza", [run("git fetch origin"), run("git stash list"), run("git switch main"), "Pronto."], sid)
+    assert len(asked) == 1 and read(cloned) == "velho"  # in Dupla, only what comes from GitHub asks

@@ -651,7 +651,9 @@ def _ran(f: Facts, told: list[str], tested: Callable[[str], bool], explains: boo
 
 
 def _git_run(f: Facts, name: str) -> Optional[dict]:
-    return next((t for t in reversed(f.tools) if t.get("run") and t["run"]["ok"] and re.search(rf"\bgit(?:hub)?\b.*?\b{name}\b", t["run"]["command"])), None)
+    word = r"(?:checkout|switch|branch\s+[A-Za-z])" if name == "checkout" else name
+    # (What is between quotes is a message: "git commit -m 'antes do push'" is no push.)
+    return next((t for t in reversed(f.tools) if t.get("run") and t["run"]["ok"] and re.search(rf"\bgit(?:hub)?\b.*?\b{word}", re.sub(r"([\"']).*?\1", "", t["run"]["command"]) + " ")), None)
 
 
 def _git(f: Facts, s: str, what: re.Pattern, name: str) -> bool:

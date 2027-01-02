@@ -17,19 +17,19 @@ import time
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 import app_update
 import shell_tools
 import workspace_runtime as wr
 from core import Project, audit, db, dec, enc, in_background, now_iso, oid
-from github import GH, REPO_RE, _cfg, _token, run_git
+from github import GH, HOST, REPO_RE, _cfg, _repo_project, _token, branches_of, run_git
 from project_tools import is_secret
+from rag import index_project
 from tools import Ask, Outcome, Tool
 
 NAMES = ("git_commit", "git_branch", "git_pull", "git_push", "github_repo", "github_secret", "github_build")
-HOST = os.environ.get("LUMNA_GH_HOST", "https://github.com")  # overridable for the tests only
 POLL = float(os.environ.get("LUMNA_CI_POLL", "10"))
 APPEAR, LONGEST = 6 * POLL, 180 * POLL  # a build takes a moment to show up; half an hour is enough for any
 HEAVY = re.compile(r"(?:^|/)(?:node_modules|\.venv|venv|__pycache__|\.gradle|\.cache)(?:/|$)")
@@ -39,7 +39,7 @@ PERMISSIONS = {"contents": "Contents (read and write)", "administration": "Admin
                "workflows": "Workflows (read and write)", "actions": "Actions (read and write)", "metadata": "Metadata (read)"}
 CONNECT = "O GitHub não está conectado, ou o token não serve: ele resolve em Configurações → GitHub, com o link que já abre o token certo."
 
-RULES = """GIT E GITHUB: git_status e git_diff olham; git_commit guarda um ponto; git_branch cria ou troca de ramo; git_push envia; git_pull traz; github_repo cria um repositório privado (ou liga um que já existe); github_secret cria um segredo do repositório; github_build acompanha o build do GitHub Actions até o fim e devolve o erro ou o APK.
+RULES = """GIT E GITHUB: git_status e git_diff olham; git_commit guarda um ponto; git_branch cria ou troca de ramo, e traz do GitHub um que ainda não está aqui (ramos mostra quais existem lá); git_push envia; git_pull traz; github_repo cria um repositório privado (ou liga um que já existe); github_secret cria um segredo do repositório; github_build acompanha o build do GitHub Actions até o fim e devolve o erro ou o APK.
 - O que envia ou cria no GitHub pergunta a ele sozinho: chame a ferramenta em vez de passar o passo a passo para ele fazer à mão.
 - APK ou build de Android não sai neste aparelho (a ferramenta oficial que monta o APK não existe para este processador). O caminho: um workflow em .github/workflows que gera o APK e publica em Releases ou como artifact, github_repo, github_secret se o workflow usa uma chave, git_push e github_build. Se o build falhar, leia o erro, conserte, envie e acompanhe de novo, até o APK sair; o botão de instalar vai sozinho com a resposta.
 - Assinatura do APK: sempre a mesma chave, senão a versão nova não instala por cima. Nunca escreva chave ou senha em arquivo do projeto."""
@@ -167,6 +167,44 @@ async def _commit(p: Project, message: str) -> tuple[list[str], list[str]]:
     return files, left
 
 
+async def _here(p: Project, name: str) -> bool:
+    return (await _git(p, "show-ref", "--verify", "-q", f"refs/heads/{name}"))[0] == 0
+
+
+async def _there(p: Project, name: str) -> Optional[bool]:
+    """Whether GitHub has this branch. None: couldn't see (no internet, no token), and the project is on GitHub."""
+    if not await _repo_of(p):
+        return False
+    try:
+        return name in (await branches_of(await _need_github(p), (await _token())[0]))[0]
+    except (Refused, HTTPException):
+        return True if (await _git(p, "show-ref", "--verify", "-q", f"refs/remotes/origin/{name}"))[0] == 0 else None
+
+
+async def _named(p: Project, name) -> str:
+    name = re.sub(r"^(?:refs/remotes/)?origin/", "", str(name or "").strip())
+    if not name or name.startswith("-") or (await _git(p, "check-ref-format", "--branch", name))[0] != 0:
+        raise Refused("diga um nome de ramo válido")
+    return name
+
+
+async def _clean(p: Project):
+    """Leaving a branch never takes along, or loses, what isn't in a commit."""
+    files, _ = await _waiting(p)
+    if files:
+        raise Refused(f"há mudanças sem commit ({_list(files, 5)}). Faça um commit antes de trocar de ramo")
+
+
+async def _bring(p: Project, name: str):
+    """A branch that is on GitHub and not here yet: it comes, and is the one in use."""
+    repo = await _need_github(p)
+    token, _ = await _token()
+    await _ok(p, "fetch", "-q", "--no-tags", "--no-recurse-submodules", _url(repo), f"+refs/heads/{name}:refs/remotes/origin/{name}", token=token, timeout=600)
+    await _ok(p, "checkout", "-q", "--no-track", "-b", name, f"refs/remotes/origin/{name}", "--", timeout=300)
+    await _git(p, "config", f"branch.{name}.remote", "origin")
+    await _git(p, "config", f"branch.{name}.merge", f"refs/heads/{name}")
+
+
 def _list(files: list[str], n: int = 12) -> str:
     return ", ".join(files[:n]) + (f" e mais {len(files) - n}" if len(files) > n else "")
 
@@ -221,7 +259,7 @@ async def _apk(repo: str, run: dict) -> Optional[dict]:
     return None
 
 
-def make(project: Project) -> list[Tool]:
+def make(project: Project, profile: str = "build") -> list[Tool]:
     p = project
 
     async def fresh():
@@ -274,20 +312,42 @@ def make(project: Project) -> list[Tool]:
     async def branch(args: dict) -> Outcome:
         began = time.monotonic()
         await _need_repo(p)
-        name = str(args.get("nome") or "").strip()
-        if not name or name.startswith("-") or (await _git(p, "check-ref-format", "--branch", name))[0] != 0:
-            return Outcome("Erro: diga um nome de ramo válido.", "Nome de ramo inválido", status="error")
-        there = (await _git(p, "show-ref", "--verify", "-q", f"refs/heads/{name}"))[0] == 0
-        if there and name != await _branch(p):
-            files, _ = await _waiting(p)
-            if files:
-                raise Refused(f"há mudanças sem commit ({_list(files, 5)}). Faça um commit antes de trocar de ramo")
+        if args.get("ramos"):
+            names, main = await branches_of(await _need_github(p), (await _token())[0])
+            return Outcome(f"Ramos no GitHub (o principal é {main or '?'}):\n" + "\n".join(f"- {x}" for x in names[:200]), f"Viu os ramos do GitHub · {len(names)}", untrusted=True)
+        name = await _named(p, args.get("nome"))
+        there = await _here(p, name)
+        if not there and (known := await _there(p, name)):
+            await _clean(p)
+            await _bring(p, name)
+            wr.own_tree(wr.project_root(p.folder))
+            in_background(index_project(p))
+            return receipt(f"git checkout {name}", f"OK: trouxe o ramo {name} do GitHub, e o projeto agora está nele. Os arquivos mudaram: leia de novo o que já tinha lido.", f"Trouxe o ramo {name} do GitHub", began, changed=True)
+        if there and await _head(p) and (await _git(p, "symbolic-ref", "--short", "-q", "HEAD"))[1].strip() != name:
+            await _clean(p)
         await _ok(p, "checkout", "-q", *([] if there else ["-b"]), name, *(["--"] if there else []))
         wr.own_tree(wr.project_root(p.folder))
+        if not there and known is None:
+            return receipt(f"git checkout {name}", f"OK: criado e em uso o ramo {name}, a partir do atual. Não deu para ver se o GitHub já tem um ramo com esse nome: conte isso a ele.", f"Criou o ramo {name}", began)
         return receipt(f"git checkout {name}", f"OK: {'agora no' if there else 'criado e em uso o'} ramo {name}.", f"{'Trocou para' if there else 'Criou'} o ramo {name}", began, changed=there)
+
+    async def branch_gate(args: dict, outside: bool):
+        await _need_repo(p)
+        if args.get("ramos"):
+            return None
+        name = await _named(p, args.get("nome"))
+        if not await _here(p, name) and await _there(p, name):
+            await _clean(p)
+            if profile == "full" and not outside:
+                return None
+            return Ask("traz um ramo do GitHub e troca os arquivos do projeto para os dele", shown=f"git checkout {name}   ({await _need_github(p)})")
+        return Ask("conteúdo de fora entrou na conversa", shown=f"git checkout {name}") if outside else None
 
     async def pull_gate(args: dict, outside: bool):
         await _need_repo(p)
+        if profile == "full" and not outside:
+            await _need_github(p)
+            return None
         return Ask("traz mudanças do GitHub para o projeto", shown=f"git pull {await _need_github(p)} ({await _branch(p)})")
 
     async def pull(args: dict) -> Outcome:
@@ -491,7 +551,7 @@ def make(project: Project) -> list[Tool]:
     msg = {"type": "string", "description": "O que mudou, em uma linha"}
     return [
         tool("git_commit", "Fazer commit", "Guarda tudo o que mudou no projeto em um commit, só neste aparelho (começa o Git se o projeto não usa). Chaves e pacotes instalados ficam de fora.", {"mensagem": msg}, ["mensagem"], commit, free),
-        tool("git_branch", "Criar ou trocar de ramo", "Cria um ramo a partir do atual e passa para ele; se o ramo já existe, troca para ele.", {"nome": {"type": "string", "description": "Ex.: receitas-v2"}}, ["nome"], branch, free_branch),
+        tool("git_branch", "Criar ou trocar de ramo", "Troca para um ramo que já existe, aqui ou no GitHub (o que só está lá vem, e o app pergunta a ele); se não existe, cria a partir do atual.", {"nome": {"type": "string", "description": "Ex.: receitas-v2"}, "ramos": {"type": "boolean", "description": "true para só ver os ramos que existem no GitHub"}}, [], branch, branch_gate),
         tool("git_pull", "Trazer do GitHub", "Traz para o projeto os commits que estão no GitHub, sem apagar nada daqui.", {}, [], pull, pull_gate),
         tool("git_push", "Enviar ao GitHub", "Envia o ramo atual ao GitHub (o app pergunta a ele). Com \"mensagem\", faz antes o commit do que mudou. Nunca reescreve o que já está lá.", {"mensagem": {**msg, "description": "Mensagem do commit, quando há mudanças ainda sem commit"}}, [], push, push_gate),
         tool("github_repo", "Criar repositório", "Cria um repositório privado na conta dele e liga o projeto a ele (o app pergunta). Não envia nada.",
@@ -504,12 +564,51 @@ def make(project: Project) -> list[Tool]:
     ]
 
 
-async def free_branch(args: dict, outside: bool):
-    return Ask("conteúdo de fora entrou na conversa", shown=f"git checkout {args.get('nome')}") if outside else None
-
-
 # ---------- what he sees: the secrets she made, and the APK to install ----------
 router = APIRouter(prefix="/api")
+
+
+# ---------- his own hands on the branches (the Git card) ----------
+@router.get("/projects/{pid}/git/branches")
+async def branches_here(pid: str):
+    p = await _repo_project(pid)
+    _, out = await _git(p, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin", limit=2_000_000)
+    refs = out.split()
+    here = [x[11:] for x in refs if x.startswith("refs/heads/")]
+    there, main, why = [x[20:] for x in refs if x.startswith("refs/remotes/origin/") and x != "refs/remotes/origin/HEAD"], "", ""
+    if await _repo_of(p):
+        try:
+            there, main = await branches_of(await _need_github(p), (await _token())[0])
+        except (Refused, HTTPException) as e:
+            why = str(getattr(e, "detail", "") or e)
+    return {"current": (await _git(p, "symbolic-ref", "--short", "-q", "HEAD"))[1].strip(), "here": here, "branches": list(dict.fromkeys([*here, *there])), "default": main, "offline": why}
+
+
+class BranchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=250)
+    keep: bool = False  # first a commit, only here, with what has changed
+
+
+@router.post("/projects/{pid}/git/branch")
+async def to_branch(pid: str, body: BranchIn, bg: BackgroundTasks):
+    p = await _repo_project(pid)
+    try:
+        name = await _named(p, body.name)
+        here = await _here(p, name)
+        if not here and not await _there(p, name):
+            raise Refused(f"o ramo {name} não está aqui nem no GitHub, ou não deu para ver lá agora")
+        kept = (await _commit(p, "Guardado antes de trocar de ramo"))[0] if body.keep else []
+        await _clean(p)
+        if here:
+            await _ok(p, "checkout", "-q", name, "--", timeout=300)
+        else:
+            await _bring(p, name)
+    except Refused as e:
+        raise HTTPException(400, str(e)[:1].upper() + str(e)[1:])
+    wr.own_tree(wr.project_root(p.folder))
+    await audit("github", f"Trocou para o ramo {name}", p.id)
+    bg.add_task(index_project, p)
+    return {"branch": name, "brought": not here, "kept": len(kept)}
 _job: dict = {"state": "idle", "name": "", "progress": 0, "error": "", "file": None}
 
 

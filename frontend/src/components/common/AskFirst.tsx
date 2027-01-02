@@ -5,7 +5,7 @@ import "@/components/mobile/lm.css";
 import "./ask.css";
 
 // "Apagar mesmo?" in the app's own drawing: `if (await askFirst({...})) apaga()`. One at a time; the host is in App.tsx.
-type Ask = { title: string; text?: string; action?: string };
+type Ask = { title: string; text?: string; action?: string; safe?: boolean };  // safe: nothing is lost
 let show: ((a: Ask, answer: (yes: boolean) => void) => void) | null = null;
 export const askFirst = (a: Ask) => new Promise<boolean>((done) => (show ? show(a, done) : done(window.confirm([a.title, a.text].filter(Boolean).join("\n")))));
 
@@ -37,7 +37,7 @@ export const AskFirst = () => {
           {ask?.text && <Alert.Description className="ask-d">{ask.text}</Alert.Description>}
           <div className="lm-two">
             <Alert.Cancel asChild><button className="lm-bt g" data-testid="ask-no">Cancelar</button></Alert.Cancel>
-            <button className="lm-bt r" onClick={() => say(true)} data-testid="ask-yes">{ask?.action ?? "Apagar"}</button>
+            <button className={`lm-bt ${ask?.safe ? "p" : "r"}`} onClick={() => say(true)} data-testid="ask-yes">{ask?.action ?? "Apagar"}</button>
           </div>
         </Alert.Content>
       </Alert.Portal>

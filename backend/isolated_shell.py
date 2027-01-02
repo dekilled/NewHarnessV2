@@ -61,7 +61,7 @@ async def status() -> dict:
     elif backend == "bwrap":
         text = "Qualquer comando, com internet, isolado pelo bubblewrap: só a pasta do projeto e os programas do sistema (somente leitura)."
     elif os.environ.get("HARNESS_BOOT_ID"):
-        text = "No celular o Full usa a mesma lista de comandos do Build."
+        text = "No celular o Full usa a mesma lista de comandos da Dupla, e a Emma traz do GitHub e troca de ramo sem perguntar."
     else:
         text = "Sem Docker nem bubblewrap neste computador: o Full usa a lista de comandos do Build. Instale um deles para liberar o shell isolado."
     return {"backend": backend, "image": IMAGE if backend == "docker" else None, "text": text}

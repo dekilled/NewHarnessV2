@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api")
 log = logging.getLogger("github")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 GH = os.environ.get("LUMNA_GH_API", "https://api.github.com")  # overridable for the tests only
+HOST = os.environ.get("LUMNA_GH_HOST", "https://github.com")  # idem
 # The token reaches askpass through an inherited pipe (never argv/env/disk); its fd number comes in
 # HARNESS_TOKEN_FD. Only the password prompt reads it: git asks for the username first.
 ASKPASS = """#!/usr/bin/python3
@@ -85,6 +86,10 @@ async def run_git(args: list[str], cwd: Optional[str], token: str = "", timeout:
         except asyncio.TimeoutError:
             p.kill()
             return 124, "Timeout na operação git"
+        except asyncio.CancelledError:  # "Parar": asked to end, it takes its lock away
+            if p.returncode is None:
+                p.terminate()
+            raise
         text = out.decode("utf-8", "replace")
         if token:
             text = text.replace(token, "***")
@@ -133,30 +138,64 @@ async def repos():
     return [{"full_name": r["full_name"], "private": r["private"], "default_branch": r.get("default_branch"), "description": r.get("description") or "", "updated_at": r.get("updated_at")} for r in data]
 
 
+async def branches_of(repo: str, token: str) -> tuple[list[str], str]:
+    """The branches a repository has on GitHub, and its default one."""
+    code, out = await run_git(["ls-remote", "--symref", "--", f"{HOST}/{repo}.git", "HEAD", "refs/heads/*"], str(wr.ROOT), token, timeout=40, limit=2_000_000)
+    if code != 0:
+        raise HTTPException(400, f"Não consegui ver os ramos no GitHub: {out[-200:].strip()}")
+    main = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", out, re.M)
+    names = re.findall(r"^[0-9a-f]{40,64}\s+refs/heads/(\S+)$", out, re.M)
+    return names, main.group(1) if main else ""
+
+
+@router.get("/github/branches")
+async def branches(repo: str):
+    if not REPO_RE.match(repo):
+        raise HTTPException(400, "Repositório inválido (use dono/nome)")
+    token, _ = await _token()
+    names, main = await branches_of(repo, token)
+    return {"branches": names, "default": main}
+
+
 class CloneIn(BaseModel):
     full_name: str
     folder: Optional[str] = None
+    branch: str = Field(default="", max_length=250)  # without it: the repository's default one
 
 
 @router.post("/github/clone")
 async def clone(body: CloneIn, bg: BackgroundTasks):
-    if not REPO_RE.match(body.full_name):
+    p = await clone_repo(body.full_name, body.branch.strip(), body.folder)
+    bg.add_task(index_project, p)
+    return p.out()
+
+
+async def clone_repo(full_name: str, branch: str = "", folder: Optional[str] = None) -> Project:
+    """A repository as a new project. A branch he chose gets a folder of its own: the repository may be here already, on another."""
+    if not REPO_RE.match(full_name):
         raise HTTPException(400, "Repositório inválido (use dono/nome)")
     token, _ = await _token()
-    folder = body.folder or re.sub(r"[^a-zA-Z0-9._-]+", "-", body.full_name.split("/")[1].lower())[:60]
+    name = full_name.split("/")[1]
+    if branch:
+        names, main = await branches_of(full_name, token)
+        if branch not in names:
+            raise HTTPException(400, f"O ramo '{branch}' não existe em {full_name}")
+        branch = "" if branch == main else branch
+    short = branch.rsplit("/", 1)[-1]
+    folder = folder or re.sub(r"[^a-zA-Z0-9._-]+", "-", "-".join(x for x in (name.lower(), short.lower()) if x))[:60].strip("-")
     path = wr.project_root(folder)
     if path.exists() or await db.projects.find_one({"folder": folder}):
         raise HTTPException(409, f"A pasta '{folder}' já existe")
-    code, out = await run_git(["clone", "--no-recurse-submodules", "--", f"https://github.com/{body.full_name}.git", str(path)], str(wr.ROOT), token, timeout=600)
+    code, out = await run_git(["clone", "--no-recurse-submodules", *(["--branch", branch] if branch else []), "--", f"{HOST}/{full_name}.git", str(path)], str(wr.ROOT), token, timeout=600)
     if code != 0:
         shutil.rmtree(path, ignore_errors=True)
         raise HTTPException(400, f"Falha ao clonar: {out[-400:]}")
-    p = Project(name=body.full_name.split("/")[1], folder=folder, description=f"Clonado de github.com/{body.full_name}", git_repo=body.full_name)
+    wr.own_tree(path)
+    p = Project(name=f"{name} ({short})" if short else name, folder=folder, description=f"Clonado de github.com/{full_name}" + (f", ramo {branch}" if branch else ""), git_repo=full_name)
     res = await db.projects.insert_one(p.to_mongo())
     p.id = str(res.inserted_id)
-    await audit("github", f"Clonado {body.full_name} → {folder}", p.id)
-    bg.add_task(index_project, p)
-    return p.out()
+    await audit("github", f"Clonado {full_name}{f' ({branch})' if branch else ''} → {folder}", p.id)
+    return p
 
 
 async def _repo_project(pid: str) -> Project:

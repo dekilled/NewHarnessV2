@@ -13,7 +13,7 @@ export const TOOL_ICONS: Record<string, typeof Search> = {
   read_terminal: SquareTerminal, run_command: SquareTerminal, run_app: Play, app_health: MonitorUp, app_logs: SquareTerminal, stop_app: Square,
   list_files: FolderTree, read_file: FileText, write_file: FilePen, edit_file: FilePen, delete_file: Trash2,
   list_projects: FolderTree, create_project: FolderPlus,
-  search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
+  git_clone: DownloadCloud, search_code: SearchCode, git_status: GitBranch, git_diff: FileDiff,
   copy_file: Copy, move_file: ArrowRight, git_commit: GitCommitHorizontal, git_branch: GitBranch, git_pull: DownloadCloud, git_push: UploadCloud,
   github_repo: Github, github_secret: KeyRound, github_build: Hammer,
 };
@@ -26,13 +26,13 @@ const host = (url: string) => {
   }
 };
 const DOING: Record<string, string> = {
-  git_commit: "Fazendo o commit…", git_branch: "Trocando de ramo…", git_pull: "Trazendo do GitHub…", git_push: "Enviando ao GitHub…",
+  git_clone: "Clonando o repositório…", git_commit: "Fazendo o commit…", git_branch: "Trocando de ramo…", git_pull: "Trazendo do GitHub…", git_push: "Enviando ao GitHub…",
   github_repo: "Criando o repositório…", github_secret: "Criando o segredo…", github_build: "Acompanhando o build no GitHub…",
 };
 // What she asks for before doing, with the exact thing shown below it.
 const ASKS: Record<string, string> = {
   run_command: "A Emma quer rodar:", run_app: "A Emma quer abrir o app:", git_commit: "A Emma quer fazer um commit:", git_branch: "A Emma quer trocar de ramo:",
-  git_pull: "A Emma quer trazer do GitHub:", git_push: "A Emma quer enviar ao GitHub:", github_repo: "A Emma quer um repositório no GitHub:",
+  git_clone: "A Emma quer clonar:", git_pull: "A Emma quer trazer do GitHub:", git_push: "A Emma quer enviar ao GitHub:", github_repo: "A Emma quer um repositório no GitHub:",
   delete_file: "A Emma quer apagar um arquivo:", create_project: "A Emma quer criar um projeto:", open_app: "A Emma quer abrir um aplicativo:", open_link: "A Emma quer abrir um link:",
   github_secret: "A Emma quer criar um segredo no GitHub:", github_build: "A Emma quer iniciar um build no GitHub:",
 };

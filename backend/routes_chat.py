@@ -679,7 +679,7 @@ async def _turn(sid: str, body: ChatIn, duo: Optional[Duo] = None, user_msg: Opt
     elif agent and not observe:
         tool_list = tool_list + file_tools.make(project, sid, file_done, seen, body.editing, body.content)
     if shell:
-        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile) + git_tools.make(project)
+        tool_list = tool_list + shell_tools.make(project, sid, file_done, settings.sandbox_profile) + app_tools.make(project, sid, file_done, settings.sandbox_profile) + git_tools.make(project, settings.sandbox_profile)
     can_run = any(t.name in shell_tools.NAMES for t in tool_list)
     max_rounds = settings.tools.max_steps if project or desk else lumna_tools.MAX_ROUNDS  # a task with many files takes many calls
     names = {x.name for x in tool_list}

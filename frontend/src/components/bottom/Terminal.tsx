@@ -1,12 +1,13 @@
 import { PROFILE_NAMES } from "@/lib/types";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { askFirst } from "@/components/common/AskFirst";
 import { useApp } from "@/context/AppContext";
 import { api, errMsg } from "@/lib/api";
 
 type Entry = { command: string; ok: boolean; denied: boolean; reason: string; stdout: string; stderr: string; exit_code: number | null; duration_ms: number };
 
-const QUICK = ["ls -la", "git status", "cat README.md", "npm install", "git log --oneline"];
+const QUICK = ["ls -la", "git status", "git branch -a", "git fetch", "git pull", "cat README.md", "npm install", "git log --oneline"];
 
 export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
   const { activeProject, settings } = useApp();
@@ -32,7 +33,16 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
     setHist((h) => [c, ...h]);
     setHi(-1);
     try {
-      const { data } = await api.post(`/projects/${activeProject.id}/terminal`, { command: c });
+      const send = (ok: boolean) => api.post(`/projects/${activeProject.id}/terminal`, { command: c, ok });
+      let { data } = await send(false);
+      if (data.confirm) {
+        const { why, danger } = data.confirm;
+        if (!(await askFirst({ title: danger ? "Isto pode não ter volta" : "Enviar para o GitHub?", text: `${c}\n${danger ? `Este comando ${why}.` : "Os commits deste ramo vão para lá."}`, action: danger ? "Rodar assim mesmo" : "Enviar", safe: !danger }))) {
+          setCmd(c);
+          return;
+        }
+        ({ data } = await send(true));
+      }
       setEntries((e) => [...e, data]);
     } catch (e) {
       setEntries((x) => [...x, { command: c, ok: false, denied: true, reason: errMsg(e), stdout: "", stderr: "", exit_code: null, duration_ms: 0 }]);
@@ -66,7 +76,7 @@ export const Terminal = ({ mobile = false }: { mobile?: boolean }) => {
           <div key={i} data-testid={`terminal-entry-${i}`}>
             <div className="text-fg-soft"><span className="text-ok-400">❯</span> {e.command}</div>
             {e.denied ? (
-              <div className="text-danger-300" data-testid={`terminal-denied-${i}`}>✕ negado: {e.reason}</div>
+              <div className="text-danger-300" data-testid={`terminal-denied-${i}`}>✕ {e.reason}</div>
             ) : (
               <>
                 {e.stdout && <pre className="text-fg-muted whitespace-pre-wrap">{e.stdout}</pre>}

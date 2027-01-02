@@ -26,10 +26,12 @@ import project_tools
 import shell_tools
 import workspace_runtime as wr
 from core import Project, db, oid
+from github import REPO_RE, clone_repo
+from rag import index_project
 from terminal_log import CURRENT_PROJECT
 from tools import REGISTRY, Ask, Outcome, Tool
 
-NAMES = ("list_projects", "create_project", "show_screen")
+NAMES = ("list_projects", "create_project", "show_screen", "git_clone")
 COMMANDS = (*shell_tools.NAMES, *app_tools.NAMES, *git_tools.NAMES)  # only where the project has the terminal
 MAX_NAMED = 40  # projects named in the system prompt; list_projects has them all
 
@@ -37,7 +39,8 @@ RULES = """PROJETOS E ARQUIVOS, DAQUI DO CHAT: cada projeto é uma pasta. Daqui 
 - Diga o projeto em "projeto" (nome ou pasta) e o caminho a partir da raiz dele. Sem "projeto", vale o que já está em uso nesta conversa.
 - Ler outro projeto como exemplo não muda onde você trabalha: o que você grava continua indo para o projeto em uso. Para aproveitar um arquivo de outro projeto, traga com copy_file (de_projeto).
 - Qual projeto: o que ele disse ou o que a conversa deixa claro. Se dois servirem mesmo, pergunte em uma frase. Tudo o que você grava fica dentro da pasta de um projeto.
-- Algo novo para guardar que não é de nenhum projeto (um app, uma história, anotações): crie um com create_project, nome curto, grave lá e conte o nome. Se ele só quer ler aqui (uma ideia, um texto curto, uma explicação), responda na conversa, sem criar nada."""
+- Algo novo para guardar que não é de nenhum projeto (um app, uma história, anotações): crie um com create_project, nome curto, grave lá e conte o nome. Se ele só quer ler aqui (uma ideia, um texto curto, uma explicação), responda na conversa, sem criar nada.
+- Para ler um repositório inteiro do GitHub dele: se já está entre os projetos, use esse, com git_branch para trazer o ramo que ele quer; se não está, git_clone. Não peça para ele clonar nem leia arquivo por arquivo pela internet."""
 OBSERVE_RULES = """PROJETOS E ARQUIVOS, DAQUI DO CHAT: cada projeto é uma pasta. Daqui você lê qualquer projeto com as ferramentas; diga qual em "projeto" (nome ou pasta). Não existe outro modo para isso: nunca mande o usuário trocar de modo.
 - Neste perfil você não roda comandos: nunca diga que rodou ou testou."""
 OBSERVE_PATH = 'Daqui do Chat, comece o path da proposta pela pasta do projeto: path="pasta-do-projeto/caminho/relativo.ext".'
@@ -46,6 +49,12 @@ OBSERVE_PATH = 'Daqui do Chat, comece o path da proposta pela pasta do projeto: 
 def norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", str(s or "").lower()).encode("ascii", "ignore").decode()
     return " ".join(re.findall(r"[a-z0-9]+", s))
+
+
+def _wanted(args: dict) -> tuple[str, str]:
+    """(owner/name, branch) from what she wrote, an address included."""
+    repo = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/|(?:\.git)?/*$", "", str(args.get("repositorio") or "").strip())
+    return repo, str(args.get("ramo") or "").strip()
 
 
 class Desk:
@@ -172,10 +181,13 @@ class Desk:
             shape = Project(name="", folder="x")  # only for the names and parameters; each call makes its own
             out += [self._tool(t) for t in file_tools.make(shape, self.sid, [], {}, other=self.find)]
             self.profile = profile
-            out += [self._tool(t) for t in shell_tools.make(shape, self.sid, [], profile) + app_tools.make(shape, self.sid, [], profile) + git_tools.make(shape)]
+            out += [self._tool(t) for t in shell_tools.make(shape, self.sid, [], profile) + app_tools.make(shape, self.sid, [], profile) + git_tools.make(shape, profile)]
             out.append(Tool("create_project", "Criar projeto", "Cria um projeto novo, com uma pasta própria e vazia. Só para algo novo que não é de nenhum projeto que já existe.",
                             {"type": "object", "properties": {"nome": {"type": "string", "description": "Nome curto, ex.: Loja de bolos"},
                                                               "descricao": {"type": "string", "description": "O que é, em uma frase"}}, "required": ["nome"]}, self._create, risk="act"))
+            out.append(Tool("git_clone", "Clonar repositório", "Traz um repositório inteiro do GitHub dele como projeto novo, para ler e trabalhar (o app pergunta). Se ele já está entre os projetos, não clone: use-o, e git_branch para outro ramo.",
+                            {"type": "object", "properties": {"repositorio": {"type": "string", "description": "dono/nome"}, "ramo": {"type": "string", "description": "Sem ele: o principal"}}, "required": ["repositorio"]},
+                            self._clone, risk="act", gate=self._clone_gate))
         return out
 
     def _tool(self, t: Tool) -> Tool:
@@ -223,7 +235,7 @@ class Desk:
 
     def _shell(self, p: Project, name: str) -> Tool:
         if name in git_tools.NAMES:
-            return next(x for x in git_tools.make(p) if x.name == name)
+            return next(x for x in git_tools.make(p, self.profile) if x.name == name)
         make = shell_tools.make if name in shell_tools.NAMES else app_tools.make
         return next(x for x in make(p, self.sid, self.done, self.profile) if x.name == name)
 
@@ -255,6 +267,23 @@ class Desk:
         await db.sessions.update_one({"_id": oid(self.sid)}, {"$set": {"project_id": p.id}})
         self.moved = p
         return Outcome(f"OK: projeto {p.name} criado, na pasta {p.folder}, vazia. Agora grave os arquivos nele.", f"Criou o projeto {p.name}")
+
+    async def _clone_gate(self, args: dict, outside: bool):
+        repo, branch = _wanted(args)
+        if not REPO_RE.match(repo):
+            return Outcome("Erro: diga o repositório como dono/nome.", "Faltou o repositório", status="error")
+        return Ask("traz um repositório do GitHub como projeto novo", shown=f"git clone {repo}" + (f"   (ramo {branch})" if branch else ""))
+
+    async def _clone(self, args: dict) -> Outcome:
+        repo, branch = _wanted(args)
+        try:
+            p = await clone_repo(repo, branch)
+        except HTTPException as e:
+            return Outcome(f"Erro: {e.detail}.", str(e.detail)[:140], status="error")
+        _later(index_project(p))
+        self.projects.append(p)
+        await self.use(p)
+        return Outcome(f"OK: {repo} clonado no projeto {p.name} (pasta {p.folder}). Leia com list_files, search_code e read_file.", f"Clonou {repo}" + (f" · {branch}" if branch else ""))
 
     async def _screen(self, args: dict) -> Outcome:
         title = " ".join(str(args.get("titulo") or "").split())[:80]

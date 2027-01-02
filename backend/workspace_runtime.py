@@ -68,7 +68,7 @@ PROFILES = {
     "build": {
         "enabled": True,
         "label": "Dupla",
-        "description": "O normal. A Emma lê, cria e edita os arquivos do projeto sozinha; teste, lint e build pedem sua confirmação na primeira vez de cada comando e depois rodam sozinhos; apagar e os outros comandos sempre pedem. Terminal com node, npm, yarn, python e pip em .venv. Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
+        "description": "O normal. A Emma lê, cria e edita os arquivos do projeto sozinha; teste, lint e build pedem sua confirmação na primeira vez de cada comando e depois rodam sozinhos; apagar e os outros comandos sempre pedem. Git: commit, ramo e o que fica no aparelho, sozinha; trazer e enviar pedem. Terminal com node, npm, yarn, python e pip em .venv. Rede liberada para baixar pacotes; scripts de instalação desativados; pip só wheels.",
         "network": True,
         "timeout": 300,
         "commands": SAFE_COMMANDS + ["node", "npm", "yarn", "pnpm", "python3", "python", "pip", "pip3", "make", "tsc", "vite"],
@@ -77,7 +77,7 @@ PROFILES = {
         "enabled": True,
         "label": "Full",
         "description": "Tudo da Dupla + a Lumna usa ferramentas por conta própria (web, celular, lembretes, lâmpadas, PC, terminal). "
-                       "Ações com efeito pedem sua confirmação. No computador com Docker ou bubblewrap, o terminal aceita qualquer comando, "
+                       "Ações com efeito pedem sua confirmação. Git: trazer do GitHub e trocar de ramo também vão sozinhos; enviar e o que pode apagar trabalho pedem. No computador com Docker ou bubblewrap, o terminal aceita qualquer comando, "
                        "isolado só com a pasta do projeto.",
         "network": True,
         "timeout": 300,
@@ -208,7 +208,7 @@ def check_command(folder: str, command: str, profile: str, sub: str = "") -> tup
     if not command.strip():
         return [], "Comando vazio"
     if META.search(command):
-        return [], "Operadores de shell (; | & > < $ `) não são permitidos neste perfil (no Full, com Docker ou bubblewrap no computador, são)"
+        return [], "Operadores de shell (; | & > < $ `) não funcionam aqui: rode um comando por vez (no computador, com Docker ou bubblewrap, o Full aceita)"
     try:
         argv = shlex.split(command)
     except ValueError as e:
@@ -218,17 +218,19 @@ def check_command(folder: str, command: str, profile: str, sub: str = "") -> tup
     name = prog.rsplit("/", 1)[-1]
     denied = DENYLIST - RUNTIMES if profile != "safe" else DENYLIST
     if ("/" in prog and not local) or prog in denied:
-        return [], f"'{prog}' está na denylist"
+        return [], f"'{prog}' não roda direto daqui: apagar, mover e criar arquivo é pelo Workspace ou pela Emma, e instalar é com npm ou pip"
     local = local or (profile != "safe" and prog not in prof["commands"] and local_program(folder, prog, sub))
     if not local and prog not in prof["commands"]:
-        return [], f"'{prog}' não está na allowlist do perfil {prof['label']}"
+        return [], f"'{prog}' não está entre os comandos do perfil {prof['label']}. Dá para usar: " + ", ".join(prof["commands"])
     # (Only what runs code given in the line: "tsc -p ." and "eslint -c x" are ordinary options.)
     if (prog in RUNTIMES or re.match(r"python|node|ts-node|tsx|deno|bun|babel-node|ipython", name)) and any(a in INLINE_EVAL or a.startswith("--eval=") or a.startswith("--print=") for a in argv[1:]):
         return [], "Execução inline de código (-c/-e/--eval) não é permitida. Crie um arquivo via proposta aprovada e execute-o."
     if prog in ("npm", "yarn", "pnpm") and len(argv) > 1 and argv[1] in ("exec", "dlx", "x", "create"):
         return [], f"'{prog} {argv[1]}' baixa e executa pacotes arbitrários — não permitido"
     if prog == "git" and (len(argv) < 2 or argv[1] not in GIT_READONLY):
-        return [], "Apenas subcomandos git de leitura: " + ", ".join(sorted(GIT_READONLY))
+        if profile == "safe":
+            return [], "No perfil Observar o Git só olha (" + ", ".join(sorted(GIT_READONLY)) + "). Para fazer mudanças, troque para Dupla ou Full em Ajustes → Sandbox"
+        return [], "Aqui o Git só olha (" + ", ".join(sorted(GIT_READONLY)) + "). O resto roda na linha de comando do projeto"
     if prog == "find" and FIND_FORBIDDEN.intersection(argv):
         return [], "find com ações de execução/escrita não é permitido"
     base, here = project_root(folder), safe_path(folder, sub)

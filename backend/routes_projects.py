@@ -13,6 +13,7 @@ import app_tools
 import artifacts
 import preview_tap
 import processes as pm
+import shell_tools
 import terminal_log
 import workspace_runtime as wr
 from app_tools import missing_deps
@@ -384,13 +385,17 @@ async def preview(pid: str, path: str = ""):
 # ---- Terminal (user-initiated, still policy-checked) ----
 class CmdIn(BaseModel):
     command: str
+    ok: bool = False  # he has already said yes to what it does
 
 
 @router.post("/projects/{pid}/terminal")
 async def terminal(pid: str, body: CmdIn):
     p = await get_project(pid)
     s = await get_settings()
-    res = await wr.run_command(p.folder, body.command, s.sandbox_profile)
+    pl = await shell_tools.git_plan(p.folder, body.command, s.sandbox_profile)
+    if pl and not pl.no and pl.level in ("send", "danger") and not body.ok:
+        return {"command": body.command, "confirm": {"why": pl.why or "envia os seus commits para o GitHub", "danger": pl.level == "danger"}}
+    res = await shell_tools.run_any(p, body.command, s.sandbox_profile)
     await audit("command", f"$ {body.command}", pid, origin="user", profile=s.sandbox_profile, exit_code=res["exit_code"], denied=res["denied"], reason=res["reason"])
     await terminal_log.record(pid, body.command, "user", res)  # what the Lumna can read (read_terminal)
     return {"command": body.command, "profile": s.sandbox_profile, **res}
@@ -448,7 +453,7 @@ async def execute_action(a: Action, p: Project):
             await _finish(a, "executed", "Arquivo removido")
         elif a.type == "command":
             s = await get_settings()
-            res = await wr.run_command(p.folder, a.command, s.sandbox_profile)
+            res = await shell_tools.run_any(p, a.command, s.sandbox_profile)
             await terminal_log.record(p.id, a.command, "approved", res)
             out = res["reason"] or (res["stdout"] + ("\n" + res["stderr"] if res["stderr"] else ""))
             await _finish(a, "executed" if res["ok"] else "failed", out[:20000])
