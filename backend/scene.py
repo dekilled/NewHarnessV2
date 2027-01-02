@@ -9,7 +9,7 @@ BEAT = 8  # words of narration that make a line part of a scene
 PARAGRAPH = 12
 TALKY, THIN, RALLY = 5, 16, 9  # so many lines of dialogue without a paragraph between them, each with a small gesture hung on it (average words): a list too; RALLY bare lines, when they are most of the page, too
 HEARD, DEVELOPED = 15, 14  # words that tell what a line did to who heard it; words of a line that says something, and not only answers
-ROOM = 35  # words between two lines from which there is a small story there, and not only a gesture (what he approved has 42 to 54; what he found short, 23)
+ROOM = 25  # words between two lines from which something is told there, and not only a gesture (what he approved has 42 to 54, the brakes he brought 26 to 39; what he found short, 23)
 PER_BEAT, LEAST, ENOUGH = 90, 250, 800  # words a told event deserves; below LEAST events don't count; ENOUGH is never short
 
 SHORT_ASK = re.compile(r"\b(?:curt[ao]s?|curtinh[ao]s?|breves?|resum\w+|r[áa]pid[ao]|rascunh\w+|esbo[çc]o\w*|sinopse|roteiro|s[óo] (?:as )?falas|\d+ (?:palavras|linhas|par[áa]grafos))\b", re.I)
@@ -176,7 +176,11 @@ def brief(said: str, last: str, has_rules: bool, yes: bool = False) -> str:
 
 CRAFT = ("CONTAR HISTÓRIA: cena é vivida, não resumida. Cada acontecimento é um momento com lugar, corpo e consequência, no tamanho que a cena pede. Entre uma fala e outra a pessoa mexe em algo, "
          "repara, quer dizer outra coisa e não diz. Os acontecimentos que ele deu são dele, na ordem dele; não passe de onde ele parou.")
-EXAMPLE = """O DIÁLOGO é onde a sua história sai apressada, e é o que ele detesta: pingue-pongue de tiradas, cada fala só rebatendo a anterior. O que ele quer são falas espaçadas, com uma microhistória entre elas onde couber: de onde vem aquele gesto, um fato antigo que a fala acordou, uma comparação que explica a pessoa, o que o ato custou e por quê. É ali que a cena se explica e a personagem ganha fundo. Nem toda fala pede isso: escolha as que mexem com alguém e abra espaço nelas; entre as outras, pouco basta. Quem fala também desenvolve, do seu jeito, em duas ou três frases quando tem o que dizer, e no fim alguma coisa entre os dois mudou. Não é enfeite: cada microhistória conta algo que o leitor ainda não sabia.
+# From what he looked up and brought (2027-01-02): ways to slow a conversation down, to vary, never all at once.
+BRAKES = ("Onde não cabe uma microhistória, a conversa respira de outro jeito: o silêncio que pesa antes da resposta; a tarefa nas mãos que atrasa a fala; a resposta que pega um detalhe da cena em vez de rebater; "
+          "o que a pessoa engole por dentro antes de abrir a boca; o tempo que passa entre duas falas. Um desses por cena, outro na seguinte: todos em toda fala travam a conversa.")
+EXAMPLE = """O DIÁLOGO é onde a sua história sai apressada, e é o que ele detesta: pingue-pongue de tiradas, cada fala só rebatendo a anterior. O que ele quer são falas espaçadas, com uma microhistória entre elas onde couber: de onde vem aquele gesto, um fato antigo que a fala acordou, uma comparação que explica a pessoa, o que o ato custou e por quê. É ali que a cena se explica e a personagem ganha fundo. Nem toda fala pede isso: escolha as que mexem com alguém; cada microhistória conta algo que o leitor ainda não sabia. Quem fala também desenvolve, do seu jeito, quando tem o que dizer, e no fim alguma coisa entre os dois mudou.
+""" + BRAKES + """
 O RITMO (exemplo de outra história; aproveite só o ritmo, nunca as pessoas, o lugar nem as frases):
 A chave não girou. Nina tirou, soprou o metal como o avô fazia e tentou outra vez, agora devagar, com a testa quase na madeira.
 
@@ -227,7 +231,7 @@ def owes(files: list[tuple[str, str, str]], said: str, sized: bool) -> list[str]
 
 TALK = ("Mexa só nos diálogos, com as ferramentas, no próprio arquivo. A narração e as cenas em volta estão boas: ficam como estão, palavra por palavra. Corte as falas que só rebatem a anterior e espace as que "
         "ficam. Onde couber, e não em toda fala, conte entre uma e outra uma microhistória, de um ou dois parágrafos: um fato antigo que aquela fala acordou, de onde vem o gesto, uma comparação que explica a pessoa, "
-        "o que o ato custou e por quê. Cada uma conta algo que o leitor ainda não sabia, sem contradizer o que já está escrito, e sem mudar o rumo da trama. Não é pendurar um gesto em cada fala nem encher de adjetivo. "
+        "o que o ato custou e por quê. Cada uma conta algo que o leitor ainda não sabia, sem contradizer o que já está escrito, e sem mudar o rumo da trama. " + BRAKES + " Não é pendurar um gesto em cada fala nem encher de adjetivo. "
         "Quem fala também desenvolve, com o jeito dele, e a conversa muda alguma coisa entre os dois. Veja TODOS os diálogos, não só os apontados. Mantenha os acontecimentos e a ordem, e não avance além de onde ele parou.")
 HOW = ("Desenvolva agora, com as ferramentas, no próprio arquivo. Não é encher de adjetivo nem pendurar um gesto em cada fala: é mostrar o que foi só contado. Onde o texto diz que eles "
        "pararam em várias bancas, pare numa delas: quem está ali, o que se vê e se cheira, o que a personagem faz com as mãos, o que ela quer e não diz, como a fala muda o outro. Junte ou "
